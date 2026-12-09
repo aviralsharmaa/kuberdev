@@ -3,10 +3,10 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-OUT_DIR="${CLUSTER_OUT_DIR:-$ROOT_DIR/dist/macos-aarch64}"
-DMG_FILE="$OUT_DIR/Cluster-0.7.0-arm64.dmg"
+OUT_DIR="${GOLDFISH_OUT_DIR:-${CLUSTER_OUT_DIR:-$ROOT_DIR/dist/macos-aarch64}}"
+DMG_FILE="$OUT_DIR/Goldfish-0.7.0-arm64.dmg"
 REQUIRE_RELEASE="${REQUIRE_RELEASE:-0}"
-MOUNT_POINT="$(mktemp -d -t cluster-zig-dmg-mount)"
+MOUNT_POINT="$(mktemp -d -t goldfish-zig-dmg-mount)"
 MOUNTED=0
 cleanup() {
   if [[ "$MOUNTED" == "1" ]]; then hdiutil detach "$MOUNT_POINT" -quiet || true; fi
@@ -19,20 +19,20 @@ hdiutil verify "$DMG_FILE" >/dev/null
 hdiutil attach "$DMG_FILE" -readonly -nobrowse -mountpoint "$MOUNT_POINT" -quiet
 MOUNTED=1
 
-APP="$MOUNT_POINT/Cluster.app"
+APP="$MOUNT_POINT/Goldfish.app"
 PLIST="$APP/Contents/Info.plist"
-EXECUTABLE="$APP/Contents/MacOS/Cluster"
+EXECUTABLE="$APP/Contents/MacOS/Goldfish"
 GHOSTTY="$APP/Contents/MacOS/libghostty-vt.dylib"
-[[ -d "$APP" && -x "$EXECUTABLE" && -f "$GHOSTTY" ]] || { echo "Cluster.app is incomplete." >&2; exit 1; }
+[[ -d "$APP" && -x "$EXECUTABLE" && -f "$GHOSTTY" ]] || { echo "Goldfish.app is incomplete." >&2; exit 1; }
 [[ -L "$MOUNT_POINT/Applications" ]] || { echo "Applications shortcut is missing." >&2; exit 1; }
 
 BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")"
 BUNDLE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$PLIST")"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
-[[ "$BUNDLE_ID" == "com.aviral.cluster" ]] || { echo "Unexpected bundle ID: $BUNDLE_ID" >&2; exit 1; }
-[[ "$BUNDLE_NAME" == "Cluster" ]] || { echo "Unexpected bundle name: $BUNDLE_NAME" >&2; exit 1; }
+[[ "$BUNDLE_ID" == "com.aviral.goldfish" ]] || { echo "Unexpected bundle ID: $BUNDLE_ID" >&2; exit 1; }
+[[ "$BUNDLE_NAME" == "Goldfish" ]] || { echo "Unexpected bundle name: $BUNDLE_NAME" >&2; exit 1; }
 [[ "$VERSION" == "0.7.0" ]] || { echo "Unexpected version: $VERSION" >&2; exit 1; }
-[[ " $(lipo -archs "$EXECUTABLE") " == *" arm64 "* ]] || { echo "Cluster is not arm64." >&2; exit 1; }
+[[ " $(lipo -archs "$EXECUTABLE") " == *" arm64 "* ]] || { echo "Goldfish is not arm64." >&2; exit 1; }
 [[ " $(lipo -archs "$GHOSTTY") " == *" arm64 "* ]] || { echo "Ghostty runtime is not arm64." >&2; exit 1; }
 codesign --verify --strict "$GHOSTTY"
 
@@ -47,9 +47,9 @@ fi
 otool -L "$EXECUTABLE" | grep -q '/AppKit.framework/'
 otool -L "$EXECUTABLE" | grep -q '/Metal.framework/'
 
-SMOKE_OUTPUT="$("$EXECUTABLE" --cluster-smoke-test)"
-[[ "$SMOKE_OUTPUT" == "Cluster native Zig macOS application 0.7.0" ]] || { echo "Native smoke test failed: $SMOKE_OUTPUT" >&2; exit 1; }
-TOOL_OUTPUT="$(env PATH='/usr/bin:/bin' "$EXECUTABLE" --cluster-tool-diagnostics)"
+SMOKE_OUTPUT="$("$EXECUTABLE" --goldfish-smoke-test)"
+[[ "$SMOKE_OUTPUT" == "Goldfish native Zig macOS application 0.7.0" ]] || { echo "Native smoke test failed: $SMOKE_OUTPUT" >&2; exit 1; }
+TOOL_OUTPUT="$(env PATH='/usr/bin:/bin' "$EXECUTABLE" --goldfish-tool-diagnostics)"
 if grep -q '=missing' <<<"$TOOL_OUTPUT"; then
   echo "Finder-safe tool discovery failed: $TOOL_OUTPUT" >&2
   exit 1

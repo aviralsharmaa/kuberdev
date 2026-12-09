@@ -1,5 +1,5 @@
 .{
-    .name = "Cluster",
-    .identifier = "com.aviral.cluster",
+    .name = "Goldfish",
+    .identifier = "com.aviral.goldfish",
     .icon = "resources/icon.png",
 }

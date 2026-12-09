@@ -1,19 +1,19 @@
-# Cluster product baseline
+# Goldfish product baseline
 
-This document defines the native Zig baseline that future Cluster changes must preserve.
+This document defines the native Zig baseline that future Goldfish changes must preserve.
 
 ## Product boundary
 
 - Native arm64 macOS application written entirely in Zig
 - AppKit window, Metal rendering, and native controls through pinned myzig
 - No Swift, SwiftUI, Electron, browser renderer, website, local HTTP server, WebKit, or JavaScript runtime
-- Bundle identifier `com.aviral.cluster`, product version `0.7.0`
+- Bundle identifier `com.aviral.goldfish`, product version `0.7.0`
 - Native `.app` and DMG with an Applications shortcut
-- Neutral dark appearance and minimum window size 1080×700
+- Goldfish navy-and-orange dark appearance and minimum window size 1080×700
 
 ## Kubernetes baseline
 
-Cluster invokes a resolved `kubectl` executable with argument arrays for structured inventory. It inherits kubeconfig authentication, exec plugins, and RBAC.
+Goldfish invokes a resolved `kubectl` executable with argument arrays for structured inventory. It inherits kubeconfig authentication, exec plugins, and RBAC.
 
 Preserve:
 
@@ -30,7 +30,7 @@ Preserve:
 
 ## AWS baseline
 
-Cluster invokes the resolved AWS CLI with profile, region, and `--no-cli-pager` argument arrays. It uses existing profiles and IAM Identity Center sessions and never requests or stores access keys.
+Goldfish invokes the resolved AWS CLI with profile, region, and `--no-cli-pager` argument arrays. It uses existing profiles and IAM Identity Center sessions and never requests or stores access keys.
 
 Preserve:
 
@@ -47,7 +47,7 @@ Preserve:
 
 ## Terminal baseline
 
-- Embedded, vertically resizable native PTY rendered inside Cluster
+- Embedded, vertically resizable native PTY rendered inside Goldfish
 - libghostty-vt runtime pinned by SHA-256
 - Up to eight independent tabs with add, select, and close behavior
 - Shell-native Tab completion and interactive programs

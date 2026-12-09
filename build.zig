@@ -36,7 +36,7 @@ pub fn build(b: *std.Build) void {
     });
 
     const exe = b.addExecutable(.{
-        .name = "Cluster",
+        .name = "Goldfish",
         .root_module = root,
     });
     exe.dead_strip_dylibs = true;
@@ -45,20 +45,20 @@ pub fn build(b: *std.Build) void {
 
     const run = b.addRunArtifact(exe);
     run.addPassthruArgs();
-    b.step("run", "Run the native Zig Cluster app").dependOn(&run.step);
+    b.step("run", "Run the native Zig Goldfish app").dependOn(&run.step);
 
     const tests = b.addTest(.{ .root_module = root });
     const run_tests = b.addRunArtifact(tests);
     run_tests.setEnvironmentVariable("MYZIG_GHOSTTY_VT", "resources/libghostty-vt.dylib");
-    b.step("test", "Run Cluster Zig tests").dependOn(&run_tests.step);
+    b.step("test", "Run Goldfish Zig tests").dependOn(&run_tests.step);
 
-    const cluster_core_module = b.createModule(.{
+    const goldfish_core_module = b.createModule(.{
         .root_source_file = b.path("src/core_tests.zig"),
         .target = target,
         .optimize = optimize,
         .link_libc = true,
     });
-    const core_tests = b.addTest(.{ .root_module = cluster_core_module });
+    const core_tests = b.addTest(.{ .root_module = goldfish_core_module });
     b.step("test-core", "Run Kubernetes and AWS core tests").dependOn(&b.addRunArtifact(core_tests).step);
 
     const terminal_tests = b.addTest(.{ .root_module = terminal });

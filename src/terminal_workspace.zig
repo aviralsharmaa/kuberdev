@@ -6,6 +6,21 @@ const process = @import("process.zig");
 
 pub const max_tabs = 8;
 
+const goldfish_terminal_theme: terminal.Theme = blk: {
+    var theme = terminal.Theme.dark;
+    theme.background = 0x020617;
+    theme.foreground = 0xf8fafc;
+    theme.cursor = 0xf97316;
+    theme.cursor_text = 0x020617;
+    theme.selection = 0x1e3a8a;
+    theme.selection_text = 0xf8fafc;
+    theme.palette[3] = 0xf97316;
+    theme.palette[9] = 0xef4444;
+    theme.palette[11] = 0xfdba74;
+    theme.palette[12] = 0x60a5fa;
+    break :blk theme;
+};
+
 pub const Workspace = struct {
     gpa: std.mem.Allocator,
     io: std.Io,
@@ -68,7 +83,7 @@ pub const Workspace = struct {
         tab.title_len = initial_title.len;
         if (tab.title_len == 0) tab.setTitle("Shell");
         tab.term = try terminal.Terminal.create(w.gpa, w.io, .{
-            .dark_theme = terminal.ghosttyTheme("Catppuccin Mocha"),
+            .dark_theme = goldfish_terminal_theme,
             .on_event = .{ .ctx = tab, .func = Tab.onEvent },
             .scrollback = 16 * 1024 * 1024,
             .font_size = 12.5,
@@ -176,13 +191,13 @@ pub const Workspace = struct {
                 "  done\n" ++
                 "  case \"$verb\" in\n" ++
                 "    get|describe|logs|top|api-resources|api-versions|explain|auth|cluster-info|version|diff|completion|\"\") ;;\n" ++
-                "    *) read -q \"REPLY?Cluster: run mutating kubectl command '$verb'? [y/N] \" || {{ print; return 130; }}; print ;;\n" ++
+                "    *) read -q \"REPLY?Goldfish: run mutating kubectl command '$verb'? [y/N] \" || {{ print; return 130; }}; print ;;\n" ++
                 "  esac\n" ++
                 "  command {s} --context {s} \"$@\"\n" ++
                 "}}\n" ++
                 "function sudo {{ print 'Use the Protected launcher below for sudo and the macOS administrator prompt.'; return 126; }}\n" ++
-                "export CLUSTER_CONTEXT={s}\nclear\n",
-            .{ path, context, context },
+                "export GOLDFISH_CONTEXT={s}\nexport CLUSTER_CONTEXT={s}\nclear\n",
+            .{ path, context, context, context },
         ) catch return;
         defer w.gpa.free(source);
         tab.term.send(source);

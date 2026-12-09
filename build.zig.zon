@@ -1,7 +1,7 @@
 .{
-    .name = .cluster,
+    .name = .goldfish,
     .version = "0.7.0",
-    .fingerprint = 0xe5c5699444b1ba73,
+    .fingerprint = 0xcf46cf44797fbc81,
     .minimum_zig_version = "0.17.0",
     .dependencies = .{
         .myzig = .{

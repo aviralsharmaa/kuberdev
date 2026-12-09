@@ -1,6 +1,8 @@
-# Cluster
+# Goldfish
 
-Cluster is a native macOS workspace for Kubernetes and its connected AWS infrastructure. It is written entirely in Zig 0.17.1 and uses an AppKit window, Metal rendering, native controls, and a native PTY.
+![Goldfish](resources/goldfish-wordmark.png)
+
+Goldfish is a native macOS workspace for Kubernetes and its connected AWS infrastructure. It is written entirely in Zig 0.17.1 and uses an AppKit window, Metal rendering, native controls, and a native PTY.
 
 ## Stack
 
@@ -15,6 +17,7 @@ The application and repository contain no Swift, SwiftUI, Electron, React, HTML,
 
 ## Features
 
+- Goldfish navy-and-orange interface using the supplied monster icon and wordmark
 - Kubernetes Pods, Nodes, Namespaces, Network, ConfigMaps, Secret metadata, Events, Storage, Autoscaling, and Workloads
 - Kubeconfig context switching, namespace filters, text search, clickable row context, and exact Service port-forward commands
 - Live CPU and memory metrics, requests and limits, OOMKilled and restart alerts, owner context, Service-to-Pod mapping, HPA/VPA context, and donut charts
@@ -24,7 +27,7 @@ The application and repository contain no Swift, SwiftUI, Electron, React, HTML,
 - Finder-safe discovery of Homebrew, user, application-managed, Docker, OrbStack, Rancher Desktop, MacPorts, and system tool locations
 - Native arm64 `.app` and DMG packaging with optional Developer ID signing and notarization
 
-Cluster requests Kubernetes Secret metadata only. It never asks `kubectl` for Secret `data` or `stringData` fields.
+Goldfish requests Kubernetes Secret metadata only. It never asks `kubectl` for Secret `data` or `stringData` fields.
 
 ## Requirements
 
@@ -62,13 +65,13 @@ make verify
 
 Outputs:
 
-- `dist/macos-aarch64/Cluster.app`
-- `dist/macos-aarch64/Cluster-0.7.0-arm64.dmg`
+- `dist/macos-aarch64/Goldfish.app`
+- `dist/macos-aarch64/Goldfish-0.7.0-arm64.dmg`
 
 The default package is ad-hoc signed for local use. Public distribution requires a Developer ID Application certificate and Apple notarization credentials:
 
 ```bash
-CLUSTER_RELEASE=1 make dmg
+GOLDFISH_RELEASE=1 make dmg
 ```
 
 Do not commit AWS access keys, kubeconfig contents, signing certificates, or notarization passwords.

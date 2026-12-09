@@ -1,4 +1,4 @@
-//! Cluster: native macOS Kubernetes and AWS workspace, written in Zig.
+//! Goldfish: native macOS Kubernetes and AWS workspace, written in Zig.
 const std = @import("std");
 const myzig = @import("myzig");
 const mainthread = @import("mainthread");
@@ -12,6 +12,27 @@ const process = @import("process.zig");
 const quantity = @import("quantity.zig");
 const command_parser = @import("command.zig");
 const terminal_workspace = @import("terminal_workspace.zig");
+
+const brand_icon = @embedFile("goldfish-sidebar.png");
+const goldfish_theme: ui.Theme = blk: {
+    var theme = ui.Theme.dark_theme;
+    theme.background = ui.Color.hex(0x020617);
+    theme.surface = ui.Color.hex(0x0f172a);
+    theme.surface_hover = ui.Color.hex(0x1e2a4a);
+    theme.text = ui.Color.hex(0xf8fafc);
+    theme.muted = ui.Color.hex(0x94a3b8);
+    theme.border = ui.Color.hex(0x263a73);
+    theme.accent = ui.Color.hex(0xf97316);
+    theme.accent_hover = ui.Color.hex(0xfb923c);
+    theme.accent_text = ui.Color.hex(0x020617);
+    theme.track = ui.Color.hex(0x1e293b);
+    theme.knob = ui.Color.hex(0xf97316);
+    theme.warning = ui.Color.hex(0xfdba74);
+    theme.danger = ui.Color.hex(0xef4444);
+    theme.success = ui.Color.hex(0x22c55e);
+    theme.ring = ui.Color.hex(0xfb923c);
+    break :blk theme;
+};
 
 const resource_tabs = [_][]const u8{ "Pods", "Nodes", "Namespaces", "Network", "ConfigMaps", "Secrets", "Events", "Storage", "Autoscaling", "Workloads" };
 const aws_tabs = [_][]const u8{ "Overview", "ALB / NLB", "Listeners", "Rules", "Target Groups", "Target Health", "ACM", "VPCs", "Subnets", "Security Groups", "WAF", "Route 53" };
@@ -61,7 +82,7 @@ const AppState = struct {
             .terminals = terminal_workspace.Workspace.init(gpa, io),
         };
         state.command.set("kubectl get pods -A");
-        state.setTerminal("Cluster Zig terminal ready. Commands run locally on this Mac.\n");
+        state.setTerminal("Goldfish terminal ready. Commands run locally on this Mac.\n");
         return state;
     }
 
@@ -228,7 +249,7 @@ const AppState = struct {
     }
 
     fn view(s: *AppState, c: *ui.Context) void {
-        ui.themes.apply(c, ui.Theme.dark_theme);
+        ui.themes.apply(c, goldfish_theme);
         if (!s.loading and c.shortcut(.{ .key = 'r', .cmd = true, .shift = true })) s.startCloudLoad() else if (!s.loading and c.shortcut(.{ .key = 'r', .cmd = true }) and s.kube.context().len > 0) s.startClusterLoad(s.kube.context());
         ui.column(c, .{ .width = .fill, .height = .fill });
         defer ui.end(c);
@@ -267,18 +288,21 @@ const AppState = struct {
     fn sidebar(s: *AppState, c: *ui.Context) void {
         const th = c.theme;
         ui.column(c, .{
-            .width = .{ .px = 218 },
+            .width = .{ .px = 236 },
             .height = .fill,
             .padding = .{ .top = 42, .left = 12, .right = 12, .bottom = 12 },
             .gap = 3,
             .background = th.surface.alpha(0.72),
         });
         defer ui.end(c);
-        ui.row(c, .{ .gap = 9, .align_items = .center });
-        ui.icon(c, "point.3.connected.trianglepath.dotted", .{ .size = 18, .color = th.accent });
-        ui.text(c, "Cluster", .{ .size = 18, .weight = .bold });
+        ui.row(c, .{ .gap = 10, .align_items = .center });
+        _ = ui.image(c, .{ .key = "goldfish-brand-icon", .bytes = brand_icon, .size = .{ .w = 38, .h = 38 }, .radius = 10, .label = "Goldfish" });
+        ui.column(c, .{ .gap = 0 });
+        ui.text(c, "goldfish", .{ .size = 20, .weight = .bold, .color = th.text });
+        ui.text(c, "Kubernetes · AWS", .{ .size = 10.5, .weight = .medium, .color = th.accent });
         ui.end(c);
-        ui.label(c, "Kubernetes · AWS · native PTY");
+        ui.end(c);
+        ui.text(c, "3-second memory. same as your log retention.", .{ .size = 9.5, .color = th.muted, .wrap = true });
         _ = c.leaf(.{ .height = .{ .px = 12 } }, .none, null);
         const pages = [_]model.Page{ .overview, .resources, .kubernetes, .aws_cloud, .connections, .settings };
         for (pages) |page| {
@@ -323,7 +347,7 @@ const AppState = struct {
     }
 
     fn overview(s: *AppState, c: *ui.Context) void {
-        s.heading(c, if (s.kube.context().len > 0) s.kube.context() else "Cluster Overview", c.print("Kubernetes {s} · live read-only inventory", .{s.kube.kubernetes_version}));
+        s.heading(c, if (s.kube.context().len > 0) s.kube.context() else "Goldfish Overview", c.print("Kubernetes {s} · live read-only inventory", .{s.kube.kubernetes_version}));
         if (s.loading) ui.text(c, "Refreshing cluster and cloud inventory… Existing data remains visible.", .{ .size = 11, .color = c.theme.accent });
         {
             var grid = ui.grid(c, .{ .columns = &.{ .{ .fr = 1 }, .{ .fr = 1 }, .{ .fr = 1 }, .{ .fr = 1 } }, .gap_x = 12, .gap_y = 12 });
@@ -774,7 +798,7 @@ const AppState = struct {
     fn secretsTable(s: *AppState, c: *ui.Context) void {
         const shown = filteredResourceIndices(c, s.kube.secret_items, s.selectedNamespace(), s.resource_search.text());
         tableCount(c, shown.len, s.kube.secret_items.len, "Secrets");
-        ui.text(c, "Metadata only. Cluster never requests Secret data or stringData.", .{ .size = 11, .color = c.theme.muted });
+        ui.text(c, "Metadata only. Goldfish never requests Secret data or stringData.", .{ .size = 11, .color = c.theme.muted });
         const columns = [_]ui.TableColumn{
             .{ .title = "Namespace", .width = 155 }, .{ .title = "Secret", .min_width = 240 },
             .{ .title = "Type", .min_width = 180 },  .{ .title = "Created", .min_width = 210 },
@@ -795,7 +819,7 @@ const AppState = struct {
             detailLine(c, "Namespace", item.namespace);
             detailLine(c, "Type", item.secret_type);
             detailLine(c, "Created", item.created_at);
-            detailLine(c, "Values", "Never loaded by Cluster");
+            detailLine(c, "Values", "Never loaded by Goldfish");
         }
     }
 
@@ -1405,10 +1429,10 @@ const AppState = struct {
         {
             ui.card(c, .{ .width = .fill, .gap = 7 });
             defer ui.end(c);
-            ui.text(c, "About Cluster", .{ .size = 16, .weight = .semibold });
+            ui.text(c, "About Goldfish", .{ .size = 16, .weight = .semibold });
             detailLine(c, "Version", "0.7.0");
             detailLine(c, "Platform", "arm64 macOS 14+");
-            detailLine(c, "Bundle ID", "com.aviral.cluster");
+            detailLine(c, "Bundle ID", "com.aviral.goldfish");
             detailLine(c, "Author", "Aviral");
         }
     }
@@ -1503,7 +1527,7 @@ const AppState = struct {
             return;
         };
         defer s.gpa.free(context_quoted);
-        const shell = std.fmt.allocPrint(s.gpa, "export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; export CLUSTER_CONTEXT={s}; {s}", .{ context_quoted, body }) catch {
+        const shell = std.fmt.allocPrint(s.gpa, "export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; export GOLDFISH_CONTEXT={s}; export CLUSTER_CONTEXT={s}; {s}", .{ context_quoted, context_quoted, body }) catch {
             s.setTerminal("OutOfMemory\n");
             return;
         };
@@ -1825,12 +1849,12 @@ pub fn main(init: std.process.Init) !void {
     var open_terminal = false;
     var tool_diagnostics = false;
     while (args.next()) |argument| {
-        if (std.mem.eql(u8, argument, "--cluster-smoke-test")) {
-            try std.Io.File.stdout().writeStreamingAll(init.io, "Cluster native Zig macOS application 0.7.0\n");
+        if (std.mem.eql(u8, argument, "--goldfish-smoke-test") or std.mem.eql(u8, argument, "--cluster-smoke-test")) {
+            try std.Io.File.stdout().writeStreamingAll(init.io, "Goldfish native Zig macOS application 0.7.0\n");
             return;
         }
-        if (std.mem.eql(u8, argument, "--cluster-open-terminal")) open_terminal = true;
-        if (std.mem.eql(u8, argument, "--cluster-tool-diagnostics")) tool_diagnostics = true;
+        if (std.mem.eql(u8, argument, "--goldfish-open-terminal") or std.mem.eql(u8, argument, "--cluster-open-terminal")) open_terminal = true;
+        if (std.mem.eql(u8, argument, "--goldfish-tool-diagnostics") or std.mem.eql(u8, argument, "--cluster-tool-diagnostics")) tool_diagnostics = true;
     }
     if (tool_diagnostics) {
         const kubectl = process.locate(init.io, .kubectl);
@@ -1844,7 +1868,7 @@ pub fn main(init: std.process.Init) !void {
         if (kubectl == null or aws_cli == null) std.process.exit(2);
         return;
     }
-    const app = try myzig.App.create(init, .{ .name = "Cluster" });
+    const app = try myzig.App.create(init, .{ .name = "Goldfish" });
     defer app.destroy();
     const state = try init.gpa.create(AppState);
     state.* = AppState.init(init.gpa, init.io);
@@ -1855,7 +1879,7 @@ pub fn main(init: std.process.Init) !void {
     }
     try mainthread.init();
     const window = try app.newWindow(.{
-        .title = "Cluster",
+        .title = "Goldfish",
         .width = 1360,
         .height = 860,
         .min_width = 1080,
