@@ -56,9 +56,10 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("src/core_tests.zig"),
         .target = target,
         .optimize = optimize,
+        .link_libc = true,
     });
     const core_tests = b.addTest(.{ .root_module = cluster_core_module });
-    b.step("test-core", "Run dependency-free Zig core tests").dependOn(&b.addRunArtifact(core_tests).step);
+    b.step("test-core", "Run Kubernetes and AWS core tests").dependOn(&b.addRunArtifact(core_tests).step);
 
     const terminal_tests = b.addTest(.{ .root_module = terminal });
     const run_terminal_tests = b.addRunArtifact(terminal_tests);

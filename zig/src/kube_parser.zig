@@ -5,6 +5,11 @@ const quantity = @import("quantity.zig");
 const Value = std.json.Value;
 const Allocator = std.mem.Allocator;
 
+pub fn version(a: Allocator, input: []const u8) ![]const u8 {
+    const root = try parse(a, input);
+    return stringAt(root, &.{"gitVersion"}) orelse error.MissingGitVersion;
+}
+
 pub fn contexts(a: Allocator, input: []const u8) ![]model.Context {
     const root = try parse(a, input);
     const current = stringAt(root, &.{"current-context"}) orelse "";
@@ -254,16 +259,23 @@ pub fn storage(a: Allocator, input: []const u8) ![]model.Storage {
     for (source) |item| {
         const kind = stringAt(item, &.{"kind"}) orelse "Storage";
         const is_pv = std.mem.eql(u8, kind, "PersistentVolume");
+        const is_storage_class = std.mem.eql(u8, kind, "StorageClass");
+        const name = stringAt(item, &.{ "metadata", "name" }) orelse continue;
         const claim_namespace = stringAt(item, &.{ "spec", "claimRef", "namespace" });
         const claim_name = stringAt(item, &.{ "spec", "claimRef", "name" });
-        const claim = if (claim_name) |n| try std.fmt.allocPrint(a, "{s}/{s}", .{ claim_namespace orelse "default", n }) else stringAt(item, &.{ "spec", "volumeName" }) orelse "—";
+        const claim = if (is_storage_class)
+            stringAt(item, &.{"provisioner"}) orelse "—"
+        else if (claim_name) |n|
+            try std.fmt.allocPrint(a, "{s}/{s}", .{ claim_namespace orelse "default", n })
+        else
+            stringAt(item, &.{ "spec", "volumeName" }) orelse "—";
         try result.append(a, .{
             .kind = kind,
-            .namespace = if (is_pv) "cluster" else stringAt(item, &.{ "metadata", "namespace" }) orelse "default",
-            .name = stringAt(item, &.{ "metadata", "name" }) orelse continue,
-            .status = stringAt(item, &.{ "status", "phase" }) orelse "Unknown",
-            .capacity = stringAt(item, if (is_pv) &.{ "spec", "capacity", "storage" } else &.{ "status", "capacity", "storage" }) orelse "—",
-            .storage_class = stringAt(item, &.{ "spec", "storageClassName" }) orelse "—",
+            .namespace = if (is_pv or is_storage_class) "cluster" else stringAt(item, &.{ "metadata", "namespace" }) orelse "default",
+            .name = name,
+            .status = if (is_storage_class) "Available" else stringAt(item, &.{ "status", "phase" }) orelse "Unknown",
+            .capacity = if (is_storage_class) "—" else stringAt(item, if (is_pv) &.{ "spec", "capacity", "storage" } else &.{ "status", "capacity", "storage" }) orelse "—",
+            .storage_class = if (is_storage_class) name else stringAt(item, &.{ "spec", "storageClassName" }) orelse "—",
             .claim = claim,
         });
     }
@@ -459,6 +471,7 @@ test "parses kubeconfig contexts and API servers" {
     try std.testing.expectEqual(@as(usize, 1), parsed.len);
     try std.testing.expect(parsed[0].current);
     try std.testing.expectEqualStrings("https://api.example", parsed[0].server);
+    try std.testing.expectEqualStrings("v1.32.2", try version(arena.allocator(), "{\"gitVersion\":\"v1.32.2\"}"));
 }
 
 test "parses nodes namespaces events workloads storage and autoscaling" {
@@ -488,10 +501,11 @@ test "parses nodes namespaces events workloads storage and autoscaling" {
     try std.testing.expectEqualStrings("Degraded", parsed_workloads[0].status);
 
     const parsed_storage = try storage(a,
-        \\{"items":[{"kind":"PersistentVolume","metadata":{"name":"pv-a"},"spec":{"capacity":{"storage":"20Gi"},"storageClassName":"gp3","claimRef":{"namespace":"apps","name":"data"}},"status":{"phase":"Bound"}},{"kind":"PersistentVolumeClaim","metadata":{"name":"data","namespace":"apps"},"spec":{"storageClassName":"gp3","volumeName":"pv-a"},"status":{"phase":"Bound","capacity":{"storage":"20Gi"}}}]}
+        \\{"items":[{"kind":"PersistentVolume","metadata":{"name":"pv-a"},"spec":{"capacity":{"storage":"20Gi"},"storageClassName":"gp3","claimRef":{"namespace":"apps","name":"data"}},"status":{"phase":"Bound"}},{"kind":"PersistentVolumeClaim","metadata":{"name":"data","namespace":"apps"},"spec":{"storageClassName":"gp3","volumeName":"pv-a"},"status":{"phase":"Bound","capacity":{"storage":"20Gi"}}},{"kind":"StorageClass","metadata":{"name":"gp3"},"provisioner":"ebs.csi.aws.com"}]}
     );
-    try std.testing.expectEqual(@as(usize, 2), parsed_storage.len);
+    try std.testing.expectEqual(@as(usize, 3), parsed_storage.len);
     try std.testing.expectEqualStrings("apps/data", parsed_storage[0].claim);
+    try std.testing.expectEqualStrings("ebs.csi.aws.com", parsed_storage[2].claim);
 
     const parsed_scalers = try autoscalers(a,
         \\{"items":[{"kind":"HorizontalPodAutoscaler","metadata":{"name":"api","namespace":"apps"},"spec":{"scaleTargetRef":{"kind":"Deployment","name":"api"},"minReplicas":2,"maxReplicas":10},"status":{"currentReplicas":3,"desiredReplicas":4}}]}

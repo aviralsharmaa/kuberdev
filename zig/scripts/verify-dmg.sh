@@ -49,6 +49,11 @@ otool -L "$EXECUTABLE" | grep -q '/Metal.framework/'
 
 SMOKE_OUTPUT="$("$EXECUTABLE" --cluster-smoke-test)"
 [[ "$SMOKE_OUTPUT" == "Cluster native Zig macOS application 0.7.0" ]] || { echo "Native smoke test failed: $SMOKE_OUTPUT" >&2; exit 1; }
+TOOL_OUTPUT="$(env PATH='/usr/bin:/bin' "$EXECUTABLE" --cluster-tool-diagnostics)"
+if grep -q '=missing' <<<"$TOOL_OUTPUT"; then
+  echo "Finder-safe tool discovery failed: $TOOL_OUTPUT" >&2
+  exit 1
+fi
 codesign --verify --deep --strict "$APP"
 SIGNATURE="$(codesign -dvv "$APP" 2>&1 || true)"
 if [[ "$REQUIRE_RELEASE" == "1" ]]; then

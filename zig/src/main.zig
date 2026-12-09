@@ -37,13 +37,17 @@ const AppState = struct {
     terminal_len: usize = 0,
     confirm_dialog: ui.OverlayState = .{},
     resource_table: ui.TableState = .{},
+    resource_search: ui.TextBuffer = .{},
     namespace_filter: usize = 0,
     namespace_select: ui.SelectState = .{},
     usage_table: ui.TableState = .{},
     usage_namespace_filter: usize = 0,
     usage_namespace_select: ui.SelectState = .{},
     cloud_table: ui.TableState = .{},
+    aws_search: ui.TextBuffer = .{},
     connection_table: ui.TableState = .{},
+    toolbar_context_index: usize = 0,
+    toolbar_context_select: ui.SelectState = .{},
     aws_profile_index: usize = 0,
     aws_profile_select: ui.SelectState = .{},
     aws_region: ui.TextBuffer = .{},
@@ -76,11 +80,11 @@ const AppState = struct {
             const state = job.state;
             switch (job.mode) {
                 .all => {
-                    job.kube = kubernetes.load(state.gpa, state.io);
-                    job.cloud = aws.load(state.gpa, state.io);
+                    job.kube = kubernetes.loadCancelable(state.gpa, state.io, &state.closing);
+                    if (!state.closing.load(.acquire)) job.cloud = aws.loadCancelable(state.gpa, state.io, &state.closing);
                 },
-                .cluster_only => job.kube = kubernetes.loadFor(state.gpa, state.io, job.context.?),
-                .cloud_only => job.cloud = aws.loadFor(state.gpa, state.io, job.profile.?, job.region.?),
+                .cluster_only => job.kube = kubernetes.loadForCancelable(state.gpa, state.io, job.context.?, &state.closing),
+                .cloud_only => job.cloud = aws.loadForCancelable(state.gpa, state.io, job.profile.?, job.region.?, &state.closing),
             }
             if (!mainthread.post(job, deliver)) {
                 if (job.kube) |*snapshot| snapshot.deinit();
@@ -115,6 +119,7 @@ const AppState = struct {
                     state.kube.deinit();
                     state.kube = snapshot;
                     state.terminals.setContext(state.kube.context());
+                    state.syncKubeControls();
                     state.resource_table.selected = null;
                     state.namespace_filter = 0;
                     state.usage_table.selected = null;
@@ -186,6 +191,14 @@ const AppState = struct {
         };
     }
 
+    fn syncKubeControls(s: *AppState) void {
+        s.toolbar_context_index = 0;
+        for (s.kube.context_items, 0..) |item, index| if (std.mem.eql(u8, item.name, s.kube.context())) {
+            s.toolbar_context_index = index;
+            break;
+        };
+    }
+
     fn syncAWSControls(s: *AppState) void {
         s.aws_profile_index = 0;
         for (s.cloud.profile_items, 0..) |profile, index| if (std.mem.eql(u8, profile.name, s.cloud.selected_profile)) {
@@ -207,8 +220,16 @@ const AppState = struct {
         s.cloud.deinit();
     }
 
+    fn onWindowEvent(s: *AppState, _: *myzig.Window, event: myzig.WindowEvent) void {
+        switch (event) {
+            .focus => if (!s.loading and (!s.kube.kubectl_found or !s.cloud.aws_found)) s.startLoad(),
+            else => {},
+        }
+    }
+
     fn view(s: *AppState, c: *ui.Context) void {
         ui.themes.apply(c, ui.Theme.dark_theme);
+        if (!s.loading and c.shortcut(.{ .key = 'r', .cmd = true, .shift = true })) s.startCloudLoad() else if (!s.loading and c.shortcut(.{ .key = 'r', .cmd = true }) and s.kube.context().len > 0) s.startClusterLoad(s.kube.context());
         ui.column(c, .{ .width = .fill, .height = .fill });
         defer ui.end(c);
         ui.row(c, .{ .width = .fill, .grow = 1 });
@@ -257,7 +278,7 @@ const AppState = struct {
         ui.icon(c, "point.3.connected.trianglepath.dotted", .{ .size = 18, .color = th.accent });
         ui.text(c, "Cluster", .{ .size = 18, .weight = .bold });
         ui.end(c);
-        ui.label(c, "Full Zig rewrite · native Metal UI");
+        ui.label(c, "Kubernetes · AWS · native PTY");
         _ = c.leaf(.{ .height = .{ .px = 12 } }, .none, null);
         const pages = [_]model.Page{ .overview, .resources, .kubernetes, .aws_cloud, .connections, .settings };
         for (pages) |page| {
@@ -279,8 +300,21 @@ const AppState = struct {
         defer ui.end(c);
         ui.text(c, s.page.title(), .{ .size = 14, .weight = .semibold });
         ui.spacer(c);
-        if (ui.button(c, if (s.terminal_open) "Close Terminal" else "Terminal", .{ .icon = "terminal" }).clicked) s.terminal_open = !s.terminal_open;
-        if (ui.button(c, if (s.loading) "Refreshing…" else "Refresh", .{ .icon = "arrow.clockwise", .disabled = s.loading }).clicked) s.startLoad();
+        if (s.kube.context_items.len > 0) {
+            const contexts = s.contextOptions(c);
+            if (s.toolbar_context_index >= contexts.len) s.toolbar_context_index = 0;
+            if (ui.select(c, &s.toolbar_context_index, contexts, &s.toolbar_context_select, .{ .width = .{ .px = 220 }, .label = "Kubernetes context", .disabled = s.loading }).changed) {
+                if (s.toolbar_context_index < s.kube.context_items.len) s.startClusterLoad(s.kube.context_items[s.toolbar_context_index].name);
+            }
+        }
+        if (ui.button(c, if (s.terminal_open) "Close Terminal" else "Terminal", .{ .icon = "terminal", .disabled = s.kube.context().len == 0 }).clicked) s.terminal_open = !s.terminal_open;
+        if (ui.button(c, if (s.loading) "Refreshing…" else "Refresh", .{ .icon = "arrow.clockwise", .disabled = s.loading or s.kube.context().len == 0 }).clicked) s.startLoad();
+    }
+
+    fn contextOptions(s: *AppState, c: *ui.Context) []const []const u8 {
+        const options = c.alloc().alloc([]const u8, s.kube.context_items.len) catch return &.{};
+        for (s.kube.context_items, 0..) |item, index| options[index] = item.name;
+        return options;
     }
 
     fn heading(_: *AppState, c: *ui.Context, title: []const u8, subtitle: []const u8) void {
@@ -289,27 +323,98 @@ const AppState = struct {
     }
 
     fn overview(s: *AppState, c: *ui.Context) void {
-        s.heading(c, if (s.kube.context().len > 0) s.kube.context() else "Cluster Overview", "Live read-only inventory through kubectl and AWS CLI");
+        s.heading(c, if (s.kube.context().len > 0) s.kube.context() else "Cluster Overview", c.print("Kubernetes {s} · live read-only inventory", .{s.kube.kubernetes_version}));
+        if (s.loading) ui.text(c, "Refreshing cluster and cloud inventory… Existing data remains visible.", .{ .size = 11, .color = c.theme.accent });
         {
             var grid = ui.grid(c, .{ .columns = &.{ .{ .fr = 1 }, .{ .fr = 1 }, .{ .fr = 1 }, .{ .fr = 1 } }, .gap_x = 12, .gap_y = 12 });
             defer grid.end();
-            metricCard(c, "Nodes", s.kube.nodes, "worker machines", "server.rack");
-            metricCard(c, "Pods", s.kube.pods, "all namespaces", "cube");
+            metricTextCard(c, "Nodes", c.print("{d}/{d}", .{ countReadyNodes(s.kube.node_items), s.kube.node_items.len }), "ready", "server.rack");
+            metricTextCard(c, "Pods", c.print("{d}/{d}", .{ countRunningPods(s.kube.pod_items), s.kube.pod_items.len }), "running", "cube");
             metricCard(c, "Workloads", s.kube.workloads, "controllers", "shippingbox");
-            metricCard(c, "Warnings", s.kube.warnings, "current events", "exclamationmark.triangle");
+            metricCard(c, "Namespaces", s.kube.namespaces, s.kube.kubernetes_version, "folder");
+            metricCard(c, "Warnings", s.kube.warnings, "warning events", "exclamationmark.triangle");
         }
         {
             var grid = ui.grid(c, .{ .columns = &.{ .{ .fr = 1 }, .{ .fr = 1 }, .{ .fr = 1 }, .{ .fr = 1 } }, .gap_x = 12, .gap_y = 12 });
             defer grid.end();
+            donutCard(c, "Pods running", ratioPercent(countRunningPods(s.kube.pod_items), s.kube.pod_items.len), "Across all namespaces");
+            donutCard(c, "Nodes ready", ratioPercent(countReadyNodes(s.kube.node_items), s.kube.node_items.len), "Kubernetes Ready condition");
             donutCard(c, "Node CPU", averageNodeCPU(s.kube.node_metrics), "Average live usage");
             donutCard(c, "Node memory", averageNodeMemory(s.kube.node_metrics), "Average live usage");
-            donutCard(c, "Ready nodes", ratioPercent(countReadyNodes(s.kube.node_items), s.kube.node_items.len), "Kubernetes Ready condition");
-            donutCard(c, "Running Pods", ratioPercent(countRunningPods(s.kube.pod_items), s.kube.pod_items.len), "Across all namespaces");
         }
         if (s.kube.issueText().len > 0) {
             const notice = ui.alert(c, "Kubernetes connection", s.kube.issueText(), .{ .kind = .warning });
             notice.end();
         }
+        for (s.kube.issues()) |issue| {
+            const notice = ui.alert(c, "Partial Kubernetes inventory", issue, .{ .kind = .warning });
+            notice.end();
+        }
+        s.dashboardAlerts(c);
+        s.dashboardWorkloads(c);
+        s.deploymentSurface(c);
+    }
+
+    fn dashboardAlerts(s: *AppState, c: *ui.Context) void {
+        if (s.kube.alerts.len == 0) return;
+        ui.text(c, "Immediate resource issues", .{ .size = 16, .weight = .semibold });
+        const limit = @min(s.kube.alerts.len, 5);
+        for (s.kube.alerts[0..limit]) |alert| {
+            var row = ui.div(c).row().wFull().px(12).py(9).gap(10).itemsCenter().rounded(8).bg(c.theme.surface).hover(c.theme.surface_hover);
+            defer row.end();
+            if (row.clicked()) s.navigateToAlert(alert);
+            ui.icon(c, if (alert.severity == .critical) "exclamationmark.octagon.fill" else "exclamationmark.triangle.fill", .{ .size = 14, .color = if (alert.severity == .critical) c.theme.danger else c.theme.warning });
+            ui.text(c, c.print("{s}/{s}", .{ alert.namespace, alert.resource }), .{ .size = 12, .weight = .semibold });
+            ui.text(c, alert.message, .{ .size = 11, .color = c.theme.muted, .wrap = true });
+            ui.spacer(c);
+            ui.icon(c, "arrow.right", .{ .size = 11, .color = c.theme.muted });
+        }
+    }
+
+    fn dashboardWorkloads(s: *AppState, c: *ui.Context) void {
+        var degraded: usize = 0;
+        for (s.kube.workload_items) |item| if (!std.mem.eql(u8, item.status, "Healthy") and !std.mem.eql(u8, item.status, "Complete") and !std.mem.eql(u8, item.status, "Scheduled")) {
+            degraded += 1;
+        };
+        ui.card(c, .{ .width = .fill, .gap = 7 });
+        defer ui.end(c);
+        ui.text(c, "Workload health", .{ .size = 16, .weight = .semibold });
+        if (degraded == 0) {
+            ui.text(c, "No degraded workloads are visible.", .{ .size = 12, .color = c.theme.muted });
+            return;
+        }
+        var shown: usize = 0;
+        for (s.kube.workload_items) |item| {
+            if (std.mem.eql(u8, item.status, "Healthy") or std.mem.eql(u8, item.status, "Complete") or std.mem.eql(u8, item.status, "Scheduled")) continue;
+            ui.row(c, .{ .width = .fill, .gap = 8, .align_items = .center });
+            ui.text(c, item.name, .{ .weight = .semibold });
+            ui.text(c, c.print("{s} · {s}", .{ item.namespace, item.kind }), .{ .size = 11, .color = c.theme.muted });
+            ui.spacer(c);
+            ui.text(c, c.print("{d}/{d} · {s}", .{ item.ready, item.desired, item.status }), .{ .mono = true, .size = 11, .color = c.theme.warning });
+            ui.end(c);
+            shown += 1;
+            if (shown == 5) break;
+        }
+    }
+
+    fn deploymentSurface(s: *AppState, c: *ui.Context) void {
+        const selected_context = for (s.kube.context_items) |item| {
+            if (std.mem.eql(u8, item.name, s.kube.context())) break item;
+        } else null;
+        var external_endpoints: usize = 0;
+        for (s.kube.network_items) |item| if (item.endpoint.len > 0 and !std.mem.eql(u8, item.endpoint, "—") and !std.mem.eql(u8, item.endpoint, "None")) {
+            external_endpoints += 1;
+        };
+        ui.card(c, .{ .width = .fill, .gap = 7 });
+        defer ui.end(c);
+        ui.text(c, "Deployment surface", .{ .size = 16, .weight = .semibold });
+        detailLine(c, "Context", if (s.kube.context().len > 0) s.kube.context() else "—");
+        if (selected_context) |item| {
+            detailLine(c, "Cluster", item.cluster);
+            detailLine(c, "API server", item.server);
+            detailLine(c, "Identity", item.user);
+        }
+        detailLine(c, "External endpoints", c.print("{d}", .{external_endpoints}));
     }
 
     fn resources(s: *AppState, c: *ui.Context) void {
@@ -329,9 +434,14 @@ const AppState = struct {
             donutCard(c, "Node CPU", averageNodeCPU(s.kube.node_metrics), if (s.kube.node_metrics.len == 0) "Metrics Server required" else c.print("Average across {d} nodes", .{s.kube.node_metrics.len}));
             donutCard(c, "Node memory", averageNodeMemory(s.kube.node_metrics), if (s.kube.node_metrics.len == 0) "Metrics Server required" else c.print("Average across {d} nodes", .{s.kube.node_metrics.len}));
         }
+        resourceExplanation(c);
         s.alertsPanel(c);
         s.podUsageTable(c);
         s.autoscalingGuidance(c);
+        for (s.kube.issues()) |issue| if (std.ascii.findIgnoreCase(issue, "metrics") != null) {
+            const notice = ui.alert(c, "Metrics unavailable or partial", issue, .{ .kind = .warning });
+            notice.end();
+        };
     }
 
     fn selectedUsageNamespace(s: *const AppState) ?[]const u8 {
@@ -364,8 +474,10 @@ const AppState = struct {
     fn navigateToAlert(s: *AppState, alert: kube_model.Alert) void {
         s.page = .kubernetes;
         s.resource_table.selected = null;
+        s.resource_search.clear();
         if (std.mem.eql(u8, alert.namespace, "cluster")) {
             s.resource_tab = 1;
+            s.namespace_filter = 0;
             for (s.kube.node_items, 0..) |node, index| if (std.mem.eql(u8, node.name, alert.resource)) {
                 s.resource_table.selected = index;
                 s.resource_table.reveal = index;
@@ -403,11 +515,11 @@ const AppState = struct {
             return;
         }
         const columns = [_]ui.TableColumn{
-            .{ .title = "Namespace", .width = 125 },       .{ .title = "Pod", .min_width = 190 },
-            .{ .title = "Owner", .min_width = 160 },       .{ .title = "CPU used", .width = 85 },
-            .{ .title = "CPU req / limit", .width = 140 }, .{ .title = "CPU %", .width = 70 },
-            .{ .title = "Memory used", .width = 100 },     .{ .title = "Memory req / limit", .width = 155 },
-            .{ .title = "Memory %", .width = 80 },
+            .{ .title = "Namespace", .width = 125 },          .{ .title = "Pod", .min_width = 190 },
+            .{ .title = "Owner", .min_width = 160 },          .{ .title = "Services", .min_width = 135 },
+            .{ .title = "CPU used", .width = 85 },            .{ .title = "CPU req / limit", .width = 140 },
+            .{ .title = "CPU %", .width = 70 },               .{ .title = "Memory used", .width = 100 },
+            .{ .title = "Memory req / limit", .width = 155 }, .{ .title = "Memory %", .width = 80 },
         };
         var table = ui.table(c, &s.usage_table, &columns, shown.len, .{ .height = .{ .px = 300 }, .row_height = 34, .sideways = true, .frozen = 2 });
         while (table.next()) |row| {
@@ -417,18 +529,19 @@ const AppState = struct {
                 0 => ui.text(c, item.namespace, .{ .color = table.textColor() }),
                 1 => ui.text(c, item.name, .{ .color = table.textColor() }),
                 2 => if (pod) |value| ui.text(c, c.print("{s}/{s}", .{ value.owner_kind, value.owner_name }), .{}) else ui.text(c, "—", .{}),
-                3 => ui.textf(c, .{ .mono = true }, "{d:.0}m", .{item.cpu_millicores}),
-                4 => if (pod) |value| ui.text(c, c.print("{d:.0}m / {d:.0}m", .{ value.cpu_request_millicores, value.cpu_limit_millicores }), .{ .mono = true }) else ui.text(c, "—", .{}),
-                5 => utilizationCell(c, item.cpu_percent_of_limit),
-                6 => ui.text(c, c.print("{d:.0}Mi", .{item.memory_bytes / 1_048_576.0}), .{ .mono = true }),
-                7 => if (pod) |value| ui.text(c, c.print("{d:.0}Mi / {d:.0}Mi", .{ value.memory_request_bytes / 1_048_576.0, value.memory_limit_bytes / 1_048_576.0 }), .{ .mono = true }) else ui.text(c, "—", .{}),
+                3 => if (pod) |value| ui.text(c, if (value.services.len == 0) "—" else value.services[0], .{}) else ui.text(c, "—", .{}),
+                4 => ui.textf(c, .{ .mono = true }, "{d:.0}m", .{item.cpu_millicores}),
+                5 => if (pod) |value| ui.text(c, c.print("{d:.0}m / {d:.0}m", .{ value.cpu_request_millicores, value.cpu_limit_millicores }), .{ .mono = true }) else ui.text(c, "—", .{}),
+                6 => utilizationCell(c, item.cpu_percent_of_limit),
+                7 => ui.text(c, c.print("{d:.0}Mi", .{item.memory_bytes / 1_048_576.0}), .{ .mono = true }),
+                8 => if (pod) |value| ui.text(c, c.print("{d:.0}Mi / {d:.0}Mi", .{ value.memory_request_bytes / 1_048_576.0, value.memory_limit_bytes / 1_048_576.0 }), .{ .mono = true }) else ui.text(c, "—", .{}),
                 else => utilizationCell(c, item.memory_percent_of_limit),
             };
         }
         _ = table.end();
         if (s.usage_table.selected) |row| if (row < shown.len) {
             const item = s.kube.pod_metrics[shown[row]];
-            if (findPod(s.kube.pod_items, item.namespace, item.name)) |pod| s.podDetail(c, pod);
+            if (findPod(s.kube.pod_items, item.namespace, item.name)) |pod| s.podDetail(c, pod, &s.usage_table);
         };
     }
 
@@ -454,17 +567,19 @@ const AppState = struct {
         if (ui.tabs(c, &resource_tabs, &s.resource_tab, .{}).changed) {
             s.resource_table.selected = null;
             s.namespace_filter = 0;
+            s.resource_search.clear();
         }
+        ui.row(c, .{ .width = .fill, .gap = 8, .align_items = .center });
         if (isNamespacedTab(s.resource_tab)) {
             const options = s.namespaceOptions(c);
             if (s.namespace_filter >= options.len) s.namespace_filter = 0;
-            ui.row(c, .{ .width = .fill, .gap = 8, .align_items = .center });
             ui.text(c, "Namespace", .{ .size = 12, .color = c.theme.muted });
-            if (ui.select(c, &s.namespace_filter, options, &s.namespace_select, .{ .width = .{ .px = 220 }, .label = "Namespace" }).changed) s.resource_table.selected = null;
-            ui.spacer(c);
-            ui.textf(c, .{ .size = 11, .color = c.theme.muted }, "Context: {s}", .{s.kube.context()});
-            ui.end(c);
+            if (ui.select(c, &s.namespace_filter, options, &s.namespace_select, .{ .width = .{ .px = 210 }, .label = "Namespace" }).changed) s.resource_table.selected = null;
         }
+        ui.spacer(c);
+        if (ui.textField(c, &s.resource_search, .{ .placeholder = "Filter current tab", .width = .{ .px = 220 } }).changed) s.resource_table.selected = null;
+        ui.textf(c, .{ .size = 11, .color = c.theme.muted }, "Context: {s}", .{s.kube.context()});
+        ui.end(c);
         ui.card(c, .{ .gap = 10 });
         defer ui.end(c);
         switch (s.resource_tab) {
@@ -496,35 +611,39 @@ const AppState = struct {
     }
 
     fn podsTable(s: *AppState, c: *ui.Context) void {
-        const shown = filteredIndices(c, s.kube.pod_items, s.selectedNamespace());
+        const shown = filteredResourceIndices(c, s.kube.pod_items, s.selectedNamespace(), s.resource_search.text());
         tableCount(c, shown.len, s.kube.pod_items.len, "pods");
         const columns = [_]ui.TableColumn{
-            .{ .title = "Namespace", .width = 135 }, .{ .title = "Pod", .min_width = 210 },
-            .{ .title = "Status", .width = 90 },     .{ .title = "Ready", .width = 70 },
-            .{ .title = "Restarts", .width = 75 },   .{ .title = "CPU", .width = 80 },
-            .{ .title = "Memory", .width = 90 },
+            .{ .title = "Phase", .width = 90 },         .{ .title = "Namespace", .width = 130 },
+            .{ .title = "Name", .min_width = 210 },     .{ .title = "Owner", .min_width = 160 },
+            .{ .title = "Services", .min_width = 140 }, .{ .title = "Ready", .width = 70 },
+            .{ .title = "Restarts", .width = 75 },      .{ .title = "CPU", .width = 80 },
+            .{ .title = "Memory", .width = 90 },        .{ .title = "Issue", .width = 105 },
         };
-        var table = ui.table(c, &s.resource_table, &columns, shown.len, .{ .height = .{ .px = 330 }, .row_height = 34, .sideways = true, .frozen = 2 });
+        var table = ui.table(c, &s.resource_table, &columns, shown.len, .{ .height = .{ .px = 330 }, .row_height = 34, .sideways = true, .frozen = 3 });
         while (table.next()) |row| {
             const pod = s.kube.pod_items[shown[row]];
             const metric = findPodMetric(s.kube.pod_metrics, pod.namespace, pod.name);
             var ready: [32]u8 = undefined;
             while (table.cell()) |column| switch (column) {
-                0 => ui.text(c, pod.namespace, .{ .color = table.textColor() }),
-                1 => ui.text(c, pod.name, .{ .color = table.textColor() }),
-                2 => ui.text(c, pod.phase, .{ .color = if (std.mem.eql(u8, pod.phase, "Running")) c.theme.success else c.theme.warning }),
-                3 => ui.text(c, pod.readiness(&ready), .{ .mono = true }),
-                4 => ui.textf(c, .{ .mono = true, .color = if (pod.restarts >= 5) c.theme.warning else c.theme.text }, "{d}", .{pod.restarts}),
-                5 => if (metric) |value| ui.textf(c, .{ .mono = true }, "{d:.0}m", .{value.cpu_millicores}) else ui.text(c, "—", .{}),
-                else => if (metric) |value| ui.textf(c, .{ .mono = true }, "{d:.0}Mi", .{value.memory_bytes / 1_048_576.0}) else ui.text(c, "—", .{}),
+                0 => ui.text(c, pod.phase, .{ .color = if (std.mem.eql(u8, pod.phase, "Running")) c.theme.success else c.theme.warning }),
+                1 => ui.text(c, pod.namespace, .{ .color = table.textColor() }),
+                2 => ui.text(c, pod.name, .{ .color = table.textColor() }),
+                3 => ui.text(c, c.print("{s}/{s}", .{ pod.owner_kind, pod.owner_name }), .{}),
+                4 => ui.text(c, if (pod.services.len == 0) "—" else if (pod.services.len == 1) pod.services[0] else c.print("{s} +{d}", .{ pod.services[0], pod.services.len - 1 }), .{}),
+                5 => ui.text(c, pod.readiness(&ready), .{ .mono = true }),
+                6 => ui.textf(c, .{ .mono = true, .color = if (pod.restarts >= 5) c.theme.warning else c.theme.text }, "{d}", .{pod.restarts}),
+                7 => if (metric) |value| ui.textf(c, .{ .mono = true }, "{d:.0}m", .{value.cpu_millicores}) else ui.text(c, "—", .{}),
+                8 => if (metric) |value| ui.textf(c, .{ .mono = true }, "{d:.0}Mi", .{value.memory_bytes / 1_048_576.0}) else ui.text(c, "—", .{}),
+                else => ui.text(c, if (pod.oom_killed) "OOMKilled" else if (pod.restarts >= 5) c.print("{d} restarts", .{pod.restarts}) else "—", .{ .color = if (pod.oom_killed or pod.restarts >= 5) c.theme.warning else c.theme.muted }),
             };
         }
         _ = table.end();
-        if (selectedItem(kube_model.Pod, s.resource_table.selected, shown, s.kube.pod_items)) |pod| s.podDetail(c, pod);
+        if (selectedItem(kube_model.Pod, s.resource_table.selected, shown, s.kube.pod_items)) |pod| s.podDetail(c, pod, &s.resource_table);
     }
 
-    fn podDetail(_: *AppState, c: *ui.Context, pod: kube_model.Pod) void {
-        detailHeader(c, "Pod context", pod.name);
+    fn podDetail(_: *AppState, c: *ui.Context, pod: kube_model.Pod, state: *ui.TableState) void {
+        detailHeaderClosable(c, "Pod context", pod.name, state);
         detailLine(c, "Namespace", pod.namespace);
         detailLine(c, "Owner", c.print("{s}/{s}", .{ pod.owner_kind, pod.owner_name }));
         detailLine(c, "Node / IP", c.print("{s} · {s}", .{ pod.node_name, pod.pod_ip }));
@@ -535,15 +654,17 @@ const AppState = struct {
     }
 
     fn nodesTable(s: *AppState, c: *ui.Context) void {
-        tableCount(c, s.kube.node_items.len, s.kube.node_items.len, "nodes");
+        const shown = filteredResourceIndices(c, s.kube.node_items, null, s.resource_search.text());
+        tableCount(c, shown.len, s.kube.node_items.len, "nodes");
         const columns = [_]ui.TableColumn{
-            .{ .title = "Node", .min_width = 220 }, .{ .title = "Ready", .width = 75 },
-            .{ .title = "CPU", .width = 85 },       .{ .title = "Memory", .width = 90 },
-            .{ .title = "Kubelet", .width = 120 },  .{ .title = "Internal IP", .width = 130 },
+            .{ .title = "Node", .min_width = 220 },    .{ .title = "Ready", .width = 75 },
+            .{ .title = "CPU", .width = 85 },          .{ .title = "Memory", .width = 90 },
+            .{ .title = "Kubelet", .width = 120 },     .{ .title = "Architecture", .width = 105 },
+            .{ .title = "Internal IP", .width = 130 },
         };
-        var table = ui.table(c, &s.resource_table, &columns, s.kube.node_items.len, .{ .height = .{ .px = 330 }, .row_height = 34, .sideways = true });
+        var table = ui.table(c, &s.resource_table, &columns, shown.len, .{ .height = .{ .px = 330 }, .row_height = 34, .sideways = true });
         while (table.next()) |row| {
-            const node = s.kube.node_items[row];
+            const node = s.kube.node_items[shown[row]];
             const metric = findNodeMetric(s.kube.node_metrics, node.name);
             while (table.cell()) |column| switch (column) {
                 0 => ui.text(c, node.name, .{ .color = table.textColor() }),
@@ -551,25 +672,27 @@ const AppState = struct {
                 2 => if (metric) |value| ui.textf(c, .{ .mono = true }, "{d:.0}%", .{value.cpu_percent}) else ui.text(c, "—", .{}),
                 3 => if (metric) |value| ui.textf(c, .{ .mono = true }, "{d:.0}%", .{value.memory_percent}) else ui.text(c, "—", .{}),
                 4 => ui.text(c, node.kubelet_version, .{ .mono = true }),
+                5 => ui.text(c, node.architecture, .{}),
                 else => ui.text(c, node.internal_ip, .{ .mono = true }),
             };
         }
         _ = table.end();
-        if (s.resource_table.selected) |row| if (row < s.kube.node_items.len) {
-            const node = s.kube.node_items[row];
-            detailHeader(c, "Node context", node.name);
+        if (selectedItem(kube_model.Node, s.resource_table.selected, shown, s.kube.node_items)) |node| {
+            detailHeaderClosable(c, "Node context", node.name, &s.resource_table);
+            detailLine(c, "What it does", "Runs Pods and reports capacity, health and kubelet status.");
             detailLine(c, "Provider", node.provider_id);
             detailLine(c, "Platform", c.print("{s} · {s}", .{ node.os_image, node.architecture }));
             detailLine(c, "Created", node.created_at);
-        };
+        }
     }
 
     fn namespacesTable(s: *AppState, c: *ui.Context) void {
-        tableCount(c, s.kube.namespace_items.len, s.kube.namespace_items.len, "namespaces");
+        const shown = filteredResourceIndices(c, s.kube.namespace_items, null, s.resource_search.text());
+        tableCount(c, shown.len, s.kube.namespace_items.len, "namespaces");
         const columns = [_]ui.TableColumn{ .{ .title = "Namespace", .min_width = 260 }, .{ .title = "Phase", .width = 120 }, .{ .title = "Created", .min_width = 200 } };
-        var table = ui.table(c, &s.resource_table, &columns, s.kube.namespace_items.len, .{ .height = .{ .px = 360 }, .row_height = 34 });
+        var table = ui.table(c, &s.resource_table, &columns, shown.len, .{ .height = .{ .px = 360 }, .row_height = 34 });
         while (table.next()) |row| {
-            const namespace = s.kube.namespace_items[row];
+            const namespace = s.kube.namespace_items[shown[row]];
             while (table.cell()) |column| switch (column) {
                 0 => ui.text(c, namespace.name, .{ .color = table.textColor() }),
                 1 => ui.text(c, namespace.phase, .{ .color = if (std.mem.eql(u8, namespace.phase, "Active")) c.theme.success else c.theme.warning }),
@@ -577,15 +700,21 @@ const AppState = struct {
             };
         }
         _ = table.end();
+        if (selectedItem(kube_model.Namespace, s.resource_table.selected, shown, s.kube.namespace_items)) |namespace| {
+            detailHeaderClosable(c, "Namespace context", namespace.name, &s.resource_table);
+            detailLine(c, "Status", namespace.phase);
+            detailLine(c, "Created", namespace.created_at);
+        }
     }
 
     fn networkTable(s: *AppState, c: *ui.Context) void {
-        const shown = filteredIndices(c, s.kube.network_items, s.selectedNamespace());
+        const shown = filteredResourceIndices(c, s.kube.network_items, s.selectedNamespace(), s.resource_search.text());
         tableCount(c, shown.len, s.kube.network_items.len, "network resources");
         const columns = [_]ui.TableColumn{
-            .{ .title = "Kind", .width = 90 },          .{ .title = "Namespace", .width = 130 },
-            .{ .title = "Name", .min_width = 190 },     .{ .title = "Exposure", .width = 110 },
-            .{ .title = "Endpoint", .min_width = 220 }, .{ .title = "Ports", .width = 80 },
+            .{ .title = "Kind", .width = 90 },              .{ .title = "Namespace", .width = 130 },
+            .{ .title = "Name", .min_width = 190 },         .{ .title = "Exposure", .width = 110 },
+            .{ .title = "Endpoint", .min_width = 220 },     .{ .title = "Ports", .width = 95 },
+            .{ .title = "Port-forward", .min_width = 360 },
         };
         var table = ui.table(c, &s.resource_table, &columns, shown.len, .{ .height = .{ .px = 330 }, .row_height = 34, .sideways = true, .frozen = 3 });
         while (table.next()) |row| {
@@ -596,7 +725,8 @@ const AppState = struct {
                 2 => ui.text(c, resource.name, .{ .color = table.textColor() }),
                 3 => ui.text(c, resource.exposure, .{}),
                 4 => ui.text(c, resource.endpoint, .{ .mono = true }),
-                else => if (resource.ports.len == 0) ui.text(c, "—", .{}) else ui.textf(c, .{ .mono = true }, "{d}", .{resource.ports.len}),
+                5 => if (resource.ports.len == 0) ui.text(c, "—", .{}) else ui.text(c, c.print("{d} ({d} total)", .{ resource.ports[0], resource.ports.len }), .{ .mono = true }),
+                else => ui.text(c, portForwardText(c, s.kube.context(), resource), .{ .mono = true, .size = 10.5 }),
             };
         }
         _ = table.end();
@@ -604,7 +734,7 @@ const AppState = struct {
     }
 
     fn networkDetail(s: *AppState, c: *ui.Context, resource: kube_model.Network) void {
-        detailHeader(c, "Network context", c.print("{s}/{s}", .{ resource.kind, resource.name }));
+        detailHeaderClosable(c, "Network context", c.print("{s}/{s}", .{ resource.kind, resource.name }), &s.resource_table);
         detailLine(c, "Endpoint", resource.endpoint);
         if (std.mem.eql(u8, resource.kind, "Service") and resource.ports.len > 0) {
             ui.text(c, "Copyable port-forward commands", .{ .size = 11, .weight = .semibold, .color = c.theme.muted });
@@ -621,7 +751,7 @@ const AppState = struct {
     }
 
     fn configMapsTable(s: *AppState, c: *ui.Context) void {
-        const shown = filteredIndices(c, s.kube.config_map_items, s.selectedNamespace());
+        const shown = filteredResourceIndices(c, s.kube.config_map_items, s.selectedNamespace(), s.resource_search.text());
         tableCount(c, shown.len, s.kube.config_map_items.len, "ConfigMaps");
         const columns = [_]ui.TableColumn{ .{ .title = "Namespace", .width = 160 }, .{ .title = "ConfigMap", .min_width = 280 }, .{ .title = "Created", .min_width = 220 } };
         var table = ui.table(c, &s.resource_table, &columns, shown.len, .{ .height = .{ .px = 360 }, .row_height = 34 });
@@ -634,10 +764,15 @@ const AppState = struct {
             };
         }
         _ = table.end();
+        if (selectedItem(kube_model.ConfigMap, s.resource_table.selected, shown, s.kube.config_map_items)) |item| {
+            detailHeaderClosable(c, "ConfigMap context", item.name, &s.resource_table);
+            detailLine(c, "Namespace", item.namespace);
+            detailLine(c, "Created", item.created_at);
+        }
     }
 
     fn secretsTable(s: *AppState, c: *ui.Context) void {
-        const shown = filteredIndices(c, s.kube.secret_items, s.selectedNamespace());
+        const shown = filteredResourceIndices(c, s.kube.secret_items, s.selectedNamespace(), s.resource_search.text());
         tableCount(c, shown.len, s.kube.secret_items.len, "Secrets");
         ui.text(c, "Metadata only. Cluster never requests Secret data or stringData.", .{ .size = 11, .color = c.theme.muted });
         const columns = [_]ui.TableColumn{
@@ -655,10 +790,17 @@ const AppState = struct {
             };
         }
         _ = table.end();
+        if (selectedItem(kube_model.Secret, s.resource_table.selected, shown, s.kube.secret_items)) |item| {
+            detailHeaderClosable(c, "Secret metadata", item.name, &s.resource_table);
+            detailLine(c, "Namespace", item.namespace);
+            detailLine(c, "Type", item.secret_type);
+            detailLine(c, "Created", item.created_at);
+            detailLine(c, "Values", "Never loaded by Cluster");
+        }
     }
 
     fn eventsTable(s: *AppState, c: *ui.Context) void {
-        const shown = filteredIndices(c, s.kube.event_items, s.selectedNamespace());
+        const shown = filteredResourceIndices(c, s.kube.event_items, s.selectedNamespace(), s.resource_search.text());
         tableCount(c, shown.len, s.kube.event_items.len, "events");
         const columns = [_]ui.TableColumn{
             .{ .title = "Type", .width = 85 },           .{ .title = "Namespace", .width = 130 },
@@ -678,14 +820,14 @@ const AppState = struct {
         }
         _ = table.end();
         if (selectedItem(kube_model.Event, s.resource_table.selected, shown, s.kube.event_items)) |event| {
-            detailHeader(c, "Event context", event.reason);
+            detailHeaderClosable(c, "Event context", event.reason, &s.resource_table);
             detailLine(c, "Object", c.print("{s}/{s}", .{ event.object_kind, event.object_name }));
             detailLine(c, "Message", event.message);
         }
     }
 
     fn storageTable(s: *AppState, c: *ui.Context) void {
-        const shown = filteredIndices(c, s.kube.storage_items, s.selectedNamespace());
+        const shown = filteredResourceIndices(c, s.kube.storage_items, s.selectedNamespace(), s.resource_search.text());
         tableCount(c, shown.len, s.kube.storage_items.len, "storage resources");
         const columns = [_]ui.TableColumn{
             .{ .title = "Kind", .width = 160 },     .{ .title = "Namespace", .width = 120 },
@@ -706,13 +848,13 @@ const AppState = struct {
         }
         _ = table.end();
         if (selectedItem(kube_model.Storage, s.resource_table.selected, shown, s.kube.storage_items)) |item| {
-            detailHeader(c, "Storage context", item.name);
+            detailHeaderClosable(c, "Storage context", item.name, &s.resource_table);
             detailLine(c, "Claim / volume", item.claim);
         }
     }
 
     fn autoscalingTable(s: *AppState, c: *ui.Context) void {
-        const shown = filteredIndices(c, s.kube.autoscaler_items, s.selectedNamespace());
+        const shown = filteredResourceIndices(c, s.kube.autoscaler_items, s.selectedNamespace(), s.resource_search.text());
         tableCount(c, shown.len, s.kube.autoscaler_items.len, "autoscalers");
         const columns = [_]ui.TableColumn{
             .{ .title = "Kind", .width = 180 },     .{ .title = "Namespace", .width = 130 },
@@ -732,11 +874,18 @@ const AppState = struct {
             };
         }
         _ = table.end();
+        if (selectedItem(kube_model.Autoscaler, s.resource_table.selected, shown, s.kube.autoscaler_items)) |item| {
+            detailHeaderClosable(c, "Autoscaler context", item.name, &s.resource_table);
+            detailLine(c, "Namespace", item.namespace);
+            detailLine(c, "Target", item.target);
+            detailLine(c, "Current / desired", c.print("{s} / {s}", .{ item.current, item.desired }));
+            detailLine(c, "Min / max replicas", c.print("{d} / {d}", .{ item.min_replicas, item.max_replicas }));
+        }
         if (!s.kube.vpa_available) ui.text(c, "Vertical Pod Autoscaler API is not installed or not permitted for this context.", .{ .size = 11, .color = c.theme.muted });
     }
 
     fn workloadsTable(s: *AppState, c: *ui.Context) void {
-        const shown = filteredIndices(c, s.kube.workload_items, s.selectedNamespace());
+        const shown = filteredResourceIndices(c, s.kube.workload_items, s.selectedNamespace(), s.resource_search.text());
         tableCount(c, shown.len, s.kube.workload_items.len, "workloads");
         const columns = [_]ui.TableColumn{
             .{ .title = "Kind", .width = 120 },     .{ .title = "Namespace", .width = 140 },
@@ -755,25 +904,51 @@ const AppState = struct {
             };
         }
         _ = table.end();
+        if (selectedItem(kube_model.Workload, s.resource_table.selected, shown, s.kube.workload_items)) |item| {
+            detailHeaderClosable(c, "Workload context", item.name, &s.resource_table);
+            detailLine(c, "Namespace / kind", c.print("{s} · {s}", .{ item.namespace, item.kind }));
+            detailLine(c, "Ready / desired", c.print("{d} / {d}", .{ item.ready, item.desired }));
+            detailLine(c, "Status", item.status);
+        }
     }
 
     fn awsPage(s: *AppState, c: *ui.Context) void {
         s.heading(c, "AWS Infrastructure", "Read-only ELBv2, ACM, VPC, WAF and Route 53 context through your existing AWS CLI profile");
-        if (ui.tabs(c, &aws_tabs, &s.aws_tab, .{}).changed) s.cloud_table.selected = null;
+        if (ui.tabs(c, &aws_tabs, &s.aws_tab, .{}).changed) {
+            s.cloud_table.selected = null;
+            s.aws_search.clear();
+        }
         ui.row(c, .{ .width = .fill, .gap = 8, .align_items = .center });
         if (s.cloud.profile_items.len > 0) {
             const profiles = s.awsProfileOptions(c);
-            _ = ui.select(c, &s.aws_profile_index, profiles, &s.aws_profile_select, .{ .width = .{ .px = 180 }, .label = "AWS profile" });
+            if (ui.select(c, &s.aws_profile_index, profiles, &s.aws_profile_select, .{ .width = .{ .px = 180 }, .label = "AWS profile" }).changed) {
+                if (s.aws_profile_index < s.cloud.profile_items.len) {
+                    const profile = s.cloud.profile_items[s.aws_profile_index].name;
+                    if (aws.defaultRegion(s.gpa, s.io, profile) catch null) |region| {
+                        defer s.gpa.free(region);
+                        s.aws_region.set(region);
+                    } else s.aws_region.clear();
+                }
+                s.cloud_table.selected = null;
+            }
             _ = ui.textField(c, &s.aws_region, .{ .placeholder = "Region", .width = .{ .px = 135 } });
             if (ui.button(c, if (s.loading) "Loading…" else "Load", .{ .icon = "arrow.clockwise", .disabled = s.loading }).clicked) s.startCloudLoad();
         } else {
             ui.text(c, c.print("{d} profiles detected", .{s.cloud.profiles}), .{ .size = 11, .color = c.theme.muted });
+        }
+        if (s.aws_tab != 0) {
+            ui.spacer(c);
+            if (ui.textField(c, &s.aws_search, .{ .placeholder = "Filter current tab", .width = .{ .px = 200 } }).changed) s.cloud_table.selected = null;
         }
         ui.spacer(c);
         if (s.cloud.selected_profile.len > 0 and s.cloud.region.len > 0) ui.text(c, c.print("Loaded: {s} · {s}", .{ s.cloud.selected_profile, s.cloud.region }), .{ .size = 11, .color = c.theme.muted });
         ui.end(c);
         if (s.cloud.issueText().len > 0) {
             const notice = ui.alert(c, "AWS connection", s.cloud.issueText(), .{ .kind = .warning });
+            notice.end();
+        }
+        for (s.cloud.issues()) |issue| {
+            const notice = ui.alert(c, "Partial AWS inventory", issue, .{ .kind = .warning });
             notice.end();
         }
         ui.card(c, .{ .gap = 10 });
@@ -826,7 +1001,7 @@ const AppState = struct {
         var count: usize = 0;
         for (s.kube.network_items) |resource| {
             if (!std.mem.eql(u8, resource.kind, "Ingress")) continue;
-            for (s.cloud.inventory.load_balancers) |load_balancer| if (std.mem.eql(u8, resource.endpoint, load_balancer.dns_name)) {
+            for (s.cloud.inventory.load_balancers) |load_balancer| if (hostnamesEqual(resource.endpoint, load_balancer.dns_name)) {
                 count += 1;
                 break;
             };
@@ -840,7 +1015,7 @@ const AppState = struct {
         for (s.kube.network_items) |resource| {
             if (!std.mem.eql(u8, resource.kind, "Ingress")) continue;
             for (s.cloud.inventory.load_balancers) |load_balancer| {
-                if (!std.mem.eql(u8, resource.endpoint, load_balancer.dns_name)) continue;
+                if (!hostnamesEqual(resource.endpoint, load_balancer.dns_name)) continue;
                 ui.row(c, .{ .width = .fill, .gap = 8, .align_items = .center, .padding = .xy(8, 5) });
                 ui.text(c, c.print("{s}/{s}", .{ resource.namespace, resource.name }), .{ .weight = .semibold });
                 ui.icon(c, "arrow.right", .{ .size = 11, .color = c.theme.muted });
@@ -854,14 +1029,15 @@ const AppState = struct {
 
     fn loadBalancersTable(s: *AppState, c: *ui.Context) void {
         const items = s.cloud.inventory.load_balancers;
-        tableCount(c, items.len, items.len, "load balancers");
+        const shown = searchIndices(c, items, s.aws_search.text());
+        tableCount(c, shown.len, items.len, "load balancers");
         const columns = [_]ui.TableColumn{
             .{ .title = "Name", .min_width = 190 }, .{ .title = "Type", .width = 90 },          .{ .title = "Scheme", .width = 115 },
             .{ .title = "State", .width = 90 },     .{ .title = "DNS name", .min_width = 250 }, .{ .title = "VPC", .width = 125 },
         };
-        var table = ui.table(c, &s.cloud_table, &columns, items.len, .{ .height = .{ .px = 350 }, .row_height = 34, .sideways = true, .frozen = 1 });
+        var table = ui.table(c, &s.cloud_table, &columns, shown.len, .{ .height = .{ .px = 350 }, .row_height = 34, .sideways = true, .frozen = 1 });
         while (table.next()) |row| {
-            const item = items[row];
+            const item = items[shown[row]];
             while (table.cell()) |column| switch (column) {
                 0 => ui.text(c, item.name, .{ .color = table.textColor() }),
                 1 => ui.text(c, item.load_balancer_type, .{}),
@@ -872,7 +1048,7 @@ const AppState = struct {
             };
         }
         _ = table.end();
-        if (selectedDirect(aws_model.LoadBalancer, s.cloud_table.selected, items)) |item| {
+        if (selectedItem(aws_model.LoadBalancer, s.cloud_table.selected, shown, items)) |item| {
             detailHeader(c, "Load balancer context", item.name);
             detailLine(c, "DNS", item.dns_name);
             detailLine(c, "VPC / zones", c.print("{s} · {d} AZs", .{ item.vpc_id, item.availability_zones.len }));
@@ -883,14 +1059,15 @@ const AppState = struct {
 
     fn listenersTable(s: *AppState, c: *ui.Context) void {
         const items = s.cloud.inventory.listeners;
-        tableCount(c, items.len, items.len, "listeners");
+        const shown = searchIndices(c, items, s.aws_search.text());
+        tableCount(c, shown.len, items.len, "listeners");
         const columns = [_]ui.TableColumn{
             .{ .title = "Protocol", .width = 90 },     .{ .title = "Port", .width = 65 },                .{ .title = "SSL policy", .min_width = 180 },
             .{ .title = "Certificates", .width = 95 }, .{ .title = "Default action", .min_width = 145 }, .{ .title = "Load balancer ARN", .min_width = 300 },
         };
-        var table = ui.table(c, &s.cloud_table, &columns, items.len, .{ .height = .{ .px = 350 }, .row_height = 34, .sideways = true });
+        var table = ui.table(c, &s.cloud_table, &columns, shown.len, .{ .height = .{ .px = 350 }, .row_height = 34, .sideways = true });
         while (table.next()) |row| {
-            const item = items[row];
+            const item = items[shown[row]];
             while (table.cell()) |column| switch (column) {
                 0 => ui.text(c, item.protocol, .{ .color = table.textColor() }),
                 1 => ui.text(c, optionalPort(c, item.port), .{ .mono = true }),
@@ -901,7 +1078,7 @@ const AppState = struct {
             };
         }
         _ = table.end();
-        if (selectedDirect(aws_model.Listener, s.cloud_table.selected, items)) |item| {
+        if (selectedItem(aws_model.Listener, s.cloud_table.selected, shown, items)) |item| {
             detailHeader(c, "Listener context", c.print("{s}:{s}", .{ item.protocol, optionalPort(c, item.port) }));
             detailLine(c, "Certificates", c.print("{d}", .{item.certificates.len}));
             detailLine(c, "Default action", firstAction(item.default_actions));
@@ -911,14 +1088,15 @@ const AppState = struct {
 
     fn listenerRulesTable(s: *AppState, c: *ui.Context) void {
         const items = s.cloud.inventory.listener_rules;
-        tableCount(c, items.len, items.len, "listener rules");
+        const shown = searchIndices(c, items, s.aws_search.text());
+        tableCount(c, shown.len, items.len, "listener rules");
         const columns = [_]ui.TableColumn{
             .{ .title = "Priority", .width = 90 },    .{ .title = "Default", .width = 75 },       .{ .title = "Conditions", .width = 100 },
             .{ .title = "Action", .min_width = 160 }, .{ .title = "Rule ARN", .min_width = 330 },
         };
-        var table = ui.table(c, &s.cloud_table, &columns, items.len, .{ .height = .{ .px = 350 }, .row_height = 34, .sideways = true });
+        var table = ui.table(c, &s.cloud_table, &columns, shown.len, .{ .height = .{ .px = 350 }, .row_height = 34, .sideways = true });
         while (table.next()) |row| {
-            const item = items[row];
+            const item = items[shown[row]];
             while (table.cell()) |column| switch (column) {
                 0 => ui.text(c, item.priority, .{ .color = table.textColor(), .mono = true }),
                 1 => ui.text(c, if (item.is_default) "Yes" else "No", .{}),
@@ -928,7 +1106,7 @@ const AppState = struct {
             };
         }
         _ = table.end();
-        if (selectedDirect(aws_model.ListenerRule, s.cloud_table.selected, items)) |item| {
+        if (selectedItem(aws_model.ListenerRule, s.cloud_table.selected, shown, items)) |item| {
             detailHeader(c, "Listener rule context", c.print("Priority {s}", .{item.priority}));
             detailLine(c, "Conditions", c.print("{d}", .{item.conditions.len}));
             detailLine(c, "Actions", c.print("{d} · {s}", .{ item.actions.len, firstAction(item.actions) }));
@@ -938,14 +1116,15 @@ const AppState = struct {
 
     fn targetGroupsTable(s: *AppState, c: *ui.Context) void {
         const items = s.cloud.inventory.target_groups;
-        tableCount(c, items.len, items.len, "target groups");
+        const shown = searchIndices(c, items, s.aws_search.text());
+        tableCount(c, shown.len, items.len, "target groups");
         const columns = [_]ui.TableColumn{
             .{ .title = "Name", .min_width = 190 },    .{ .title = "Protocol", .width = 85 },          .{ .title = "Port", .width = 65 },
             .{ .title = "Target type", .width = 100 }, .{ .title = "Health check", .min_width = 180 }, .{ .title = "VPC", .width = 125 },
         };
-        var table = ui.table(c, &s.cloud_table, &columns, items.len, .{ .height = .{ .px = 350 }, .row_height = 34, .sideways = true, .frozen = 1 });
+        var table = ui.table(c, &s.cloud_table, &columns, shown.len, .{ .height = .{ .px = 350 }, .row_height = 34, .sideways = true, .frozen = 1 });
         while (table.next()) |row| {
-            const item = items[row];
+            const item = items[shown[row]];
             while (table.cell()) |column| switch (column) {
                 0 => ui.text(c, item.name, .{ .color = table.textColor() }),
                 1 => ui.text(c, item.protocol, .{}),
@@ -956,7 +1135,7 @@ const AppState = struct {
             };
         }
         _ = table.end();
-        if (selectedDirect(aws_model.TargetGroup, s.cloud_table.selected, items)) |item| {
+        if (selectedItem(aws_model.TargetGroup, s.cloud_table.selected, shown, items)) |item| {
             detailHeader(c, "Target group context", item.name);
             detailLine(c, "Target", c.print("{s} · {s}:{s}", .{ item.target_type, item.protocol, optionalPort(c, item.port) }));
             detailLine(c, "Health check", c.print("{s} {s}", .{ item.health_check_protocol, item.health_check_path }));
@@ -966,14 +1145,15 @@ const AppState = struct {
 
     fn targetHealthTable(s: *AppState, c: *ui.Context) void {
         const items = s.cloud.inventory.target_health;
-        tableCount(c, items.len, items.len, "targets");
+        const shown = searchIndices(c, items, s.aws_search.text());
+        tableCount(c, shown.len, items.len, "targets");
         const columns = [_]ui.TableColumn{
             .{ .title = "Target", .min_width = 170 }, .{ .title = "Port", .width = 65 },        .{ .title = "Zone", .width = 105 },
             .{ .title = "Health", .width = 100 },     .{ .title = "Reason", .min_width = 190 }, .{ .title = "Target group ARN", .min_width = 300 },
         };
-        var table = ui.table(c, &s.cloud_table, &columns, items.len, .{ .height = .{ .px = 350 }, .row_height = 34, .sideways = true });
+        var table = ui.table(c, &s.cloud_table, &columns, shown.len, .{ .height = .{ .px = 350 }, .row_height = 34, .sideways = true });
         while (table.next()) |row| {
-            const item = items[row];
+            const item = items[shown[row]];
             while (table.cell()) |column| switch (column) {
                 0 => ui.text(c, item.target_id, .{ .color = table.textColor(), .mono = true }),
                 1 => ui.text(c, optionalPort(c, item.target_port), .{ .mono = true }),
@@ -984,7 +1164,7 @@ const AppState = struct {
             };
         }
         _ = table.end();
-        if (selectedDirect(aws_model.TargetHealth, s.cloud_table.selected, items)) |item| {
+        if (selectedItem(aws_model.TargetHealth, s.cloud_table.selected, shown, items)) |item| {
             detailHeader(c, "Target health context", item.target_id);
             detailLine(c, "State / reason", c.print("{s} · {s}", .{ item.state, emptyDash(item.reason) }));
             detailLine(c, "Description", emptyDash(item.description));
@@ -994,14 +1174,15 @@ const AppState = struct {
 
     fn certificatesTable(s: *AppState, c: *ui.Context) void {
         const items = s.cloud.inventory.certificates;
-        tableCount(c, items.len, items.len, "certificates");
+        const shown = searchIndices(c, items, s.aws_search.text());
+        tableCount(c, shown.len, items.len, "certificates");
         const columns = [_]ui.TableColumn{
             .{ .title = "Domain", .min_width = 230 }, .{ .title = "Status", .width = 120 },      .{ .title = "In use", .width = 75 },
             .{ .title = "Type", .width = 100 },       .{ .title = "Expires", .min_width = 190 }, .{ .title = "ARN", .min_width = 300 },
         };
-        var table = ui.table(c, &s.cloud_table, &columns, items.len, .{ .height = .{ .px = 350 }, .row_height = 34, .sideways = true, .frozen = 1 });
+        var table = ui.table(c, &s.cloud_table, &columns, shown.len, .{ .height = .{ .px = 350 }, .row_height = 34, .sideways = true, .frozen = 1 });
         while (table.next()) |row| {
-            const item = items[row];
+            const item = items[shown[row]];
             while (table.cell()) |column| switch (column) {
                 0 => ui.text(c, item.domain_name, .{ .color = table.textColor() }),
                 1 => ui.text(c, item.status, .{ .color = if (std.mem.eql(u8, item.status, "ISSUED")) c.theme.success else c.theme.warning }),
@@ -1012,7 +1193,7 @@ const AppState = struct {
             };
         }
         _ = table.end();
-        if (selectedDirect(aws_model.CertificateSummary, s.cloud_table.selected, items)) |item| {
+        if (selectedItem(aws_model.CertificateSummary, s.cloud_table.selected, shown, items)) |item| {
             detailHeader(c, "ACM certificate context", item.domain_name);
             detailLine(c, "Status / in use", c.print("{s} · {s}", .{ item.status, if (item.in_use) "Yes" else "No" }));
             detailLine(c, "Expires", emptyDash(item.not_after));
@@ -1022,11 +1203,12 @@ const AppState = struct {
 
     fn vpcsTable(s: *AppState, c: *ui.Context) void {
         const items = s.cloud.inventory.vpcs;
-        tableCount(c, items.len, items.len, "VPCs");
+        const shown = searchIndices(c, items, s.aws_search.text());
+        tableCount(c, shown.len, items.len, "VPCs");
         const columns = [_]ui.TableColumn{ .{ .title = "Name", .min_width = 190 }, .{ .title = "VPC ID", .width = 150 }, .{ .title = "CIDR", .width = 140 }, .{ .title = "State", .width = 90 }, .{ .title = "Default", .width = 75 } };
-        var table = ui.table(c, &s.cloud_table, &columns, items.len, .{ .height = .{ .px = 360 }, .row_height = 34 });
+        var table = ui.table(c, &s.cloud_table, &columns, shown.len, .{ .height = .{ .px = 360 }, .row_height = 34 });
         while (table.next()) |row| {
-            const item = items[row];
+            const item = items[shown[row]];
             while (table.cell()) |column| switch (column) {
                 0 => ui.text(c, item.displayName(), .{ .color = table.textColor() }),
                 1 => ui.text(c, item.id, .{ .mono = true }),
@@ -1036,7 +1218,7 @@ const AppState = struct {
             };
         }
         _ = table.end();
-        if (selectedDirect(aws_model.Vpc, s.cloud_table.selected, items)) |item| {
+        if (selectedItem(aws_model.Vpc, s.cloud_table.selected, shown, items)) |item| {
             detailHeader(c, "VPC context", item.displayName());
             detailLine(c, "ID / CIDR", c.print("{s} · {s}", .{ item.id, item.cidr_block }));
             detailLine(c, "Owner", item.owner_id);
@@ -1045,15 +1227,16 @@ const AppState = struct {
 
     fn subnetsTable(s: *AppState, c: *ui.Context) void {
         const items = s.cloud.inventory.subnets;
-        tableCount(c, items.len, items.len, "subnets");
+        const shown = searchIndices(c, items, s.aws_search.text());
+        tableCount(c, shown.len, items.len, "subnets");
         const columns = [_]ui.TableColumn{
             .{ .title = "Name", .min_width = 180 }, .{ .title = "Subnet ID", .width = 160 }, .{ .title = "VPC", .width = 145 },
             .{ .title = "CIDR", .width = 130 },     .{ .title = "AZ", .width = 105 },        .{ .title = "Free IPs", .width = 80 },
             .{ .title = "Public IP", .width = 85 },
         };
-        var table = ui.table(c, &s.cloud_table, &columns, items.len, .{ .height = .{ .px = 350 }, .row_height = 34, .sideways = true, .frozen = 1 });
+        var table = ui.table(c, &s.cloud_table, &columns, shown.len, .{ .height = .{ .px = 350 }, .row_height = 34, .sideways = true, .frozen = 1 });
         while (table.next()) |row| {
-            const item = items[row];
+            const item = items[shown[row]];
             while (table.cell()) |column| switch (column) {
                 0 => ui.text(c, item.displayName(), .{ .color = table.textColor() }),
                 1 => ui.text(c, item.id, .{ .mono = true }),
@@ -1065,7 +1248,7 @@ const AppState = struct {
             };
         }
         _ = table.end();
-        if (selectedDirect(aws_model.Subnet, s.cloud_table.selected, items)) |item| {
+        if (selectedItem(aws_model.Subnet, s.cloud_table.selected, shown, items)) |item| {
             detailHeader(c, "Subnet context", item.displayName());
             detailLine(c, "VPC / CIDR", c.print("{s} · {s}", .{ item.vpc_id, item.cidr_block }));
             detailLine(c, "Availability Zone", item.availability_zone);
@@ -1075,11 +1258,12 @@ const AppState = struct {
 
     fn securityGroupsTable(s: *AppState, c: *ui.Context) void {
         const items = s.cloud.inventory.security_groups;
-        tableCount(c, items.len, items.len, "security groups");
+        const shown = searchIndices(c, items, s.aws_search.text());
+        tableCount(c, shown.len, items.len, "security groups");
         const columns = [_]ui.TableColumn{ .{ .title = "Name", .min_width = 190 }, .{ .title = "Group ID", .width = 150 }, .{ .title = "VPC", .width = 145 }, .{ .title = "Inbound", .width = 80 }, .{ .title = "Outbound", .width = 85 }, .{ .title = "Description", .min_width = 240 } };
-        var table = ui.table(c, &s.cloud_table, &columns, items.len, .{ .height = .{ .px = 350 }, .row_height = 34, .sideways = true, .frozen = 1 });
+        var table = ui.table(c, &s.cloud_table, &columns, shown.len, .{ .height = .{ .px = 350 }, .row_height = 34, .sideways = true, .frozen = 1 });
         while (table.next()) |row| {
-            const item = items[row];
+            const item = items[shown[row]];
             while (table.cell()) |column| switch (column) {
                 0 => ui.text(c, item.displayName(), .{ .color = table.textColor() }),
                 1 => ui.text(c, item.id, .{ .mono = true }),
@@ -1090,7 +1274,7 @@ const AppState = struct {
             };
         }
         _ = table.end();
-        if (selectedDirect(aws_model.SecurityGroup, s.cloud_table.selected, items)) |item| {
+        if (selectedItem(aws_model.SecurityGroup, s.cloud_table.selected, shown, items)) |item| {
             detailHeader(c, "Security group context", item.displayName());
             detailLine(c, "Group / VPC", c.print("{s} · {s}", .{ item.id, item.vpc_id }));
             detailLine(c, "Rules", c.print("{d} inbound · {d} outbound", .{ item.inbound_rule_count, item.outbound_rule_count }));
@@ -1100,11 +1284,12 @@ const AppState = struct {
 
     fn webAclsTable(s: *AppState, c: *ui.Context) void {
         const items = s.cloud.inventory.web_acls;
-        tableCount(c, items.len, items.len, "web ACLs");
+        const shown = searchIndices(c, items, s.aws_search.text());
+        tableCount(c, shown.len, items.len, "web ACLs");
         const columns = [_]ui.TableColumn{ .{ .title = "Name", .min_width = 190 }, .{ .title = "Scope", .width = 100 }, .{ .title = "Default", .width = 100 }, .{ .title = "Rules", .width = 75 }, .{ .title = "Capacity", .width = 85 }, .{ .title = "ARN", .min_width = 310 } };
-        var table = ui.table(c, &s.cloud_table, &columns, items.len, .{ .height = .{ .px = 350 }, .row_height = 34, .sideways = true });
+        var table = ui.table(c, &s.cloud_table, &columns, shown.len, .{ .height = .{ .px = 350 }, .row_height = 34, .sideways = true });
         while (table.next()) |row| {
-            const item = items[row];
+            const item = items[shown[row]];
             while (table.cell()) |column| switch (column) {
                 0 => ui.text(c, item.name, .{ .color = table.textColor() }),
                 1 => ui.text(c, item.scope, .{}),
@@ -1115,7 +1300,7 @@ const AppState = struct {
             };
         }
         _ = table.end();
-        if (selectedDirect(aws_model.WebAcl, s.cloud_table.selected, items)) |item| {
+        if (selectedItem(aws_model.WebAcl, s.cloud_table.selected, shown, items)) |item| {
             detailHeader(c, "WAF context", item.name);
             detailLine(c, "Scope / default", c.print("{s} · {s}", .{ item.scope, emptyDash(item.default_action) }));
             detailLine(c, "Rules / capacity", c.print("{d} · {d}", .{ item.rule_count, item.capacity }));
@@ -1125,11 +1310,12 @@ const AppState = struct {
 
     fn hostedZonesTable(s: *AppState, c: *ui.Context) void {
         const items = s.cloud.inventory.hosted_zones;
-        tableCount(c, items.len, items.len, "hosted zones");
+        const shown = searchIndices(c, items, s.aws_search.text());
+        tableCount(c, shown.len, items.len, "hosted zones");
         const columns = [_]ui.TableColumn{ .{ .title = "Zone", .min_width = 230 }, .{ .title = "ID", .min_width = 180 }, .{ .title = "Private", .width = 80 }, .{ .title = "Records", .width = 80 }, .{ .title = "Comment", .min_width = 260 } };
-        var table = ui.table(c, &s.cloud_table, &columns, items.len, .{ .height = .{ .px = 360 }, .row_height = 34, .sideways = true });
+        var table = ui.table(c, &s.cloud_table, &columns, shown.len, .{ .height = .{ .px = 360 }, .row_height = 34, .sideways = true });
         while (table.next()) |row| {
-            const item = items[row];
+            const item = items[shown[row]];
             while (table.cell()) |column| switch (column) {
                 0 => ui.text(c, item.name, .{ .color = table.textColor() }),
                 1 => ui.text(c, item.id, .{ .mono = true }),
@@ -1139,7 +1325,7 @@ const AppState = struct {
             };
         }
         _ = table.end();
-        if (selectedDirect(aws_model.HostedZone, s.cloud_table.selected, items)) |item| {
+        if (selectedItem(aws_model.HostedZone, s.cloud_table.selected, shown, items)) |item| {
             detailHeader(c, "Route 53 context", item.name);
             detailLine(c, "Hosted zone ID", item.id);
             detailLine(c, "Visibility", if (item.private_zone) "Private" else "Public");
@@ -1194,14 +1380,37 @@ const AppState = struct {
     }
 
     fn settings(s: *AppState, c: *ui.Context) void {
-        s.heading(c, "Settings", "Full Zig rewrite toolchain and runtime status");
-        ui.card(c, .{ .gap = 8 });
-        defer ui.end(c);
-        statusRow(c, "Zig 0.17.1", true);
-        statusRow(c, "myzig native AppKit / Metal UI", true);
-        statusRow(c, "kubectl", s.kube.kubectl_found);
-        statusRow(c, "AWS CLI", s.cloud.aws_found);
-        ui.text(c, "No Swift, SwiftUI, Electron, React, HTML or webview in this Zig application.", .{ .color = c.theme.muted, .wrap = true });
+        s.heading(c, "Settings", "Tool resolution, credentials boundary and native runtime status");
+        {
+            ui.card(c, .{ .gap = 8 });
+            defer ui.end(c);
+            ui.text(c, "Tools", .{ .size = 16, .weight = .semibold });
+            statusRow(c, "kubectl", s.kube.kubectl_found);
+            detailLine(c, "Resolved path", if (s.kube.toolPath().len > 0) s.kube.toolPath() else "Unavailable");
+            statusRow(c, "AWS CLI", s.cloud.aws_found);
+            detailLine(c, "Resolved path", if (s.cloud.toolPath().len > 0) s.cloud.toolPath() else "Unavailable");
+        }
+        {
+            ui.card(c, .{ .gap = 8 });
+            defer ui.end(c);
+            ui.text(c, "Architecture and security", .{ .size = 16, .weight = .semibold });
+            statusRow(c, "Zig 0.17.1 · native AppKit and Metal", true);
+            statusRow(c, "Native PTY · libghostty-vt", true);
+            statusRow(c, "No SwiftUI, WebKit, Electron, React, HTML or JavaScript runtime", true);
+            detailLine(c, "Kubernetes auth", "Existing kubeconfig, exec plugins and RBAC permissions");
+            detailLine(c, "AWS auth", "Existing AWS CLI profile, IAM Identity Center session and IAM permissions");
+            detailLine(c, "Inventory", "Read-only structured Kubernetes and AWS commands");
+            detailLine(c, "Secret values", "Never requested or stored");
+        }
+        {
+            ui.card(c, .{ .width = .fill, .gap = 7 });
+            defer ui.end(c);
+            ui.text(c, "About Cluster", .{ .size = 16, .weight = .semibold });
+            detailLine(c, "Version", "0.7.0");
+            detailLine(c, "Platform", "arm64 macOS 14+");
+            detailLine(c, "Bundle ID", "com.aviral.cluster");
+            detailLine(c, "Author", "Aviral");
+        }
     }
 
     fn terminalPanel(s: *AppState, c: *ui.Context) void {
@@ -1274,10 +1483,11 @@ const AppState = struct {
                 return;
             };
         defer s.gpa.free(command_source);
-        const body = if (process.locate(s.io, .kubectl)) |kubectl_path| blk: {
+        const body = if (process.locate(s.io, .kubectl)) |kubectl_location| blk: {
+            const kubectl_path = kubectl_location.path();
             const path_quoted = shellQuote(s.gpa, kubectl_path) catch break :blk command_source;
             defer s.gpa.free(path_quoted);
-            break :blk std.fmt.allocPrint(s.gpa, "function kubectl {{ command {s} --context {s} \"$@\"; }}; {s}", .{ path_quoted, context_quoted, command_source }) catch command_source;
+            break :blk std.fmt.allocPrint(s.gpa, "export PATH=/opt/homebrew/bin:/usr/local/bin:/opt/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; function kubectl {{ command {s} --context {s} \"$@\"; }}; {s}", .{ path_quoted, context_quoted, command_source }) catch command_source;
         } else command_source;
         defer if (body.ptr != command_source.ptr) s.gpa.free(body);
         s.runShell(input, body);
@@ -1308,7 +1518,7 @@ const AppState = struct {
             return;
         };
         defer s.gpa.free(source);
-        var result = process.run(s.gpa, s.io, "/usr/bin/osascript", &.{ "-e", source }) catch |err| {
+        var result = process.runWithTimeout(s.gpa, s.io, "/usr/bin/osascript", &.{ "-e", source }, 300) catch |err| {
             s.setTerminal(@errorName(err));
             return;
         };
@@ -1392,16 +1602,60 @@ fn filteredIndices(c: *ui.Context, items: anytype, namespace: ?[]const u8) []con
     return result[0..count];
 }
 
+fn filteredResourceIndices(c: *ui.Context, items: anytype, namespace: ?[]const u8, raw_query: []const u8) []const usize {
+    const query = std.mem.trim(u8, raw_query, " \t\r\n");
+    const result = c.alloc().alloc(usize, items.len) catch return &.{};
+    var count: usize = 0;
+    for (items, 0..) |item, index| {
+        if (namespace) |selected| {
+            if (comptime @hasField(@TypeOf(item), "namespace")) {
+                if (!std.mem.eql(u8, item.namespace, selected)) continue;
+            }
+        }
+        if (query.len > 0 and !resourceMatches(item, query)) continue;
+        result[count] = index;
+        count += 1;
+    }
+    return result[0..count];
+}
+
+fn resourceMatches(item: anytype, query: []const u8) bool {
+    const info = @typeInfo(@TypeOf(item)).@"struct";
+    inline for (info.field_names, info.field_types) |field_name, FieldType| {
+        if (FieldType == []const u8) {
+            if (std.ascii.findIgnoreCase(@field(item, field_name), query) != null) return true;
+        }
+    }
+    return false;
+}
+
+fn searchIndices(c: *ui.Context, items: anytype, raw_query: []const u8) []const usize {
+    const query = std.mem.trim(u8, raw_query, " \t\r\n");
+    const result = c.alloc().alloc(usize, items.len) catch return &.{};
+    var count: usize = 0;
+    for (items, 0..) |item, index| {
+        if (query.len > 0 and !resourceMatches(item, query)) continue;
+        result[count] = index;
+        count += 1;
+    }
+    return result[0..count];
+}
+
 fn selectedItem(comptime T: type, selected: ?usize, shown: []const usize, items: []const T) ?T {
     const row = selected orelse return null;
     if (row >= shown.len or shown[row] >= items.len) return null;
     return items[shown[row]];
 }
 
-fn selectedDirect(comptime T: type, selected: ?usize, items: []const T) ?T {
-    const row = selected orelse return null;
-    if (row >= items.len) return null;
-    return items[row];
+fn hostnamesEqual(left: []const u8, right: []const u8) bool {
+    return std.ascii.eqlIgnoreCase(std.mem.trim(u8, left, "."), std.mem.trim(u8, right, "."));
+}
+
+fn portForwardText(c: *ui.Context, context: []const u8, resource: kube_model.Network) []const u8 {
+    if (!std.mem.eql(u8, resource.kind, "Service")) return "Port-forward the backing Service";
+    if (resource.ports.len == 0) return "No Service port available";
+    const port = resource.ports[0];
+    return c.print("kubectl --context \"{s}\" -n \"{s}\" port-forward service/{s} {d}:{d}", .{ context, resource.namespace, resource.name, port, port });
 }
 
 fn optionalPort(c: *ui.Context, port: ?u16) []const u8 {
@@ -1438,6 +1692,27 @@ fn detailHeader(c: *ui.Context, title: []const u8, resource: []const u8) void {
     ui.row(c, .{ .width = .fill, .gap = 8, .align_items = .center });
     ui.text(c, title, .{ .size = 12, .weight = .semibold, .color = c.theme.muted });
     ui.text(c, resource, .{ .size = 13, .weight = .semibold });
+    ui.end(c);
+}
+
+fn resourceExplanation(c: *ui.Context) void {
+    ui.card(c, .{ .gap = 7 });
+    defer ui.end(c);
+    ui.text(c, "How to read this", .{ .size = 16, .weight = .semibold });
+    detailLine(c, "Usage", "What containers consume now from Metrics Server.");
+    detailLine(c, "Request", "What the scheduler reserves when placing a Pod.");
+    detailLine(c, "Limit", "The configured maximum; memory above it can cause OOMKilled.");
+    detailLine(c, "75% alert", "An early warning before a Pod or Node reaches its ceiling.");
+    detailLine(c, "Service", "Services route traffic; their backing Pods consume CPU and memory.");
+}
+
+fn detailHeaderClosable(c: *ui.Context, title: []const u8, resource: []const u8, state: *ui.TableState) void {
+    _ = c.leaf(.{ .width = .fill, .height = .{ .px = 1 }, .background = c.theme.border }, .none, null);
+    ui.row(c, .{ .width = .fill, .gap = 8, .align_items = .center });
+    ui.text(c, title, .{ .size = 12, .weight = .semibold, .color = c.theme.muted });
+    ui.text(c, resource, .{ .size = 13, .weight = .semibold });
+    ui.spacer(c);
+    if (ui.button(c, "", .{ .variant = .ghost, .size = 10, .icon = "xmark" }).clicked) state.selected = null;
     ui.end(c);
 }
 
@@ -1512,6 +1787,18 @@ fn utilizationCell(c: *ui.Context, percent: ?f64) void {
         ui.text(c, "No limit", .{ .size = 11, .color = c.theme.muted });
 }
 
+fn metricTextCard(c: *ui.Context, title: []const u8, value: []const u8, detail: []const u8, icon: []const u8) void {
+    ui.card(c, .{ .gap = 8 });
+    defer ui.end(c);
+    ui.row(c, .{ .width = .fill, .align_items = .center });
+    ui.text(c, title, .{ .size = 11, .weight = .semibold, .color = c.theme.muted });
+    ui.spacer(c);
+    ui.icon(c, icon, .{ .size = 14, .color = c.theme.accent });
+    ui.end(c);
+    ui.text(c, value, .{ .size = 28, .weight = .bold, .mono = true });
+    ui.text(c, detail, .{ .size = 11, .color = c.theme.muted });
+}
+
 fn metricCard(c: *ui.Context, title: []const u8, value: usize, detail: []const u8, icon: []const u8) void {
     ui.card(c, .{ .gap = 8 });
     defer ui.end(c);
@@ -1536,12 +1823,26 @@ pub fn main(init: std.process.Init) !void {
     defer args.deinit();
     _ = args.next();
     var open_terminal = false;
+    var tool_diagnostics = false;
     while (args.next()) |argument| {
         if (std.mem.eql(u8, argument, "--cluster-smoke-test")) {
             try std.Io.File.stdout().writeStreamingAll(init.io, "Cluster native Zig macOS application 0.7.0\n");
             return;
         }
         if (std.mem.eql(u8, argument, "--cluster-open-terminal")) open_terminal = true;
+        if (std.mem.eql(u8, argument, "--cluster-tool-diagnostics")) tool_diagnostics = true;
+    }
+    if (tool_diagnostics) {
+        const kubectl = process.locate(init.io, .kubectl);
+        const aws_cli = process.locate(init.io, .aws);
+        const output = try std.fmt.allocPrint(init.gpa, "kubectl={s}\naws={s}\n", .{
+            if (kubectl) |*location| location.path() else "missing",
+            if (aws_cli) |*location| location.path() else "missing",
+        });
+        defer init.gpa.free(output);
+        try std.Io.File.stdout().writeStreamingAll(init.io, output);
+        if (kubectl == null or aws_cli == null) std.process.exit(2);
+        return;
     }
     const app = try myzig.App.create(init, .{ .name = "Cluster" });
     defer app.destroy();
@@ -1557,9 +1858,10 @@ pub fn main(init: std.process.Init) !void {
         .title = "Cluster",
         .width = 1360,
         .height = 860,
-        .min_width = 980,
-        .min_height = 640,
+        .min_width = 1080,
+        .min_height = 700,
         .title_bar = .hidden,
+        .on_event = .of(state, AppState.onWindowEvent),
         .content = .{ .view = .init(state, AppState.view) },
     });
     state.window = window;
@@ -1575,4 +1877,34 @@ test {
     _ = kubernetes;
     _ = @import("kube_parser.zig");
     _ = terminal_workspace;
+}
+
+test "hostname links normalize case and trailing dots" {
+    try std.testing.expect(hostnamesEqual("Internal-ALB.example.com.", ".internal-alb.EXAMPLE.com"));
+    try std.testing.expect(!hostnamesEqual("a.example.com", "b.example.com"));
+}
+
+test "resource search is case insensitive across string fields" {
+    const pod: kube_model.Pod = .{
+        .namespace = "payments",
+        .name = "API-Server",
+        .phase = "Running",
+        .node_name = "node-a",
+        .pod_ip = "10.0.0.1",
+        .owner_kind = "Deployment",
+        .owner_name = "api",
+        .containers = 1,
+        .ready_containers = 1,
+        .restarts = 0,
+        .oom_killed = false,
+        .cpu_request_millicores = 0,
+        .cpu_limit_millicores = 0,
+        .memory_request_bytes = 0,
+        .memory_limit_bytes = 0,
+        .labels = &.{},
+        .created_at = "now",
+    };
+    try std.testing.expect(resourceMatches(pod, "api-server"));
+    try std.testing.expect(resourceMatches(pod, "PAYMENTS"));
+    try std.testing.expect(!resourceMatches(pod, "worker"));
 }

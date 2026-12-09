@@ -14,6 +14,13 @@ pub fn profiles(allocator: Allocator, input: []const u8) ![]model.Profile {
         if (name.len == 0) continue;
         try result.append(allocator, .{ .name = try allocator.dupe(u8, name) });
     }
+    std.mem.sort(model.Profile, result.items, {}, struct {
+        fn lessThan(_: void, left: model.Profile, right: model.Profile) bool {
+            if (std.mem.eql(u8, left.name, "default")) return !std.mem.eql(u8, right.name, "default");
+            if (std.mem.eql(u8, right.name, "default")) return false;
+            return std.ascii.orderIgnoreCase(left.name, right.name) == .lt;
+        }
+    }.lessThan);
     return result.toOwnedSlice(allocator);
 }
 
