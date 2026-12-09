@@ -1,6 +1,6 @@
 .{
     .name = .cluster,
-    .version = "0.1.0",
+    .version = "0.7.0",
     .fingerprint = 0xe5c5699444b1ba73,
     .minimum_zig_version = "0.17.0",
     .dependencies = .{
@@ -15,6 +15,6 @@
         "myzig.zon",
         "resources",
         "src",
-        "tests",
+        "vendor",
     },
 }

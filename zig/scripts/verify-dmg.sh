@@ -1,0 +1,66 @@
+#!/bin/bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+OUT_DIR="${CLUSTER_OUT_DIR:-$ROOT_DIR/dist/macos-aarch64}"
+DMG_FILE="$OUT_DIR/Cluster-0.7.0-arm64.dmg"
+REQUIRE_RELEASE="${REQUIRE_RELEASE:-0}"
+MOUNT_POINT="$(mktemp -d -t cluster-zig-dmg-mount)"
+MOUNTED=0
+cleanup() {
+  if [[ "$MOUNTED" == "1" ]]; then hdiutil detach "$MOUNT_POINT" -quiet || true; fi
+  rmdir "$MOUNT_POINT" 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+
+[[ -f "$DMG_FILE" ]] || { echo "DMG not found: $DMG_FILE" >&2; exit 1; }
+hdiutil verify "$DMG_FILE" >/dev/null
+hdiutil attach "$DMG_FILE" -readonly -nobrowse -mountpoint "$MOUNT_POINT" -quiet
+MOUNTED=1
+
+APP="$MOUNT_POINT/Cluster.app"
+PLIST="$APP/Contents/Info.plist"
+EXECUTABLE="$APP/Contents/MacOS/Cluster"
+GHOSTTY="$APP/Contents/MacOS/libghostty-vt.dylib"
+[[ -d "$APP" && -x "$EXECUTABLE" && -f "$GHOSTTY" ]] || { echo "Cluster.app is incomplete." >&2; exit 1; }
+[[ -L "$MOUNT_POINT/Applications" ]] || { echo "Applications shortcut is missing." >&2; exit 1; }
+
+BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")"
+BUNDLE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$PLIST")"
+VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
+[[ "$BUNDLE_ID" == "com.aviral.cluster" ]] || { echo "Unexpected bundle ID: $BUNDLE_ID" >&2; exit 1; }
+[[ "$BUNDLE_NAME" == "Cluster" ]] || { echo "Unexpected bundle name: $BUNDLE_NAME" >&2; exit 1; }
+[[ "$VERSION" == "0.7.0" ]] || { echo "Unexpected version: $VERSION" >&2; exit 1; }
+[[ " $(lipo -archs "$EXECUTABLE") " == *" arm64 "* ]] || { echo "Cluster is not arm64." >&2; exit 1; }
+[[ " $(lipo -archs "$GHOSTTY") " == *" arm64 "* ]] || { echo "Ghostty runtime is not arm64." >&2; exit 1; }
+codesign --verify --strict "$GHOSTTY"
+
+if find "$APP/Contents" -type f \( -name '*.swift' -o -name '*.js' -o -name '*.jsx' -o -name '*.ts' -o -name '*.tsx' -o -name '*.html' -o -name 'app.asar' \) -print -quit | grep -q .; then
+  echo "Forbidden Swift or web source/runtime files were found." >&2
+  exit 1
+fi
+if otool -L "$EXECUTABLE" | grep -Eq '/(WebKit|JavaScriptCore|SwiftUI)\.framework/'; then
+  echo "Forbidden WebKit, JavaScriptCore, or SwiftUI linkage was found." >&2
+  exit 1
+fi
+otool -L "$EXECUTABLE" | grep -q '/AppKit.framework/'
+otool -L "$EXECUTABLE" | grep -q '/Metal.framework/'
+
+SMOKE_OUTPUT="$("$EXECUTABLE" --cluster-smoke-test)"
+[[ "$SMOKE_OUTPUT" == "Cluster native Zig macOS application 0.7.0" ]] || { echo "Native smoke test failed: $SMOKE_OUTPUT" >&2; exit 1; }
+codesign --verify --deep --strict "$APP"
+SIGNATURE="$(codesign -dvv "$APP" 2>&1 || true)"
+if [[ "$REQUIRE_RELEASE" == "1" ]]; then
+  [[ "$SIGNATURE" == *"Authority=Developer ID Application:"* ]] || { echo "Release app lacks Developer ID signature." >&2; exit 1; }
+  xcrun stapler validate "$DMG_FILE" >/dev/null
+  spctl --assess --type open --context context:primary-signature -vv "$DMG_FILE" >/dev/null
+fi
+
+echo "Bundle identifier: $BUNDLE_ID"
+echo "Product version: $VERSION"
+echo "Architecture: $(lipo -archs "$EXECUTABLE")"
+echo "Runtime: Zig + AppKit + Metal + libghostty-vt"
+echo "WebKit/SwiftUI: absent"
+echo "DMG SHA-256: $(shasum -a 256 "$DMG_FILE" | awk '{print $1}')"
+echo "DMG verification passed: $DMG_FILE"

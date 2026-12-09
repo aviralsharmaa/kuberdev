@@ -1,0 +1,249 @@
+const std = @import("std");
+const myzig = @import("myzig");
+const ui = myzig.ui;
+const terminal = @import("terminal");
+const process = @import("process.zig");
+
+pub const max_tabs = 8;
+
+pub const Workspace = struct {
+    gpa: std.mem.Allocator,
+    io: std.Io,
+    window: ?*myzig.Window = null,
+    tabs: [max_tabs]?*Tab = undefined,
+    count: usize = 0,
+    selected: usize = 0,
+    next_id: u64 = 1,
+    context: [192]u8 = undefined,
+    context_len: usize = 0,
+    issue: [192]u8 = undefined,
+    issue_len: usize = 0,
+
+    pub fn init(gpa: std.mem.Allocator, io: std.Io) Workspace {
+        var workspace: Workspace = .{ .gpa = gpa, .io = io };
+        @memset(&workspace.tabs, null);
+        return workspace;
+    }
+
+    pub fn deinit(w: *Workspace) void {
+        while (w.count > 0) w.close(w.count - 1);
+        w.* = undefined;
+    }
+
+    pub fn setWindow(w: *Workspace, window: *myzig.Window) void {
+        w.window = window;
+    }
+
+    pub fn setContext(w: *Workspace, value: []const u8) void {
+        const current = w.context[0..w.context_len];
+        if (std.mem.eql(u8, current, value)) return;
+        const initial_context = w.context_len == 0;
+        w.context_len = @min(value.len, w.context.len);
+        @memcpy(w.context[0..w.context_len], value[0..w.context_len]);
+        // Installing functions writes to the PTY. It is safe for tabs opened
+        // before the first inventory arrives, but a later context switch must
+        // not inject text into an interactive program already running.
+        if (initial_context) for (w.tabs[0..w.count]) |maybe_tab| if (maybe_tab) |tab| w.installContext(tab);
+    }
+
+    pub fn ensureTab(w: *Workspace) void {
+        if (w.count == 0) w.add() catch |err| w.setIssue(@errorName(err));
+    }
+
+    pub fn add(w: *Workspace) !void {
+        if (w.count >= max_tabs) return error.TooManyTerminalTabs;
+        const tab = try w.gpa.create(Tab);
+        errdefer w.gpa.destroy(tab);
+        tab.* = .{ .workspace = w, .id = w.next_id };
+        w.next_id += 1;
+        const initial_title = std.fmt.bufPrint(&tab.title, "Shell {d}", .{tab.id}) catch "";
+        tab.title_len = initial_title.len;
+        if (tab.title_len == 0) tab.setTitle("Shell");
+        tab.term = try terminal.Terminal.create(w.gpa, w.io, .{
+            .dark_theme = terminal.ghosttyTheme("Catppuccin Mocha"),
+            .on_event = .{ .ctx = tab, .func = Tab.onEvent },
+            .scrollback = 16 * 1024 * 1024,
+            .font_size = 12.5,
+        });
+        w.tabs[w.count] = tab;
+        w.selected = w.count;
+        w.count += 1;
+        tab.term.start();
+        w.installContext(tab);
+        w.issue_len = 0;
+    }
+
+    pub fn close(w: *Workspace, index: usize) void {
+        if (index >= w.count) return;
+        const tab = w.tabs[index] orelse return;
+        tab.term.destroy();
+        w.gpa.destroy(tab);
+        var cursor = index;
+        while (cursor + 1 < w.count) : (cursor += 1) w.tabs[cursor] = w.tabs[cursor + 1];
+        w.count -= 1;
+        w.tabs[w.count] = null;
+        if (w.count == 0) {
+            w.selected = 0;
+        } else if (w.selected >= w.count) {
+            w.selected = w.count - 1;
+        } else if (index < w.selected) {
+            w.selected -= 1;
+        }
+    }
+
+    pub fn interrupt(w: *Workspace) void {
+        if (w.selectedTab()) |tab| tab.term.send("\x03");
+    }
+
+    pub fn clear(w: *Workspace) void {
+        if (w.selectedTab()) |tab| tab.term.send("\x0c");
+    }
+
+    pub fn feed(w: *Workspace, bytes: []const u8) void {
+        if (w.selectedTab()) |tab| {
+            tab.term.feed(bytes);
+            if (w.window) |window| window.redraw();
+        }
+    }
+
+    pub fn tabsView(w: *Workspace, c: *ui.Context) void {
+        var close_index: ?usize = null;
+        ui.row(c, .{ .width = .fill, .gap = 4, .align_items = .center, .padding = .{ .left = 8, .right = 8, .top = 4, .bottom = 4 }, .background = c.theme.surface });
+        for (w.tabs[0..w.count], 0..) |maybe_tab, index| {
+            const tab = maybe_tab.?;
+            c.next_key_int = tab.id;
+            ui.row(c, .{ .gap = 4, .align_items = .center, .padding = .xy(7, 4), .radius = 6, .background = if (index == w.selected) c.theme.surface_hover else null });
+            if (ui.button(c, tab.titleText(), .{ .variant = .ghost, .size = 11 }).clicked) w.selected = index;
+            if (ui.button(c, "", .{ .variant = .ghost, .size = 10, .icon = "xmark" }).clicked) close_index = index;
+            ui.end(c);
+        }
+        if (ui.button(c, "", .{ .variant = .ghost, .size = 11, .icon = "plus", .disabled = w.count >= max_tabs }).clicked) w.add() catch |err| w.setIssue(@errorName(err));
+        ui.spacer(c);
+        if (w.selectedTab()) |tab| if (tab.exited) ui.text(c, "Exited", .{ .size = 10, .color = c.theme.muted });
+        ui.end(c);
+        if (close_index) |index| {
+            w.close(index);
+            if (w.count == 0) w.ensureTab();
+        }
+    }
+
+    pub fn terminalView(w: *Workspace, c: *ui.Context) void {
+        if (w.selectedTab()) |tab| {
+            terminal.view(c, tab.term, .{ .autofocus = true, .padding = 6 });
+        } else {
+            ui.column(c, .{ .width = .fill, .height = .fill, .align_items = .center, .justify = .center, .gap = 8 });
+            ui.text(c, "Terminal unavailable", .{ .weight = .semibold });
+            ui.text(c, if (w.issue_len > 0) w.issue[0..w.issue_len] else "Could not create a terminal session.", .{ .size = 11, .color = c.theme.muted });
+            if (ui.button(c, "Try again", .{}).clicked) w.ensureTab();
+            ui.end(c);
+        }
+    }
+
+    fn selectedTab(w: *Workspace) ?*Tab {
+        if (w.count == 0 or w.selected >= w.count) return null;
+        return w.tabs[w.selected];
+    }
+
+    fn installContext(w: *Workspace, tab: *Tab) void {
+        if (w.context_len == 0) return;
+        const kubectl = process.locate(w.io, .kubectl) orelse return;
+        const path = shellQuote(w.gpa, kubectl) catch return;
+        defer w.gpa.free(path);
+        const context = shellQuote(w.gpa, w.context[0..w.context_len]) catch return;
+        defer w.gpa.free(context);
+        const source = std.fmt.allocPrint(
+            w.gpa,
+            "function kubectl {{\n" ++
+                "  local verb=\"\" skip=0 arg\n" ++
+                "  for arg in \"$@\"; do\n" ++
+                "    if (( skip )); then skip=0; continue; fi\n" ++
+                "    case \"$arg\" in\n" ++
+                "      -n|--namespace|--context|--kubeconfig|--cluster|--user|--server|--token|--request-timeout|--as|--as-group) skip=1 ;;\n" ++
+                "      --*=*|-*) ;;\n" ++
+                "      *) verb=\"$arg\"; break ;;\n" ++
+                "    esac\n" ++
+                "  done\n" ++
+                "  case \"$verb\" in\n" ++
+                "    get|describe|logs|top|api-resources|api-versions|explain|auth|cluster-info|version|diff|completion|\"\") ;;\n" ++
+                "    *) read -q \"REPLY?Cluster: run mutating kubectl command '$verb'? [y/N] \" || {{ print; return 130; }}; print ;;\n" ++
+                "  esac\n" ++
+                "  command {s} --context {s} \"$@\"\n" ++
+                "}}\n" ++
+                "function sudo {{ print 'Use the Protected launcher below for sudo and the macOS administrator prompt.'; return 126; }}\n" ++
+                "export CLUSTER_CONTEXT={s}\nclear\n",
+            .{ path, context, context },
+        ) catch return;
+        defer w.gpa.free(source);
+        tab.term.send(source);
+    }
+
+    fn setIssue(w: *Workspace, text: []const u8) void {
+        w.issue_len = @min(text.len, w.issue.len);
+        @memcpy(w.issue[0..w.issue_len], text[0..w.issue_len]);
+    }
+};
+
+const Tab = struct {
+    workspace: *Workspace,
+    term: *terminal.Terminal = undefined,
+    id: u64,
+    title: [128]u8 = undefined,
+    title_len: usize = 0,
+    exited: bool = false,
+
+    fn titleText(tab: *const Tab) []const u8 {
+        return tab.title[0..tab.title_len];
+    }
+
+    fn setTitle(tab: *Tab, value: []const u8) void {
+        tab.title_len = @min(value.len, tab.title.len);
+        @memcpy(tab.title[0..tab.title_len], value[0..tab.title_len]);
+    }
+
+    fn onEvent(raw: ?*anyopaque, term: *terminal.Terminal, event: terminal.Event) void {
+        const tab: *Tab = @ptrCast(@alignCast(raw.?));
+        switch (event) {
+            .title => {
+                const title = term.title(tab.workspace.gpa) catch return;
+                defer tab.workspace.gpa.free(title);
+                if (title.len > 0) tab.setTitle(title);
+            },
+            .exit => tab.exited = true,
+            .output, .bell, .notify => {},
+        }
+        if (tab.workspace.window) |window| window.redraw();
+    }
+};
+
+fn shellQuote(a: std.mem.Allocator, input: []const u8) ![]u8 {
+    var output: std.ArrayList(u8) = .empty;
+    try output.append(a, '\'');
+    for (input) |byte| {
+        if (byte == '\'') try output.appendSlice(a, "'\\''") else try output.append(a, byte);
+    }
+    try output.append(a, '\'');
+    return output.toOwnedSlice(a);
+}
+
+test "workspace starts without tabs" {
+    const workspace = Workspace.init(std.testing.allocator, std.testing.io);
+    try std.testing.expectEqual(@as(usize, 0), workspace.count);
+}
+
+test "workspace creates switches and closes multiple PTY tabs" {
+    var workspace = Workspace.init(std.testing.allocator, std.testing.io);
+    defer workspace.deinit();
+    try workspace.add();
+    try workspace.add();
+    try std.testing.expectEqual(@as(usize, 2), workspace.count);
+    try std.testing.expectEqual(@as(usize, 1), workspace.selected);
+    workspace.close(1);
+    try std.testing.expectEqual(@as(usize, 1), workspace.count);
+    try std.testing.expectEqual(@as(usize, 0), workspace.selected);
+}
+
+test "shell quoting protects context names" {
+    const quoted = try shellQuote(std.testing.allocator, "team's context");
+    defer std.testing.allocator.free(quoted);
+    try std.testing.expectEqualStrings("'team'\\''s context'", quoted);
+}

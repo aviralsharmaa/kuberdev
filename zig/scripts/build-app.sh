@@ -1,0 +1,103 @@
+#!/bin/bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+OUT_DIR="${CLUSTER_OUT_DIR:-$ROOT_DIR/dist/macos-aarch64}"
+APP_DIR="$OUT_DIR/Cluster.app"
+CONTENTS_DIR="$APP_DIR/Contents"
+VERSION="0.7.0"
+BUILD_NUMBER="8"
+EXPECTED_GHOSTTY_SHA="6f385d3221f8c776ba40530db9baf8c71478907897959849896eeb0ddbf16b41"
+RELEASE_BUILD="${CLUSTER_RELEASE:-0}"
+TEMP_DIR="$(mktemp -d -t cluster-zig-app)"
+cleanup() { rm -rf "$TEMP_DIR"; }
+trap cleanup EXIT INT TERM
+
+[[ "$(uname -s)" == "Darwin" ]] || { echo "Cluster.app must be built on macOS." >&2; exit 1; }
+
+cd "$ROOT_DIR"
+zig build -Doptimize=ReleaseSmall -Dstrip=true
+BINARY="$ROOT_DIR/zig-out/bin/Cluster"
+GHOSTTY="$ROOT_DIR/resources/libghostty-vt.dylib"
+[[ -x "$BINARY" ]] || { echo "Release executable not found: $BINARY" >&2; exit 1; }
+[[ -f "$GHOSTTY" ]] || { echo "Ghostty runtime not found: $GHOSTTY" >&2; exit 1; }
+ACTUAL_SHA="$(shasum -a 256 "$GHOSTTY" | awk '{print $1}')"
+[[ "$ACTUAL_SHA" == "$EXPECTED_GHOSTTY_SHA" ]] || { echo "Ghostty runtime checksum mismatch." >&2; exit 1; }
+
+STAGED_APP="$TEMP_DIR/Cluster.app"
+mkdir -p "$STAGED_APP/Contents/MacOS" "$STAGED_APP/Contents/Resources"
+ditto "$BINARY" "$STAGED_APP/Contents/MacOS/Cluster"
+ditto "$GHOSTTY" "$STAGED_APP/Contents/MacOS/libghostty-vt.dylib"
+chmod 755 "$STAGED_APP/Contents/MacOS/Cluster"
+chmod 644 "$STAGED_APP/Contents/MacOS/libghostty-vt.dylib"
+
+ICONSET="$TEMP_DIR/Cluster.iconset"
+mkdir -p "$ICONSET"
+sips -z 16 16 "$ROOT_DIR/resources/icon.png" --out "$ICONSET/icon_16x16.png" >/dev/null
+sips -z 32 32 "$ROOT_DIR/resources/icon.png" --out "$ICONSET/icon_16x16@2x.png" >/dev/null
+sips -z 32 32 "$ROOT_DIR/resources/icon.png" --out "$ICONSET/icon_32x32.png" >/dev/null
+sips -z 64 64 "$ROOT_DIR/resources/icon.png" --out "$ICONSET/icon_32x32@2x.png" >/dev/null
+sips -z 128 128 "$ROOT_DIR/resources/icon.png" --out "$ICONSET/icon_128x128.png" >/dev/null
+sips -z 256 256 "$ROOT_DIR/resources/icon.png" --out "$ICONSET/icon_128x128@2x.png" >/dev/null
+sips -z 256 256 "$ROOT_DIR/resources/icon.png" --out "$ICONSET/icon_256x256.png" >/dev/null
+sips -z 512 512 "$ROOT_DIR/resources/icon.png" --out "$ICONSET/icon_256x256@2x.png" >/dev/null
+sips -z 512 512 "$ROOT_DIR/resources/icon.png" --out "$ICONSET/icon_512x512.png" >/dev/null
+cp "$ROOT_DIR/resources/icon.png" "$ICONSET/icon_512x512@2x.png"
+iconutil -c icns "$ICONSET" -o "$STAGED_APP/Contents/Resources/Cluster.icns"
+
+cat > "$STAGED_APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleDisplayName</key><string>Cluster</string>
+  <key>CFBundleExecutable</key><string>Cluster</string>
+  <key>CFBundleIconFile</key><string>Cluster.icns</string>
+  <key>CFBundleIdentifier</key><string>com.aviral.cluster</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleName</key><string>Cluster</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+  <key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Aviral. All rights reserved.</string>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+</dict>
+</plist>
+PLIST
+plutil -lint "$STAGED_APP/Contents/Info.plist" >/dev/null
+
+if [[ "$RELEASE_BUILD" == "1" ]]; then
+  IDENTITY="${CSC_NAME:-}"
+  if [[ -z "$IDENTITY" ]]; then
+    IDENTITY="$({ security find-identity -v -p codesigning 2>/dev/null || true; } | sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' | head -n 1)"
+  fi
+  [[ -n "$IDENTITY" ]] || { echo "A Developer ID Application certificate is required." >&2; exit 1; }
+  SIGN_ARGS=(--force --options runtime --timestamp --sign "$IDENTITY")
+else
+  SIGN_ARGS=(--force --sign -)
+fi
+codesign "${SIGN_ARGS[@]}" "$STAGED_APP/Contents/MacOS/libghostty-vt.dylib"
+codesign "${SIGN_ARGS[@]}" "$STAGED_APP/Contents/MacOS/Cluster"
+codesign "${SIGN_ARGS[@]}" "$STAGED_APP"
+codesign --verify --deep --strict "$STAGED_APP"
+
+[[ " $(lipo -archs "$STAGED_APP/Contents/MacOS/Cluster") " == *" arm64 "* ]] || { echo "Cluster executable is not arm64." >&2; exit 1; }
+otool -L "$STAGED_APP/Contents/MacOS/Cluster" | grep -q '/AppKit.framework/'
+otool -L "$STAGED_APP/Contents/MacOS/Cluster" | grep -q '/Metal.framework/'
+if otool -L "$STAGED_APP/Contents/MacOS/Cluster" | grep -Eq '/(WebKit|JavaScriptCore|SwiftUI)\.framework/'; then
+  echo "A forbidden web or SwiftUI framework is linked." >&2
+  exit 1
+fi
+SMOKE_OUTPUT="$("$STAGED_APP/Contents/MacOS/Cluster" --cluster-smoke-test)"
+[[ "$SMOKE_OUTPUT" == "Cluster native Zig macOS application ${VERSION}" ]] || { echo "Executable smoke test failed: $SMOKE_OUTPUT" >&2; exit 1; }
+
+mkdir -p "$OUT_DIR"
+if [[ -e "$APP_DIR" ]]; then mv "$APP_DIR" "$TEMP_DIR/previous.app"; fi
+mv "$STAGED_APP" "$APP_DIR"
+echo "Built native Zig app: $APP_DIR"

@@ -31,17 +31,3 @@ pub const Page = enum {
         };
     }
 };
-
-pub const Pod = struct {
-    namespace: []const u8,
-    name: []const u8,
-    status: []const u8,
-    cpu: []const u8,
-    memory: []const u8,
-};
-
-pub const pods = [_]Pod{
-    .{ .namespace = "kube-system", .name = "metrics-server", .status = "Running", .cpu = "8m", .memory = "42Mi" },
-    .{ .namespace = "default", .name = "api", .status = "Running", .cpu = "35m", .memory = "128Mi" },
-    .{ .namespace = "default", .name = "worker", .status = "Pending", .cpu = "—", .memory = "—" },
-};

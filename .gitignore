@@ -2,6 +2,7 @@
 .build/
 dist/
 .swiftpm/
+.myzig/
 .zig-cache/
 zig-out/
 zig-pkg/

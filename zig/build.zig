@@ -5,57 +5,63 @@ pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
     const strip = b.option(bool, "strip", "Strip debug information");
 
-    const myzig = b.dependency("myzig", .{
+    const myzig_dependency = b.dependency("myzig", .{
         .target = target,
         .optimize = optimize,
-    }).module("myzig");
+    });
+    const myzig = myzig_dependency.module("myzig");
+    const mainthread = myzig_dependency.module("mainthread");
+
+    const terminal = b.createModule(.{
+        .root_source_file = b.path("vendor/myzig-terminal/src/terminal.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+        .imports = &.{
+            .{ .name = "myzig", .module = myzig },
+            .{ .name = "mainthread", .module = mainthread },
+        },
+    });
 
     const root = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
         .target = target,
         .optimize = optimize,
         .strip = strip,
-        .imports = &.{.{ .name = "myzig", .module = myzig }},
+        .imports = &.{
+            .{ .name = "myzig", .module = myzig },
+            .{ .name = "mainthread", .module = mainthread },
+            .{ .name = "terminal", .module = terminal },
+        },
     });
 
     const exe = b.addExecutable(.{
         .name = "Cluster",
         .root_module = root,
     });
+    exe.dead_strip_dylibs = true;
     b.installArtifact(exe);
+    b.installBinFile("resources/libghostty-vt.dylib", "libghostty-vt.dylib");
 
     const run = b.addRunArtifact(exe);
     run.addPassthruArgs();
     b.step("run", "Run the native Zig Cluster app").dependOn(&run.step);
 
     const tests = b.addTest(.{ .root_module = root });
-    b.step("test", "Run Cluster Zig tests").dependOn(&b.addRunArtifact(tests).step);
+    const run_tests = b.addRunArtifact(tests);
+    run_tests.setEnvironmentVariable("MYZIG_GHOSTTY_VT", "resources/libghostty-vt.dylib");
+    b.step("test", "Run Cluster Zig tests").dependOn(&run_tests.step);
 
-    const quantity_module = b.createModule(.{
-        .root_source_file = b.path("src/quantity.zig"),
+    const cluster_core_module = b.createModule(.{
+        .root_source_file = b.path("src/core_tests.zig"),
         .target = target,
         .optimize = optimize,
     });
-    const command_module = b.createModule(.{
-        .root_source_file = b.path("src/command.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    const kubernetes_module = b.createModule(.{
-        .root_source_file = b.path("src/kubernetes.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    const core_tests_module = b.createModule(.{
-        .root_source_file = b.path("tests/core_test.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{
-            .{ .name = "quantity", .module = quantity_module },
-            .{ .name = "command", .module = command_module },
-            .{ .name = "kubernetes", .module = kubernetes_module },
-        },
-    });
-    const core_tests = b.addTest(.{ .root_module = core_tests_module });
+    const core_tests = b.addTest(.{ .root_module = cluster_core_module });
     b.step("test-core", "Run dependency-free Zig core tests").dependOn(&b.addRunArtifact(core_tests).step);
+
+    const terminal_tests = b.addTest(.{ .root_module = terminal });
+    const run_terminal_tests = b.addRunArtifact(terminal_tests);
+    run_terminal_tests.setEnvironmentVariable("MYZIG_GHOSTTY_VT", "resources/libghostty-vt.dylib");
+    b.step("test-terminal", "Run native PTY and Ghostty terminal tests").dependOn(&run_terminal_tests.step);
 }
