@@ -1,27 +1,29 @@
 SHELL := /bin/bash
 
-.PHONY: build test run app dmg verify signing-status clean
+.PHONY: build test test-core test-terminal run app dmg verify
 
 build:
-	swift build
+	zig build
 
 test:
-	./scripts/check-native.sh
+	zig build test
+	zig build test-core
+	zig build test-terminal
+
+test-core:
+	zig build test-core
+
+test-terminal:
+	zig build test-terminal
 
 run:
-	swift run Cluster
+	zig build run
 
 app:
-	./scripts/macos/build-app.sh
+	./scripts/build-app.sh
 
 dmg:
-	./scripts/macos/build-dmg.sh
+	./scripts/build-dmg.sh
 
 verify:
-	./scripts/macos/verify-dmg.sh
-
-signing-status:
-	./scripts/macos/signing-status.sh
-
-clean:
-	swift package clean
+	./scripts/verify-dmg.sh

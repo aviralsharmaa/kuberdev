@@ -1,100 +1,74 @@
 # Cluster
 
-Cluster is a new, native macOS application for inspecting Kubernetes clusters and the AWS infrastructure connected to them.
+Cluster is a native macOS workspace for Kubernetes and its connected AWS infrastructure. It is written entirely in Zig 0.17.1 and uses an AppKit window, Metal rendering, native controls, and a native PTY.
 
-It is written from scratch in Swift and SwiftUI. It does not use Headlamp, Electron, React, a browser renderer, or a hosted website.
+## Stack
 
-## Current capabilities
+- Zig 0.17.1
+- myzig 0.1.28 pinned to commit `42908ee95fe8d17b62d9e39841d35716e5d3c2fb`
+- AppKit and Metal native UI
+- Vendored myzig terminal plugin with a PTY and checksum-pinned libghostty-vt
+- `kubectl` for kubeconfig authentication, RBAC, exec, and port-forward behavior
+- AWS CLI for existing profiles, IAM Identity Center sessions, and IAM permissions
 
-- Automatically discovers `kubectl`, AWS CLI, kubeconfig auth helpers, and Homebrew tools when launched from Finder
-- Reads real kubeconfig contexts through the resolved `kubectl` executable
-- Shows Kubernetes resources in native tabs for Pods, Nodes, Namespaces, Network, ConfigMaps, Secrets, Events, Storage, Autoscaling, and Workloads
-- Adds namespace filters to namespaced operational tabs and keeps Workloads last
-- Includes Deployments, StatefulSets, DaemonSets, ReplicaSets, Jobs, and CronJobs in Workloads
-- Shows selectable rows with a concise operational context panel and explains what Nodes and Services do
-- Reads Secret metadata only; Cluster never loads or displays secret values
-- Shows live Pod and Node CPU/memory, requests, limits, OOMKills, restarts, and clickable >75% resource alerts
-- Clicking a resource issue routes to the affected Pod or Node and opens its context
-- Resource context panels stay hidden until a row is selected and include a close button
-- Explains and lists HPA and VPA resources
-- Adds overview donut charts for readiness, CPU, and memory
-- Opens a vertically resizable VS Code-style terminal drawer inside Cluster with left-aligned streamed output, arbitrary shell or kubectl commands, Tab completion, multiple terminal tabs, clear/stop controls, and macOS administrator prompts for `sudo`
-- Generates an exact copyable `kubectl port-forward` command for every Service using the selected context, namespace, name, and first exposed port
-- Lists Services and Ingresses with external endpoints
-- Reads existing AWS profiles without storing access keys
-- Shows AWS tabs for ALB/NLB, Listeners, Listener Rules, Target Groups, Target Health, ACM, VPCs, Subnets, Security Groups, WAF, and Route 53
-- Correlates Kubernetes Ingress hostnames with AWS load balancer DNS names
-- Uses a neutral, high-contrast native dark interface
-- Packages as `Cluster.app` inside an Apple Silicon DMG
+The application and repository contain no Swift, SwiftUI, Electron, React, HTML, JavaScript, webview, WebKit, or JavaScriptCore application code.
 
-Cluster is read-only in this release. It uses the same kubeconfig RBAC and AWS profile permissions that the user already has. The working proof-of-concept contract is documented in [POC.md](./POC.md) so future updates can extend it without losing the baseline behavior.
+## Features
 
-## Native architecture
+- Kubernetes Pods, Nodes, Namespaces, Network, ConfigMaps, Secret metadata, Events, Storage, Autoscaling, and Workloads
+- Kubeconfig context switching, namespace filters, text search, clickable row context, and exact Service port-forward commands
+- Live CPU and memory metrics, requests and limits, OOMKilled and restart alerts, owner context, Service-to-Pod mapping, HPA/VPA context, and donut charts
+- AWS load balancers, listeners, listener rules, target groups, target health, ACM, VPCs, subnets, security groups, regional and CloudFront WAF, and Route 53
+- Kubernetes Ingress-to-AWS load-balancer deployment links
+- Resizable bottom PTY terminal with multiple tabs, terminal-native Tab completion, stop/clear controls, mutation confirmation, and a protected `sudo` launcher using the macOS administrator prompt
+- Finder-safe discovery of Homebrew, user, application-managed, Docker, OrbStack, Rancher Desktop, MacPorts, and system tool locations
+- Native arm64 `.app` and DMG packaging with optional Developer ID signing and notarization
 
-```text
-SwiftUI macOS application
-├── AppModel
-├── Kubernetes inventory
-│   └── kubectl subprocesses without a shell
-├── AWS inventory
-│   └── AWS CLI subprocesses without a shell
-└── Native SwiftUI views and tables
-```
-
-There is no local HTTP server and no web application. External commands are launched with argument arrays rather than shell strings, which prevents command injection through context or profile names. The macOS bundle identifier is `com.aviral.cluster`.
-
-Finder-launched apps receive a restricted `PATH`. Cluster repairs this automatically by constructing a trusted executable search path that covers its own managed tools, Homebrew, `/usr/local/bin`, Docker Desktop, Rancher Desktop, OrbStack, MacPorts, and standard system locations. It rechecks whenever the application becomes active.
+Cluster requests Kubernetes Secret metadata only. It never asks `kubectl` for Secret `data` or `stringData` fields.
 
 ## Requirements
 
-- macOS 14 or newer on Apple Silicon
-- Swift 6.2 or newer for source builds
-- `kubectl` configured with at least one context
-- Metrics Server for live CPU and memory columns (requests, limits, OOMKills, and restarts still work without it)
+- Apple Silicon Mac running macOS 14 or newer
+- Zig 0.17.1 for source builds
+- `kubectl` and a configured kubeconfig for Kubernetes inventory
+- Metrics Server for live CPU and memory values
 - AWS CLI v2 and an authenticated profile for AWS inventory
 
-## Development
+## Build and test
 
 ```bash
-swift build
-make test
-swift run Cluster
+zig build
+zig build test
+zig build test-core
+zig build test-terminal
+zig build run
 ```
 
-## Build the native application
+Or use the Make targets:
+
+```bash
+make build
+make test
+make run
+```
+
+## Build the macOS app and DMG
 
 ```bash
 make app
-```
-
-Output:
-
-```text
-dist/Cluster.app
-```
-
-## Build the DMG
-
-```bash
 make dmg
+make verify
 ```
 
-Output:
+Outputs:
 
-```text
-dist/Cluster-0.7.0-arm64.dmg
-```
+- `dist/macos-aarch64/Cluster.app`
+- `dist/macos-aarch64/Cluster-0.7.0-arm64.dmg`
 
-The default build is ad-hoc signed for local development. Public distribution requires a **Developer ID Application** certificate and Apple notarization credentials:
+The default package is ad-hoc signed for local use. Public distribution requires a Developer ID Application certificate and Apple notarization credentials:
 
 ```bash
 CLUSTER_RELEASE=1 make dmg
 ```
 
-Check release readiness:
-
-```bash
-make signing-status
-```
-
-Do not add AWS access keys, kubeconfig contents, signing certificates, or notarization passwords to this repository.
+Do not commit AWS access keys, kubeconfig contents, signing certificates, or notarization passwords.
