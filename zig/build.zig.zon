@@ -1,0 +1,20 @@
+.{
+    .name = .cluster,
+    .version = "0.1.0",
+    .fingerprint = 0xe5c5699444b1ba73,
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .myzig = .{
+            .url = "git+https://github.com/hunghg255/myzig.git#42908ee95fe8d17b62d9e39841d35716e5d3c2fb",
+            .hash = "myzig-0.1.28-FwaFfDw2dABe_U_-_NLwFcJ0by6ZF2ZbwBkINfCl2MGx",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "myzig.zon",
+        "resources",
+        "src",
+        "tests",
+    },
+}

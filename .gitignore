@@ -2,5 +2,10 @@
 .build/
 dist/
 .swiftpm/
+.zig-cache/
+zig-out/
+zig-pkg/
+zig/.zig-cache/
+zig/zig-out/
 *.xcuserstate
 .replaced-foundation-location

@@ -1,0 +1,5 @@
+.{
+    .name = "Cluster",
+    .identifier = "com.aviral.cluster",
+    .icon = "resources/icon.png",
+}
