@@ -170,6 +170,31 @@ main { padding: 0 max(20px, calc(50vw - var(--page) / 2 + 20px)); overflow-x: cl
 .icon-grid button[aria-pressed="true"] { border-color: var(--sig); box-shadow: inset 0 0 0 1px var(--sig); }
 .icon-grid img { width: 100%; border-radius: 22%; }
 
+/* Updates: the notice drawn as the app draws it, beside the changelog. */
+.updates { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 44px; align-items: start; margin-bottom: 34px; }
+.notice { background: var(--ink1); border: 1px solid var(--rule3); box-shadow: var(--shadow), 0 0 120px 10px var(--glow); }
+.notice-head { display: flex; justify-content: space-between; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--rule2); font: 600 11px var(--mono); letter-spacing: 0.09em; text-transform: uppercase; color: var(--warn); }
+.notice-head span + span { color: var(--bone4); text-transform: none; letter-spacing: 0; font-weight: 400; }
+.notice-body { padding: 20px 20px 8px; }
+.notice-title { font: 700 44px/1 var(--head); text-transform: uppercase; margin-bottom: 18px; }
+.notice-body ul { margin-top: 10px; display: grid; gap: 9px; }
+.notice-body li, .log li { position: relative; padding-left: 20px; color: var(--bone2); font-size: 14.5px; }
+.notice-body li::before, .log li::before { content: "–"; position: absolute; left: 0; color: var(--sig); font-family: var(--mono); }
+.notice-foot { display: flex; align-items: center; gap: 10px; padding: 16px 20px; color: var(--bone3); font-size: 13px; }
+.notice-foot span { flex: 1; }
+.notice-foot b { padding: 9px 12px; border: 1px solid var(--rule3); font: 600 11px var(--mono); letter-spacing: 0.09em; text-transform: uppercase; color: var(--bone2); white-space: nowrap; }
+.notice-foot b.go { background: var(--sig); border-color: var(--sig); color: var(--on-sig); }
+.log { display: grid; gap: 0; }
+.log article { padding: 16px 0; border-top: 1px solid var(--rule2); }
+.log > .label { padding-bottom: 12px; }
+.log h3 { font: 700 26px/1 var(--head); }
+.log time { font: 12px var(--mono); color: var(--bone3); margin-left: 8px; }
+.log article .label { margin: 12px 0 6px; }
+.log ul { display: grid; gap: 5px; }
+.log > a { padding-top: 14px; border-top: 1px solid var(--rule2); font: 600 11px var(--mono); letter-spacing: 0.09em; text-transform: uppercase; color: var(--sig); }
+.points.three { grid-template-columns: repeat(3, 1fr); gap: 0 34px; border-top: 0; }
+.points.three li { border-top: 1px solid var(--rule2); border-bottom: 0; }
+
 .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--rule2); border: 1px solid var(--rule2); }
 .cards article { background: var(--ink1); padding: 22px; }
 .cards h3 { font: 600 17px/1.3 var(--sans); margin: 12px 0 10px; }
@@ -198,13 +223,17 @@ main { padding: 0 max(20px, calc(50vw - var(--page) / 2 + 20px)); overflow-x: cl
   .hero { grid-template-columns: minmax(0, 1fr); padding-top: 48px; gap: 36px; }
   .hero-shot { margin-right: 0; perspective: none; }
   .tilt { width: 100%; transform: none; }
-  .split, .split.flip, .icons, .source { grid-template-columns: minmax(0, 1fr); gap: 26px; }
+  .split, .split.flip, .icons, .source, .updates, .points.three { grid-template-columns: minmax(0, 1fr); gap: 26px; }
+  .points.three { gap: 0; }
   .split.flip > .window { order: 0; }
   .cards, .kpis { grid-template-columns: repeat(2, 1fr); }
   .steps { grid-template-columns: minmax(0, 1fr); }
   .feature { padding-top: 72px; }
 }
 @media (max-width: 560px) {
+  .notice-foot { flex-wrap: wrap; }
+  .notice-foot span { flex-basis: 100%; }
+  .notice-title { font-size: 36px; }
   .bar { gap: 10px; }
   .bar-end .btn { display: none; }
   .cards { grid-template-columns: minmax(0, 1fr); }

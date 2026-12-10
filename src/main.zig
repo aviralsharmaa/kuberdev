@@ -11,7 +11,7 @@ const ui_topology = @import("ui_topology.zig");
 const log = @import("log.zig");
 const ui_theme = @import("ui_theme.zig");
 
-const version = "0.9.1";
+const version = "0.10.0";
 
 /// Crashes write their stack traces into the session log: the segfault handler runs in release
 /// builds too, and std.log and panics go to the log.
@@ -232,6 +232,8 @@ pub fn main(init: std.process.Init) !void {
     const state = try init.gpa.create(app.State);
     state.* = app.State.init(init.gpa, init.io);
     state.term_open = open_terminal;
+    state.version = version;
+    state.application = application;
     defer {
         state.deinit();
         init.gpa.destroy(state);
@@ -264,6 +266,7 @@ pub fn main(init: std.process.Init) !void {
         state.startKube(ctx);
         state.startCloud("", "");
     } else state.startAll();
+    if (state.update_auto) state.checkForUpdates(false);
     state.startTicker();
     application.run() catch |e| {
         log.err("app", "event loop ended with {s}", .{@errorName(e)});
@@ -314,6 +317,7 @@ test {
     _ = app;
     _ = gf_icons;
     _ = logos;
+    _ = @import("update.zig");
     _ = log;
     _ = ui_theme;
 }

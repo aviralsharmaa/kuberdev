@@ -39,7 +39,8 @@
     <a href="#aws"><i>04</i> AWS</a>
     <a href="#appearance"><i>05</i> Appearance</a>
     <a href="#safety"><i>06</i> Safety</a>
-    <a href="#install"><i>07</i> Install</a>
+    <a href="#updates"><i>07</i> Updates</a>
+    <a href="#install"><i>08</i> Install</a>
   </nav>
   <div class="bar-end">
     <div class="seg" role="group" aria-label="Appearance">
@@ -54,11 +55,11 @@
 
 <section class="hero" id="top">
   <div class="hero-copy">
-    <p class="crumb">00 / <em>Kuberdev 0.9.1</em> · macOS</p>
+    <p class="crumb">00 / <em>Kuberdev 0.10.0</em> · macOS</p>
     <h1>Kubernetes and its AWS edge, <span>one hop at a time.</span></h1>
     <p class="lead">A native macOS workspace written in Zig. It reads your cluster, follows every request from namespace to DNS, and points at the hop that is broken.</p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.9.1/Kuberdev-0.9.1-arm64.dmg">Download for Apple Silicon <small>2.8 MB</small></a>
+      <a class="btn primary" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.10.0/Kuberdev-0.10.0-arm64.dmg">Download for Apple Silicon <small>2.8 MB</small></a>
       <a class="btn" href="#install">How to install</a>
     </div>
     <ul class="facts">
@@ -199,17 +200,79 @@
   </div>
 </section>
 
+<section class="feature" id="updates">
+  <header class="sec">
+    <p class="crumb">07 / <em>Updates</em></p>
+    <h2>New versions come to you</h2>
+    <p>Kuberdev checks for a new release when it starts. When there is one it shows what changed, and one button installs it: the download is checked, the app is replaced where it is, and it starts again.</p>
+  </header>
+  <div class="updates">
+    <!-- changelog:start -->
+    <div class="notice" role="img" aria-label="The update notice as the app shows it, for Kuberdev 0.10.0">
+      <p class="notice-head"><span>Update available</span><span>released 2026-12-11</span></p>
+      <div class="notice-body">
+        <p class="notice-title">Kuberdev 0.10.0</p>
+        <p class="label">What changed</p>
+        <ul>
+          <li>Kuberdev checks for a new version when it starts and shows what changed in it.</li>
+          <li>Install and restart downloads the new version, replaces the app and starts it again.</li>
+          <li>A download that fails its checksum or signature check is not installed, and the app says why.</li>
+          <li>Settings shows the installed version, a button to check now and a switch for the automatic check.</li>
+          <li>A copy that cannot replace itself opens the release page instead.</li>
+        </ul>
+      </div>
+      <p class="notice-foot"><span>Kuberdev restarts when it is done.</span><b>Later</b><b class="go">Install and restart</b></p>
+    </div>
+    <div class="log">
+      <p class="label">Earlier releases</p>
+      <article>
+        <h3>0.9.1 <time datetime="2026-12-11">2026-12-11</time></h3>
+        <p class="label">Fixed</p>
+        <ul>
+          <li>The app opens on macOS 13 and newer. 0.9.0 only opened on macOS 26.5.2 or newer.</li>
+        </ul>
+      </article>
+      <article>
+        <h3>0.9.0 <time datetime="2026-12-11">2026-12-11</time></h3>
+        <p class="label">Added</p>
+        <ul>
+          <li>The topology chain opens one hop at a time instead of drawing the whole cluster.</li>
+          <li>Light appearance, switched in Settings.</li>
+          <li>Ten app icons to choose from in Settings.</li>
+          <li>A session log for every launch in ~/Library/Logs/Kuberdev.</li>
+        </ul>
+        <p class="label">Changed</p>
+        <ul>
+          <li>The app is now called Kuberdev. It was Goldfish, and Goldfish&#x27;s saved settings are not carried over.</li>
+        </ul>
+        <p class="label">Fixed</p>
+        <ul>
+          <li>Long names no longer run out of cards, tables and the top bar.</li>
+          <li>A crash in the topology view.</li>
+        </ul>
+      </article>
+      <a href="https://github.com/aviralsharmaa/kuberdev/blob/main/CHANGELOG.md">Every release</a>
+    </div>
+    <!-- changelog:end -->
+  </div>
+  <ul class="points three">
+    <li><b>Checked before it is installed.</b> The download must match its SHA-256 and pass the signature check. If it does not, the installed app is left as it was.</li>
+    <li><b>Only GitHub is asked.</b> The request carries the app's version and nothing about your clusters, accounts or Mac.</li>
+    <li><b>Yours to switch off.</b> Settings has the switch for the automatic check and a button to check now.</li>
+  </ul>
+</section>
+
 <section class="feature" id="install">
   <header class="sec">
-    <p class="crumb">07 / <em>Install</em></p>
+    <p class="crumb">08 / <em>Install</em></p>
     <h2>Three steps</h2>
   </header>
   <ol class="steps">
     <li>
       <h3>Download and drag</h3>
       <p>Open the DMG and drag Kuberdev onto Applications.</p>
-      <a class="btn primary" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.9.1/Kuberdev-0.9.1-arm64.dmg">Kuberdev-0.9.1-arm64.dmg <small>2.8 MB</small></a>
-      <p class="muted">SHA-256 <code class="wrap">d26c3c0237127661f814809e1bc5dadaa10c4192be9be458e56a5a8d96498ed0</code></p>
+      <a class="btn primary" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.10.0/Kuberdev-0.10.0-arm64.dmg">Kuberdev-0.10.0-arm64.dmg <small>2.8 MB</small></a>
+      <p class="muted">SHA-256 <code class="wrap">1d451cce54daf43fb7bb547dee1901ef105f57d1eb86845706e1e1755f83c027</code></p>
     </li>
     <li>
       <h3>Allow the first launch</h3>
@@ -218,7 +281,7 @@
     </li>
     <li>
       <h3>Open Kuberdev</h3>
-      <p>It finds <code>kubectl</code> with your kubeconfig and AWS CLI v2 with your signed-in profile. Metrics Server is needed for live CPU and memory.</p>
+      <p>It finds <code>kubectl</code> with your kubeconfig and AWS CLI v2 with your signed-in profile. Metrics Server is needed for live CPU and memory. From here on, new versions install from inside the app.</p>
     </li>
   </ol>
   <div class="source">
@@ -233,10 +296,11 @@
 </main>
 
 <footer class="foot">
-  <p><img src="assets/icons/06-gada-prompt.png" width="18" height="18" alt=""> Kuberdev 0.9.1</p>
+  <p><img src="assets/icons/06-gada-prompt.png" width="18" height="18" alt=""> Kuberdev 0.10.0</p>
   <nav aria-label="Links">
     <a href="https://github.com/aviralsharmaa/kuberdev">Source</a>
     <a href="https://github.com/aviralsharmaa/kuberdev/releases">Releases</a>
+    <a href="https://github.com/aviralsharmaa/kuberdev/blob/main/CHANGELOG.md">Changelog</a>
     <a href="https://github.com/aviralsharmaa/kuberdev/issues">Report a problem</a>
   </nav>
 </footer>

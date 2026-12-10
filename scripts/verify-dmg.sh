@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 OUT_DIR="${KUBERDEV_OUT_DIR:-${CLUSTER_OUT_DIR:-$ROOT_DIR/dist/macos-aarch64}}"
-DMG_FILE="$OUT_DIR/Kuberdev-0.9.1-arm64.dmg"
+DMG_FILE="$OUT_DIR/Kuberdev-0.10.0-arm64.dmg"
 REQUIRE_RELEASE="${REQUIRE_RELEASE:-0}"
 MOUNT_POINT="$(mktemp -d -t kuberdev-zig-dmg-mount)"
 MOUNTED=0
@@ -31,7 +31,7 @@ BUNDLE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$PLIST")"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
 [[ "$BUNDLE_ID" == "com.aviral.kuberdev" ]] || { echo "Unexpected bundle ID: $BUNDLE_ID" >&2; exit 1; }
 [[ "$BUNDLE_NAME" == "Kuberdev" ]] || { echo "Unexpected bundle name: $BUNDLE_NAME" >&2; exit 1; }
-[[ "$VERSION" == "0.9.1" ]] || { echo "Unexpected version: $VERSION" >&2; exit 1; }
+[[ "$VERSION" == "0.10.0" ]] || { echo "Unexpected version: $VERSION" >&2; exit 1; }
 [[ " $(lipo -archs "$EXECUTABLE") " == *" arm64 "* ]] || { echo "Kuberdev is not arm64." >&2; exit 1; }
 [[ " $(lipo -archs "$GHOSTTY") " == *" arm64 "* ]] || { echo "Ghostty runtime is not arm64." >&2; exit 1; }
 codesign --verify --strict "$GHOSTTY"
@@ -48,7 +48,7 @@ otool -L "$EXECUTABLE" | grep -q '/AppKit.framework/'
 otool -L "$EXECUTABLE" | grep -q '/Metal.framework/'
 
 SMOKE_OUTPUT="$("$EXECUTABLE" --kuberdev-smoke-test)"
-[[ "$SMOKE_OUTPUT" == "Kuberdev native Zig macOS application 0.9.1" ]] || { echo "Native smoke test failed: $SMOKE_OUTPUT" >&2; exit 1; }
+[[ "$SMOKE_OUTPUT" == "Kuberdev native Zig macOS application 0.10.0" ]] || { echo "Native smoke test failed: $SMOKE_OUTPUT" >&2; exit 1; }
 TOOL_OUTPUT="$(env PATH='/usr/bin:/bin' "$EXECUTABLE" --kuberdev-tool-diagnostics)"
 if grep -q '=missing' <<<"$TOOL_OUTPUT"; then
   echo "Finder-safe tool discovery failed: $TOOL_OUTPUT" >&2

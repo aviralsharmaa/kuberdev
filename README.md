@@ -50,6 +50,7 @@ The application and repository contain no Swift, SwiftUI, Electron, React, HTML,
 - Finder-safe discovery of Homebrew, user, application-managed, Docker, OrbStack, Rancher Desktop, MacPorts, and system tool locations
 - Ten app icons to choose from in Settings, each joining Lord Kuber, the developer, and the cluster; the Gada prompt is the default
 - A session log for every launch, with page timings and crash traces and no tokens, Secret values, or credentials
+- An update notice when a new version is out, with what changed and a one-click install
 - Native arm64 `.app` and DMG packaging with optional Developer ID signing and notarization
 
 Kuberdev requests Kubernetes Secret metadata only. It never asks `kubectl` for Secret `data` or `stringData` fields. Secrets and ConfigMaps are both read as the API server's own table (name, type, key count, age), so their contents are never downloaded to this machine.
@@ -74,6 +75,15 @@ The whole chain stays in memory as the model (`src/topology.zig`); `src/chain_vi
 The default icon is the Gada prompt: a shell prompt whose cursor is Kuber's mace, with a seven-sided head. Settings offers nine more. The choice changes the picture in the rail and the Dock icon and is kept for the next launch. macOS shows a chosen icon while Kuberdev is running; Finder, and the Dock when the app is not running, show the default.
 
 All ten are in [`resources/logos/`](resources/logos/): the SVG drawings, PNG copies at 1024, 512, 256, 128, 64, and 32 pixels in `png/`, and `index.html` to see them side by side. They use only the app's own colors. `python3 resources/logos/make.py` redraws every copy, including the ones built into the app.
+
+## Updates
+
+When it starts, and every six hours while it stays open, Kuberdev asks GitHub for the newest release. If there is one, a notice shows what changed, taken from [CHANGELOG.md](CHANGELOG.md). **Install and restart** downloads the DMG, checks its SHA-256 and the app's signature, replaces the app where it is, and starts it again. If any check fails, the installed app is left as it was.
+
+- The only request goes to github.com, for a small text file. It carries the app's version and nothing about your clusters, accounts, or Mac.
+- A download is accepted only from this repository's releases.
+- An app that cannot replace itself (run from the disk image, or in a folder it may not write to) opens the release page instead.
+- Settings has the switch for the automatic check and a button to check now.
 
 ## Session log
 
@@ -119,7 +129,15 @@ make verify
 Outputs:
 
 - `dist/macos-aarch64/Kuberdev.app`
-- `dist/macos-aarch64/Kuberdev-0.9.1-arm64.dmg`
+- `dist/macos-aarch64/Kuberdev-0.10.0-arm64.dmg`
+
+## Release
+
+1. Set the new version in `scripts/build-app.sh`, `scripts/build-dmg.sh`, `scripts/verify-dmg.sh`, `build.zig.zon`, `src/main.zig`, and this file.
+2. Add the version to `CHANGELOG.md` in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) form: a `## [<version>] - <date>` heading, `### Added`, `### Changed` or `### Fixed`, one short line per change written for the person using the app, and the version's link at the end of the file. At most 8 lines of 140 characters, because the update notice shows them as they are.
+3. Run the tests, then `./scripts/build-release.sh`. It builds the DMG, writes its checksum, `update.txt`, and `release-notes.md` from the changelog, and brings `website/index.html` up to the release. It stops if the changelog has no entry.
+4. Publish the DMG, the checksum, and `update.txt` in one GitHub release (the command is at the top of the script). Installed copies learn about a release from its `update.txt`; without it they are never told.
+5. Publish the website: `netlify deploy --prod` from `website/`.
 
 The default package is ad-hoc signed for local use. Public distribution requires a Developer ID Application certificate and Apple notarization credentials:
 

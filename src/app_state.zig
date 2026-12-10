@@ -15,6 +15,7 @@ const log = @import("log.zig");
 const process = @import("process.zig");
 const th = @import("ui_theme.zig");
 const logos = @import("logos.zig");
+const update = @import("update.zig");
 
 pub const Route = enum { overview, resources, topology, aws, clusters };
 pub const ResTab = enum { pods, nodes, namespaces, network, configmaps, secrets, events, storage, autoscaling, workloads };
@@ -95,6 +96,24 @@ pub const State = struct {
     icon: usize = logos.default,
     /// A screenshot or scripted run: nothing it does is written to the saved settings or layout.
     ephemeral: bool = false,
+
+    // Updates (update.zig). `update_latest` is set once a newer release is known.
+    version: []const u8 = "0.0.0",
+    application: ?*myzig.App = null,
+    update_auto: bool = true,
+    update_latest: ?update.Manifest = null,
+    update_phase: enum { idle, checking, installing } = .idle,
+    update_stage: std.atomic.Value(update.Stage) = .init(.downloading),
+    /// The last check's outcome, for Settings: "" before the first one.
+    update_status: enum { unknown, current, available, not_reached } = .unknown,
+    /// Why the last install stopped, in a sentence. "" when none has failed.
+    update_error: []const u8 = "",
+    update_open: bool = false,
+    /// The version the notice has already been shown for, so it opens by itself once a release.
+    update_seen_buf: [16]u8 = undefined,
+    update_seen_len: usize = 0,
+    update_done: std.atomic.Value(bool) = .init(true),
+    update_worker: ?std.Thread = null,
     add: AddState = .{},
 
     // Search (⌘K).
@@ -131,6 +150,9 @@ pub const State = struct {
         s.kube_worker = null;
         if (s.cloud_worker) |t| t.join();
         s.cloud_worker = null;
+        if (s.update_worker) |t| t.join();
+        s.update_worker = null;
+        if (!s.update_done.load(.acquire)) mainthread.runUntil(&s.update_done);
         if (!s.kube_done.load(.acquire)) mainthread.runUntil(&s.kube_done);
         if (!s.cloud_done.load(.acquire)) mainthread.runUntil(&s.cloud_done);
         s.dropGraphs();
@@ -456,7 +478,7 @@ pub const State = struct {
     // ---- settings ----
 
     /// ~/Library/Application Support/Kuberdev/settings.tsv: one "name<TAB>value" per line.
-    /// Appearance and app icon only; never anything about clusters or credentials.
+    /// Appearance, app icon and the update check only; never anything about clusters or credentials.
     fn settingsPath(buf: []u8) ?[]const u8 {
         const home = std.c.getenv("HOME") orelse return null;
         return std.fmt.bufPrint(buf, "{s}/Library/Application Support/Kuberdev/settings.tsv", .{std.mem.span(home)}) catch null;
@@ -476,6 +498,11 @@ pub const State = struct {
             if (std.mem.eql(u8, name, "icon")) if (logos.find(value)) |i| {
                 s.icon = i;
             };
+            if (std.mem.eql(u8, name, "updates")) s.update_auto = !std.mem.eql(u8, value, "off");
+            if (std.mem.eql(u8, name, "update_seen") and value.len <= s.update_seen_buf.len) {
+                @memcpy(s.update_seen_buf[0..value.len], value);
+                s.update_seen_len = value.len;
+            }
         }
         log.info("app", "settings loaded · {s} appearance · icon {s}", .{ @tagName(th.mode), logos.all[s.icon].slug });
     }
@@ -508,8 +535,174 @@ pub const State = struct {
             return;
         };
         defer file.close(s.io);
+        var buf: [256]u8 = undefined;
+        file.writeStreamingAll(s.io, std.fmt.bufPrint(&buf, "theme\t{s}\nicon\t{s}\nupdates\t{s}\nupdate_seen\t{s}\n", .{
+            @tagName(th.mode), logos.all[s.icon].slug, if (s.update_auto) "on" else "off", s.update_seen_buf[0..s.update_seen_len],
+        }) catch return) catch {};
+    }
+
+    // ---- updates ----
+
+    const UpdateJob = struct {
+        state: *State,
+        install: bool,
+        /// Asked for by the person (Settings), so the answer is said out loud either way.
+        manual: bool = false,
+        url: []const u8 = update.manifest_url,
+        manifest: update.Manifest = .{},
+        bundle_buf: [std.Io.Dir.max_path_bytes]u8 = undefined,
+        bundle_len: usize = 0,
+        failed: ?anyerror = null,
+
+        fn run(job: *UpdateJob) void {
+            const s = job.state;
+            if (job.install) {
+                update.install(s.gpa, s.io, &job.manifest, job.bundle_buf[0..job.bundle_len], &s.update_stage, &s.closing) catch |e| {
+                    job.failed = e;
+                };
+            } else if (update.fetch(s.gpa, s.io, job.url, s.version, &s.closing)) |m| {
+                job.manifest = m;
+            } else |e| {
+                job.failed = e;
+            }
+            if (!mainthread.post(job, deliver)) job.finish();
+        }
+
+        fn finish(job: *UpdateJob) void {
+            const s = job.state;
+            s.gpa.destroy(job);
+            s.update_done.store(true, .release);
+        }
+
+        fn deliver(raw: ?*anyopaque) callconv(.c) void {
+            const job: *UpdateJob = @ptrCast(@alignCast(raw));
+            const s = job.state;
+            defer job.finish();
+            if (s.update_worker) |t| t.join();
+            s.update_worker = null;
+            s.update_phase = .idle;
+            if (s.closing.load(.acquire)) return;
+            if (job.install) s.installed(job.failed) else s.checked(&job.manifest, job.failed, job.manual);
+            s.redraw();
+        }
+    };
+
+    fn startUpdateJob(s: *State, job_value: UpdateJob) void {
+        if (!s.update_done.load(.acquire)) return;
+        if (s.update_worker) |t| t.join();
+        s.update_worker = null;
+        const job = s.gpa.create(UpdateJob) catch return;
+        job.* = job_value;
+        s.update_done.store(false, .release);
+        s.update_phase = if (job.install) .installing else .checking;
+        s.update_worker = std.Thread.spawn(.{}, UpdateJob.run, .{job}) catch {
+            s.update_phase = .idle;
+            job.finish();
+            return;
+        };
+    }
+
+    /// Asks GitHub for the newest release, in the background. A scripted run asks only when
+    /// KUBERDEV_UPDATE_URL names a manifest to read instead (tests).
+    pub fn checkForUpdates(s: *State, manual: bool) void {
+        const override = process.environmentValue("KUBERDEV_UPDATE_URL");
+        if (s.ephemeral and override == null) return;
+        log.info("update", "checking for a newer version than {s}", .{s.version});
+        s.startUpdateJob(.{ .state = s, .install = false, .manual = manual, .url = override orelse update.manifest_url });
+    }
+
+    fn checked(s: *State, m: *const update.Manifest, failed: ?anyerror, manual: bool) void {
+        if (failed) |e| {
+            log.warn("update", "could not check: {s}", .{@errorName(e)});
+            s.update_status = .not_reached;
+            if (manual) s.toast("Could not check for updates");
+            return;
+        }
+        const mine = update.parseVersion(s.version) orelse return;
+        if (!update.newer(update.parseVersion(m.version()).?, mine)) {
+            log.info("update", "{s} is the newest version", .{s.version});
+            s.update_latest = null;
+            s.update_status = .current;
+            if (manual) s.toast("Kuberdev is up to date");
+            return;
+        }
+        log.info("update", "{s} is out · released {s} · needs macOS {s}", .{ m.version(), m.date(), m.minMacos() });
+        s.update_latest = m.*;
+        s.update_status = .available;
+        const seen = std.mem.eql(u8, s.update_seen_buf[0..s.update_seen_len], m.version());
+        if (manual or !seen) s.update_open = true;
+        if (!seen) {
+            s.update_seen_len = m.version().len;
+            @memcpy(s.update_seen_buf[0..s.update_seen_len], m.version());
+            s.saveSettings();
+        }
+    }
+
+    /// Whether the newer release can be installed from inside the app. When it cannot (a
+    /// development build, an app run from the disk image, a folder that is not ours to write, a
+    /// macOS that is too old) the notice offers the release page instead.
+    pub fn updateInstallable(s: *State) bool {
+        if (s.update_latest) |*m| {
+            if (!update.runsHere(m)) return false;
+        } else return false;
+        var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        const n = std.process.executablePath(s.io, &buf) catch return false;
+        return update.replaceable(s.io, update.bundleOf(buf[0..n]) orelse return false);
+    }
+
+    /// Downloads, checks and installs the newer release, then restarts the app.
+    pub fn installUpdate(s: *State) void {
+        const m = s.update_latest orelse return;
+        if (!s.update_done.load(.acquire)) return s.toast("Still checking for updates. Try again in a moment.");
+        var job: UpdateJob = .{ .state = s, .install = true, .manifest = m };
+        const n = std.process.executablePath(s.io, &job.bundle_buf) catch return;
+        const bundle = update.bundleOf(job.bundle_buf[0..n]) orelse return;
+        job.bundle_len = bundle.len;
+        s.update_error = "";
+        s.update_stage.store(.downloading, .release);
+        log.info("update", "installing {s} over {s}", .{ m.version(), bundle });
+        s.startUpdateJob(job);
+    }
+
+    fn installed(s: *State, failed: ?anyerror) void {
+        if (failed) |e| {
+            log.err("update", "install failed: {s}", .{@errorName(e)});
+            s.update_error = update.explain(e);
+            s.update_open = true;
+            return;
+        }
+        log.info("update", "installed {s} · restarting", .{if (s.update_latest) |*m| m.version() else "?"});
+        s.update_open = false;
+        // A scripted run only installs: the test looks at what is on disk.
+        if (s.ephemeral) return;
+        if (s.application) |a| a.relaunch();
+    }
+
+    pub fn setUpdateAuto(s: *State, on: bool) void {
+        if (s.update_auto == on) return;
+        s.update_auto = on;
+        log.info("update", "automatic check {s}", .{if (on) "on" else "off"});
+        s.saveSettings();
+        if (on) s.checkForUpdates(false);
+    }
+
+    /// Opens the release's page in the browser: where the download is when the app cannot
+    /// install it itself.
+    pub fn openReleasePage(s: *State) void {
+        log.info("update", "user opened the release page", .{});
+        const t = std.Thread.spawn(.{}, openReleasePageThread, .{s}) catch return;
+        t.detach();
+    }
+
+    fn openReleasePageThread(s: *State) void {
+        const m = s.update_latest orelse return;
         var buf: [128]u8 = undefined;
-        file.writeStreamingAll(s.io, std.fmt.bufPrint(&buf, "theme\t{s}\nicon\t{s}\n", .{ @tagName(th.mode), logos.all[s.icon].slug }) catch return) catch {};
+        const url = std.fmt.bufPrint(&buf, "{s}{s}", .{ update.release_page_prefix, m.version() }) catch return;
+        var r = process.runWithTimeout(s.gpa, s.io, "/usr/bin/open", &.{url}, 10) catch |e| {
+            log.warn("update", "could not open the release page: {s}", .{@errorName(e)});
+            return;
+        };
+        r.deinit(s.gpa);
     }
 
     /// Shows the log folder in Finder (on a thread: `open` must never hold up a frame).
@@ -548,6 +741,8 @@ pub const State = struct {
         const s: *State = @ptrCast(@alignCast(raw));
         if (s.closing.load(.acquire)) return;
         s.ticks += 1;
+        // Once at launch (main), then every six hours for a window that stays open for days.
+        if (s.update_auto and s.ticks % (6 * 60 * 60) == 0) s.checkForUpdates(false);
         if (s.ticks % 60 == 0) log.info("app", "alive · {d} min · context {s} · page {s} · peak memory {d} MB", .{ s.ticks / 60, s.kube.context(), @tagName(s.route), log.peakMemoryMb() });
         s.redraw();
     }

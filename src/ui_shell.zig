@@ -40,6 +40,7 @@ pub fn view(s: *app.State, c: *ui.Context) void {
     if (s.settings_open) settingsPanel(s, c);
     if (s.search_open) searchOverlay(s, c);
     if (s.add.open) clusters.addDialog(s, c);
+    if (s.update_open) updateNotice(s, c);
     if (s.toastText()) |msg| toast(c, msg);
 }
 
@@ -57,7 +58,7 @@ fn shortcuts(s: *app.State, c: *ui.Context) void {
         if (i < s.kube.context_items.len) s.switchContext(s.kube.context_items[i].name);
     };
     if (c.shortcut(.{ .key = ui.Shortcut.escape })) {
-        if (s.search_open) s.search_open = false else if (s.settings_open) s.settings_open = false else if (s.ctx_menu_open) s.ctx_menu_open = false else if (s.add.open) s.add.open = false;
+        if (s.search_open) s.search_open = false else if (s.update_open) s.update_open = false else if (s.settings_open) s.settings_open = false else if (s.ctx_menu_open) s.ctx_menu_open = false else if (s.add.open) s.add.open = false;
     }
 }
 
@@ -259,6 +260,12 @@ fn rail(s: *app.State, c: *ui.Context) void {
         th.mono(c, "logs · open in Finder", 10.5, th.sig);
         logs.end();
     }
+    if (s.update_latest) |*m| {
+        var up = ui.div(c).row().gap(6).py(2).itemsCenter().control();
+        defer up.end();
+        if (up.clicked()) s.update_open = true;
+        th.mono(c, if (s.rail_min) "↑" else c.print("update · {s} is out", .{m.version()}), 10.5, th.warn);
+    }
     // Collapse and Settings share the last line (stacked when the rail is collapsed). Settings
     // lives here rather than in the top bar, which a long context name already fills.
     const line = ui.div(c).wFull().gap(4).itemsCenter().justifyBetween();
@@ -452,10 +459,10 @@ fn contextMenu(s: *app.State, c: *ui.Context) void {
     ui.text(c, "Manage sources · paths and context names only", .{ .size = 12, .mono = true, .color = th.bone2 });
 }
 
-/// Settings (the rail's last line, ⌘,): the appearance, the app icon, and where the logs are.
+/// Settings (the rail's last line, ⌘,): the appearance, the app icon, updates, and where the logs are.
 fn settingsPanel(s: *app.State, c: *ui.Context) void {
     const w: f32 = 320;
-    var panel = ui.div(c).absolute().offset((if (s.rail_min) rail_min_w else rail_w) + 8, c.size.h - 344).w(w).column().bg(th.ink1).border(th.rule2);
+    var panel = ui.div(c).absolute().offset((if (s.rail_min) rail_min_w else rail_w) + 8, c.size.h - 400).w(w).column().bg(th.ink1).border(th.rule2);
     defer panel.end();
     _ = panel.interaction();
     {
@@ -505,11 +512,101 @@ fn settingsPanel(s: *app.State, c: *ui.Context) void {
     {
         var row = ui.div(c).row().wFull().px(14).py(12).gap(8).itemsCenter().justifyBetween().border(th.rule);
         defer row.end();
+        {
+            var left = ui.div(c).column().gap(3).control();
+            defer left.end();
+            if (left.clicked() and s.update_latest != null) s.update_open = true;
+            ui.text(c, c.print("Kuberdev {s}", .{s.version}), .{ .size = 12.5, .color = th.bone });
+            const text, const color = if (s.update_phase == .checking) .{ "checking for a newer version", th.bone4 } else switch (s.update_status) {
+                .unknown => .{ if (s.update_auto) "checks GitHub for a newer version" else "the automatic check is off", th.bone4 },
+                .current => .{ "this is the newest version", th.bone4 },
+                .available => .{ c.print("{s} is out · show", .{s.update_latest.?.version()}), th.warn },
+                .not_reached => .{ "could not reach GitHub to check", th.bone4 },
+            };
+            th.mono(c, text, 10, color);
+        }
+        var pick = ui.div(c).row().gap(4).itemsCenter();
+        defer pick.end();
+        if (th.toggle(c, "Auto", s.update_auto)) s.setUpdateAuto(!s.update_auto);
+        if (th.button(c, "Check", false) and s.update_phase == .idle) s.checkForUpdates(true);
+    }
+    {
+        var row = ui.div(c).row().wFull().px(14).py(12).gap(8).itemsCenter().justifyBetween().border(th.rule);
+        defer row.end();
         var left = ui.div(c).column().gap(3);
         ui.text(c, "Session logs", .{ .size = 12.5, .color = th.bone });
         th.mono(c, "no tokens, Secret values or credentials", 10, th.bone4);
         left.end();
         if (th.button(c, "Show", false)) s.openLogs();
+    }
+}
+
+/// The notice for a newer release: its version, what changed, and one button that installs it
+/// (or opens the release page when the app cannot replace itself). It opens by itself once for
+/// each release; after that the rail's "update" line and Settings bring it back.
+fn updateNotice(s: *app.State, c: *ui.Context) void {
+    const m = &(s.update_latest orelse return);
+    const busy = s.update_phase == .installing;
+    var back = ui.div(c).absolute().wFull().hFull().column().itemsCenter().pt(110).bg(th.ink0.alpha(0.74));
+    defer back.end();
+    if (back.clicked() and !busy) s.update_open = false;
+    var dlg = ui.div(c).column().w(540).bg(th.ink1).border(th.rule2);
+    defer dlg.end();
+    _ = dlg.interaction();
+    {
+        var head = ui.div(c).row().wFull().px(18).py(11).itemsCenter().justifyBetween().border(th.rule);
+        defer head.end();
+        th.label(c, "Update available", th.warn);
+        th.mono(c, if (m.date().len > 0) c.print("released {s}", .{m.date()}) else "", 10, th.bone4);
+    }
+    {
+        var body = ui.div(c).column().wFull().px(18).pt(16).pb(6).gap(14);
+        defer body.end();
+        {
+            var title = ui.div(c).row().gap(12).itemsEnd();
+            defer title.end();
+            th.num(c, c.print("KUBERDEV {s}", .{m.version()}), 32, th.bone);
+            th.mono(c, c.print("you have {s}", .{s.version}), 11, th.bone3);
+        }
+        if (m.note_count > 0) {
+            var notes = ui.div(c).column().wFull().gap(8);
+            defer notes.end();
+            th.label(c, "What changed", th.bone3);
+            for (0..m.note_count) |i| {
+                var line = ui.div(c).row().wFull().gap(10);
+                defer line.end();
+                th.mono(c, "–", 12, th.sig);
+                var text = ui.div(c).grow();
+                defer text.end();
+                ui.text(c, m.note(i), .{ .size = 12.5, .color = th.bone2, .wrap = true });
+            }
+        }
+        if (s.update_error.len > 0 and !busy) {
+            var failed = ui.div(c).wFull().px(10).py(8).border(th.crit.alpha(0.5));
+            defer failed.end();
+            ui.text(c, s.update_error, .{ .size = 12, .color = th.crit, .wrap = true });
+        }
+    }
+    const can_install = s.updateInstallable();
+    var foot = ui.div(c).row().wFull().px(18).py(14).gap(10).itemsCenter().justifyBetween();
+    defer foot.end();
+    {
+        var hint = ui.div(c).grow();
+        defer hint.end();
+        const text = if (busy) switch (s.update_stage.load(.acquire)) {
+            .downloading => "Downloading…",
+            .verifying => "Checking the download…",
+            .installing => "Installing…",
+        } else if (can_install) "Kuberdev restarts when it is done." else "Opens the release page. Drag the new app onto Applications.";
+        ui.text(c, text, .{ .size = 11.5, .color = if (busy) th.sig else th.bone3, .wrap = true });
+    }
+    if (busy) return;
+    if (th.button(c, "Later", false)) s.update_open = false;
+    if (can_install) {
+        if (th.button(c, if (s.update_error.len > 0) "Try again" else "Install and restart", true)) s.installUpdate();
+    } else if (th.button(c, "Open release page", true)) {
+        s.openReleasePage();
+        s.update_open = false;
     }
 }
 
