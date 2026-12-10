@@ -12,6 +12,7 @@ const overview = @import("pages/overview.zig");
 const resources = @import("pages/resources.zig");
 const aws_page = @import("pages/aws_page.zig");
 const clusters = @import("pages/clusters.zig");
+const setup = @import("pages/setup.zig");
 const compare = @import("pages/compare.zig");
 
 const logos = @import("logos.zig");
@@ -39,7 +40,6 @@ pub fn view(s: *app.State, c: *ui.Context) void {
     if (s.ctx_menu_open) contextMenu(s, c);
     if (s.settings_open) settingsPanel(s, c);
     if (s.search_open) searchOverlay(s, c);
-    if (s.add.open) clusters.addDialog(s, c);
     if (s.update_open) updateNotice(s, c);
     if (s.toastText()) |msg| toast(c, msg);
 }
@@ -58,7 +58,7 @@ fn shortcuts(s: *app.State, c: *ui.Context) void {
         if (i < s.kube.context_items.len) s.switchContext(s.kube.context_items[i].name);
     };
     if (c.shortcut(.{ .key = ui.Shortcut.escape })) {
-        if (s.search_open) s.search_open = false else if (s.update_open) s.update_open = false else if (s.settings_open) s.settings_open = false else if (s.ctx_menu_open) s.ctx_menu_open = false else if (s.add.open) s.add.open = false;
+        if (s.search_open) s.search_open = false else if (s.update_open) s.update_open = false else if (s.settings_open) s.settings_open = false else if (s.ctx_menu_open) s.ctx_menu_open = false else if (s.setup.open) s.closeSetup();
     }
 }
 
@@ -241,9 +241,8 @@ fn rail(s: *app.State, c: *ui.Context) void {
         if (section(s, c, "05", "Clusters", s.route == .clusters)) s.go(.clusters);
         if (!s.rail_min) {
             if (subItem(c, "Sources", s.kube.context_items.len, .ok, s.route == .clusters)) s.go(.clusters);
-            if (subItem(c, "+ Add cluster", null, .ok, false)) {
-                s.add = .{ .open = true };
-            }
+            if (subItem(c, "+ Add cluster", null, .ok, s.setup.open and s.setup.step == .kubeconfig)) s.openSetup(.kubeconfig);
+            if (subItem(c, "Setup guide", null, .ok, s.setup.open and s.setup.step != .kubeconfig)) s.openSetup(.welcome);
         }
     }
     hline(c);
@@ -389,6 +388,12 @@ fn mainArea(s: *app.State, c: *ui.Context) void {
 }
 
 fn page(s: *app.State, c: *ui.Context) void {
+    if (s.setup.open) {
+        ui.scroll(c, .{ .width = .fill, .height = .fill, .padding = .{ .top = 22, .left = 28, .right = 28, .bottom = 48 }, .gap = 0, .background = th.ink0 });
+        defer ui.end(c);
+        setup.draw(s, c);
+        return;
+    }
     if (s.route == .topology and s.topo_tab == .chain) {
         ui_topology.draw(s, c);
         return;
@@ -445,12 +450,9 @@ fn contextMenu(s: *app.State, c: *ui.Context) void {
     var line = ui.div(c).wFull().h(1).bg(th.rule);
     line.end();
     var add = ui.div(c).row().wFull().gap(10).px(14).py(9).itemsCenter().control().hover(th.ink2);
-    if (add.clicked()) {
-        s.ctx_menu_open = false;
-        s.add = .{ .open = true };
-    }
+    if (add.clicked()) s.openSetup(.kubeconfig);
     th.mono(c, "+", 12, th.sig);
-    ui.text(c, "Add cluster · kubeconfig file, scan, or EKS discovery", .{ .size = 12, .mono = true, .color = th.bone2 });
+    ui.text(c, "Add cluster · a kubeconfig file, Teleport, EKS, GKE or AKS", .{ .size = 12, .mono = true, .color = th.bone2 });
     add.end();
     var manage = ui.div(c).row().wFull().gap(10).px(14).py(9).itemsCenter().control().hover(th.ink2);
     defer manage.end();
@@ -462,7 +464,7 @@ fn contextMenu(s: *app.State, c: *ui.Context) void {
 /// Settings (the rail's last line, ⌘,): the appearance, the app icon, updates, and where the logs are.
 fn settingsPanel(s: *app.State, c: *ui.Context) void {
     const w: f32 = 320;
-    var panel = ui.div(c).absolute().offset((if (s.rail_min) rail_min_w else rail_w) + 8, c.size.h - 400).w(w).column().bg(th.ink1).border(th.rule2);
+    var panel = ui.div(c).absolute().offset((if (s.rail_min) rail_min_w else rail_w) + 8, c.size.h - 455).w(w).column().bg(th.ink1).border(th.rule2);
     defer panel.end();
     _ = panel.interaction();
     {
@@ -529,6 +531,15 @@ fn settingsPanel(s: *app.State, c: *ui.Context) void {
         defer pick.end();
         if (th.toggle(c, "Auto", s.update_auto)) s.setUpdateAuto(!s.update_auto);
         if (th.button(c, "Check", false) and s.update_phase == .idle) s.checkForUpdates(true);
+    }
+    {
+        var row = ui.div(c).row().wFull().px(14).py(12).gap(8).itemsCenter().justifyBetween().border(th.rule);
+        defer row.end();
+        var left = ui.div(c).column().gap(3);
+        ui.text(c, "Setup guide", .{ .size = 12.5, .color = th.bone });
+        th.mono(c, "kubeconfig files, Teleport, a tour", 10, th.bone4);
+        left.end();
+        if (th.button(c, "Open", false)) s.openSetup(.welcome);
     }
     {
         var row = ui.div(c).row().wFull().px(14).py(12).gap(8).itemsCenter().justifyBetween().border(th.rule);
@@ -618,7 +629,7 @@ fn toast(c: *ui.Context, msg: []const u8) void {
     ui.text(c, msg, .{ .size = 11, .weight = .semibold, .mono = true, .color = th.ink0 });
 }
 
-const Hit = struct { kind: []const u8, icon: ?[]const u8, name: []const u8, sev: topology.Sev, action: union(enum) { route: app.Route, res: app.ResTab, aws: app.AwsTab, compare, add, terminal, context: []const u8, issue: []const u8, node: []const u8 } };
+const Hit = struct { kind: []const u8, icon: ?[]const u8, name: []const u8, sev: topology.Sev, action: union(enum) { route: app.Route, res: app.ResTab, aws: app.AwsTab, compare, add, setup, terminal, context: []const u8, issue: []const u8, node: []const u8 } };
 
 fn searchOverlay(s: *app.State, c: *ui.Context) void {
     var back = ui.div(c).absolute().wFull().hFull().column().itemsCenter().pt(110).bg(th.ink0.alpha(0.74));
@@ -687,11 +698,18 @@ fn searchOverlay(s: *app.State, c: *ui.Context) void {
                 s.go(.topology);
                 s.topo_tab = .compare;
             },
-            .add => s.add = .{ .open = true },
+            .add => s.openSetup(.kubeconfig),
+            .setup => s.openSetup(.welcome),
             .terminal => s.term_open = true,
             .context => |name| s.switchContext(name),
-            .issue => |id| s.traceIssue(id),
-            .node => |id| s.trace(id),
+            .issue => |id| {
+                if (s.setup.open) s.closeSetup();
+                s.traceIssue(id);
+            },
+            .node => |id| {
+                if (s.setup.open) s.closeSetup();
+                s.trace(id);
+            },
         }
     }
 }
@@ -709,7 +727,8 @@ fn searchHits(s: *app.State, c: *ui.Context) []const Hit {
         .{ "topology chain", .{ .kind = "Page", .icon = null, .name = "Topology · Chain", .sev = .ok, .action = .{ .route = .topology } } },
         .{ "topology compare clusters", .{ .kind = "Page", .icon = null, .name = "Topology · Compare clusters", .sev = .ok, .action = .compare } },
         .{ "clusters sources", .{ .kind = "Page", .icon = null, .name = "Clusters · Sources", .sev = .ok, .action = .{ .route = .clusters } } },
-        .{ "add cluster", .{ .kind = "Action", .icon = null, .name = "Add cluster", .sev = .ok, .action = .add } },
+        .{ "add cluster kubeconfig", .{ .kind = "Action", .icon = null, .name = "Add cluster", .sev = .ok, .action = .add } },
+        .{ "setup guide teleport tour", .{ .kind = "Action", .icon = null, .name = "Setup guide", .sev = .ok, .action = .setup } },
         .{ "open terminal", .{ .kind = "Action", .icon = null, .name = "Open terminal", .sev = .ok, .action = .terminal } },
     };
     for (pages) |p| if (matches(p[0], ql)) out.append(a, p[1]) catch {};

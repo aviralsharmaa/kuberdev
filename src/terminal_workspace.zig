@@ -30,6 +30,8 @@ pub const Workspace = struct {
     selected: usize = 0,
     next_id: u64 = 1,
     context: []u8 = &.{},
+    /// "KUBECONFIG=..." for new tabs when the setup added kubeconfig files, else empty.
+    kubeconfig_env: []u8 = &.{},
     issue: [192]u8 = undefined,
     issue_len: usize = 0,
 
@@ -42,6 +44,7 @@ pub const Workspace = struct {
     pub fn deinit(w: *Workspace) void {
         while (w.count > 0) w.close(w.count - 1);
         if (w.context.len > 0) w.gpa.free(w.context);
+        if (w.kubeconfig_env.len > 0) w.gpa.free(w.kubeconfig_env);
         w.* = undefined;
     }
 
@@ -67,6 +70,18 @@ pub const Workspace = struct {
         }
     }
 
+    /// The KUBECONFIG new tabs start with (null: the inherited one). Open tabs keep theirs.
+    pub fn setKubeconfig(w: *Workspace, value: ?[]const u8) void {
+        if (w.kubeconfig_env.len > 0) w.gpa.free(w.kubeconfig_env);
+        w.kubeconfig_env = &.{};
+        if (value) |v| w.kubeconfig_env = std.fmt.allocPrint(w.gpa, "KUBECONFIG={s}", .{v}) catch &.{};
+    }
+
+    /// Types `bytes` into the selected tab's shell, as if from the keyboard.
+    pub fn send(w: *Workspace, bytes: []const u8) void {
+        if (w.selectedTab()) |tab| tab.term.send(bytes);
+    }
+
     pub fn ensureTab(w: *Workspace) void {
         if (w.count == 0) w.add() catch |err| w.setIssue(@errorName(err));
     }
@@ -78,6 +93,9 @@ pub const Workspace = struct {
         tab.* = .{ .workspace = w, .id = w.next_id };
         tab.path_env = try terminalPath(w.gpa);
         errdefer w.gpa.free(tab.path_env);
+        tab.kube_env = try w.gpa.dupe(u8, w.kubeconfig_env);
+        errdefer w.gpa.free(tab.kube_env);
+        tab.env = .{ tab.path_env, tab.kube_env };
         w.next_id += 1;
         const initial_title = std.fmt.bufPrint(&tab.title, "Shell {d}", .{tab.id}) catch "";
         tab.title_len = initial_title.len;
@@ -87,7 +105,7 @@ pub const Workspace = struct {
             .on_event = .{ .ctx = tab, .func = Tab.onEvent },
             .scrollback = 16 * 1024 * 1024,
             .font_size = 12.5,
-            .env = &.{tab.path_env},
+            .env = if (tab.kube_env.len > 0) &tab.env else tab.env[0..1],
         });
         w.tabs[w.count] = tab;
         w.selected = w.count;
@@ -102,6 +120,7 @@ pub const Workspace = struct {
         const tab = w.tabs[index] orelse return;
         tab.term.destroy();
         w.gpa.free(tab.path_env);
+        w.gpa.free(tab.kube_env);
         w.gpa.destroy(tab);
         var cursor = index;
         while (cursor + 1 < w.count) : (cursor += 1) w.tabs[cursor] = w.tabs[cursor + 1];
@@ -217,6 +236,8 @@ const Tab = struct {
     title_len: usize = 0,
     exited: bool = false,
     path_env: []u8 = undefined,
+    kube_env: []u8 = undefined,
+    env: [2][]const u8 = undefined,
 
     fn titleText(tab: *const Tab) []const u8 {
         return tab.title[0..tab.title_len];
@@ -244,11 +265,10 @@ const Tab = struct {
 
 fn terminalPath(a: std.mem.Allocator) ![]u8 {
     const home = if (std.c.getenv("HOME")) |value| std.mem.span(value) else "";
-    return std.fmt.allocPrint(
-        a,
-        "PATH={s}/.local/bin:{s}/bin:{s}/.rd/bin:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Applications/Docker.app/Contents/Resources/bin:/Applications/OrbStack.app/Contents/Resources/bin:/Applications/Rancher Desktop.app/Contents/Resources/resources/darwin/bin",
-        .{ home, home, home },
-    );
+    const inherited = if (std.c.getenv("PATH")) |value| std.mem.span(value) else "";
+    const path = try process.searchPath(a, home, inherited);
+    defer a.free(path);
+    return std.fmt.allocPrint(a, "PATH={s}", .{path});
 }
 
 fn shellQuote(a: std.mem.Allocator, input: []const u8) ![]u8 {

@@ -32,7 +32,7 @@ const Seen = struct {
     ns_len: usize = 0,
     term_open: bool = false,
     search_open: bool = false,
-    add_open: bool = false,
+    setup_open: bool = false,
     settings_open: bool = false,
     frames: u64 = 0,
     slow_logged_ms: i64 = 0,
@@ -164,9 +164,9 @@ fn logChanges(s: *app.State) void {
         log.info("nav", "settings {s}", .{if (s.settings_open) "opened" else "closed"});
         seen.settings_open = s.settings_open;
     }
-    if (s.add.open != seen.add_open) {
-        log.info("nav", "add cluster dialog {s}", .{if (s.add.open) "opened" else "closed"});
-        seen.add_open = s.add.open;
+    if (s.setup.open != seen.setup_open) {
+        log.info("nav", "setup {s}", .{if (s.setup.open) "opened" else "closed"});
+        seen.setup_open = s.setup.open;
     }
 }
 
@@ -259,6 +259,11 @@ pub fn main(init: std.process.Init) !void {
     // A screenshot or scripted run starts from the defaults and leaves the saved ones alone.
     state.ephemeral = scripted;
     if (!scripted) state.loadSettings();
+    // Children get a PATH that finds exec plugins, and the kubeconfig files added in the setup.
+    state.base_env = init.environ_map;
+    state.loadKubeconfigs();
+    state.applyEnvironment();
+    if (!scripted and !state.setup_done) state.openSetup(.welcome);
     applyStartRoute(state);
     logos.showInDock(state.icon);
     if (!scripted) ui_topology.loadLayout(state);
@@ -284,8 +289,14 @@ fn getenv(name: [*:0]const u8) ?[]const u8 {
 /// For snapshots and reviews: KUBERDEV_ROUTE=overview | resources/<tab> | topology[/compare] |
 /// aws/<tab> | clusters, KUBERDEV_NS=<namespace>, KUBERDEV_CONTEXT=<kube context>,
 /// KUBERDEV_THEME=dark | light, KUBERDEV_ICON=<icon name, as in resources/logos> (this launch
-/// only; the saved settings are not changed).
+/// only; the saved settings are not changed), KUBERDEV_SETUP=welcome | kubeconfig | teleport |
+/// create[/gke|aks|other] | tour (the setup at that step).
 fn applyStartRoute(s: *app.State) void {
+    if (getenv("KUBERDEV_SETUP")) |v| {
+        var parts = std.mem.splitScalar(u8, v, '/');
+        if (std.meta.stringToEnum(app.SetupStep, parts.next() orelse "")) |step| s.openSetup(step);
+        if (std.meta.stringToEnum(app.Provider, parts.next() orelse "")) |p| s.setup.provider = p;
+    }
     if (getenv("KUBERDEV_THEME")) |name| if (std.meta.stringToEnum(ui_theme.Mode, name)) |m| ui_theme.set(m);
     if (getenv("KUBERDEV_ICON")) |name| if (logos.find(name)) |i| {
         s.icon = i;
@@ -319,6 +330,7 @@ test {
     _ = logos;
     _ = @import("update.zig");
     _ = @import("explain.zig");
+    _ = @import("kubeconfigs.zig");
     _ = log;
     _ = ui_theme;
 }
