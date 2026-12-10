@@ -1,4 +1,4 @@
-//! `zig build load-report -- <context>`: loads one Kubernetes context with Goldfish's loader
+//! `zig build load-report -- <context>`: loads one Kubernetes context with Kuberdev's loader
 //! (read-only) and prints every slice count, the issues, per-request timings, and load_ms.
 const std = @import("std");
 const builtin = @import("builtin");
@@ -28,7 +28,7 @@ pub fn main(init: std.process.Init) !void {
         }
     }.line;
 
-    w(&out, gpa, "Goldfish load report ({s} build)", .{@tagName(builtin.mode)});
+    w(&out, gpa, "Kuberdev load report ({s} build)", .{@tagName(builtin.mode)});
     w(&out, gpa, "context      {s}", .{snapshot.context()});
     w(&out, gpa, "kubectl      {s}", .{snapshot.toolPath()});
     w(&out, gpa, "version      {s}", .{snapshot.kubernetes_version});

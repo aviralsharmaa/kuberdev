@@ -183,7 +183,7 @@ const Labels = struct {
 };
 
 /// Counts the keys of a JSON object. Values are skipped token by token and never copied, which
-/// is how ConfigMap data stays out of Goldfish's memory.
+/// is how ConfigMap data stays out of Kuberdev's memory.
 const KeyCount = struct {
     count: usize = 0,
 
@@ -274,7 +274,7 @@ fn List(comptime Item: type) type {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Wire types: only the fields Goldfish reads
+// Wire types: only the fields Kuberdev reads
 // ---------------------------------------------------------------------------------------------
 
 const OwnerReference = struct {

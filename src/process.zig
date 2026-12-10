@@ -40,7 +40,7 @@ pub fn locate(io: std.Io, tool: Tool) ?Located {
             ".local/bin",
             "bin",
             ".rd/bin",
-            "Library/Application Support/Goldfish/bin",
+            "Library/Application Support/Kuberdev/bin",
         };
         for (home_directories) |directory| {
             var candidate_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;

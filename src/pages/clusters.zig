@@ -1,5 +1,5 @@
 //! 05 Clusters: contexts and kubeconfig sources (`pClusters` in design-options/futuristic-ui/
-//! app.js), and the Add Cluster dialog (Source → Preview contexts → Confirm). Goldfish keeps
+//! app.js), and the Add Cluster dialog (Source → Preview contexts → Confirm). Kuberdev keeps
 //! kubeconfig paths and context names only; it never edits a kubeconfig file.
 const std = @import("std");
 const ui = @import("myzig").ui;
@@ -31,7 +31,7 @@ pub fn draw(s: *app.State, c: *ui.Context) void {
         defer act.end();
         if (th.button(c, "+ Add cluster", true)) s.add = .{ .open = true };
     }
-    th.note(c, "References", "Goldfish stores kubeconfig file paths and context names only. It never copies tokens, certificates, or keys, and it never edits your kubeconfig files.");
+    th.note(c, "References", "Kuberdev stores kubeconfig file paths and context names only. It never copies tokens, certificates, or keys, and it never edits your kubeconfig files.");
     var gap = ui.div(c).h(14);
     gap.end();
     if (ctxs.len == 0) {
@@ -114,7 +114,7 @@ var dlg: Dlg = .{};
 
 const options = [_][3][]const u8{
     .{ "Scan default locations", "Reads ~/.kube/config and every file listed in $KUBECONFIG. Nothing is copied.", "" },
-    .{ "Choose a kubeconfig file", "Type the path of a kubeconfig file. Goldfish keeps the path, never the file.", "" },
+    .{ "Choose a kubeconfig file", "Type the path of a kubeconfig file. Kuberdev keeps the path, never the file.", "" },
     .{ "Discover EKS clusters", "Runs aws eks list-clusters with your AWS profiles and builds contexts in memory, like aws eks update-kubeconfig --dry-run.", "" },
 };
 

@@ -100,7 +100,7 @@ pub const Secret = struct {
     name: []const u8,
     secret_type: []const u8,
     created_at: []const u8,
-    /// How many keys .data has. Counted by kubectl's template: key names and values never reach Goldfish.
+    /// How many keys .data has. Counted by kubectl's template: key names and values never reach Kuberdev.
     key_count: usize = 0,
 };
 

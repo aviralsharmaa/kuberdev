@@ -1,4 +1,4 @@
-//! Goldfish topology: the request chain from namespace to the internet edge, built only from
+//! Kuberdev topology: the request chain from namespace to the internet edge, built only from
 //! evidence the Kubernetes and AWS APIs returned. Pure data, no UI: `ui_topology.zig` draws it.
 //!
 //! Hops (columns): 01 Namespace → 02 Workload → 03 Pods → 04 Service → 05 EndpointSlice →

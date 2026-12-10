@@ -1,8 +1,6 @@
-# Goldfish
+# Kuberdev
 
-![Goldfish](resources/goldfish-wordmark.png)
-
-Goldfish is a native macOS workspace for Kubernetes and its connected AWS infrastructure. It is written entirely in Zig 0.17.1 and uses an AppKit window, Metal rendering, native controls, and a native PTY.
+Kuberdev is a native macOS workspace for Kubernetes and its connected AWS infrastructure. It is written entirely in Zig 0.17.1 and uses an AppKit window, Metal rendering, native controls, and a native PTY.
 
 ## Stack
 
@@ -30,7 +28,7 @@ The application and repository contain no Swift, SwiftUI, Electron, React, HTML,
 - A session log for every launch, with page timings and crash traces and no tokens, Secret values, or credentials
 - Native arm64 `.app` and DMG packaging with optional Developer ID signing and notarization
 
-Goldfish requests Kubernetes Secret metadata only. It never asks `kubectl` for Secret `data` or `stringData` fields. Secrets and ConfigMaps are both read as the API server's own table (name, type, key count, age), so their contents are never downloaded to this machine.
+Kuberdev requests Kubernetes Secret metadata only. It never asks `kubectl` for Secret `data` or `stringData` fields. Secrets and ConfigMaps are both read as the API server's own table (name, type, key count, age), so their contents are never downloaded to this machine.
 
 ## The topology chain
 
@@ -49,7 +47,7 @@ The whole chain stays in memory as the model (`src/topology.zig`); `src/chain_vi
 
 ## Session log
 
-Every launch writes `~/Library/Logs/Goldfish/goldfish.log`, and the nine launches before it are kept beside it. It records what was loaded and how long it took, page changes, frame timings per page, and any crash trace. Open the folder from Settings or the rail footer.
+Every launch writes `~/Library/Logs/Kuberdev/kuberdev.log`, and the nine launches before it are kept beside it. It records what was loaded and how long it took, page changes, frame timings per page, and any crash trace. Open the folder from Settings or the rail footer.
 
 ## Requirements
 
@@ -90,13 +88,13 @@ make verify
 
 Outputs:
 
-- `dist/macos-aarch64/Goldfish.app`
-- `dist/macos-aarch64/Goldfish-0.8.1-arm64.dmg`
+- `dist/macos-aarch64/Kuberdev.app`
+- `dist/macos-aarch64/Kuberdev-0.8.1-arm64.dmg`
 
 The default package is ad-hoc signed for local use. Public distribution requires a Developer ID Application certificate and Apple notarization credentials:
 
 ```bash
-GOLDFISH_RELEASE=1 make dmg
+KUBERDEV_RELEASE=1 make dmg
 ```
 
 Do not commit AWS access keys, kubeconfig contents, signing certificates, or notarization passwords.

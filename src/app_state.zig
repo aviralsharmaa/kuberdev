@@ -1,4 +1,4 @@
-//! Goldfish app state: snapshots, the background loader, graph caches, navigation, and the
+//! Kuberdev app state: snapshots, the background loader, graph caches, navigation, and the
 //! small services every page uses (trace into the chain, toast, copy, run in the terminal).
 //! Pages read and write `State`; they never block the main thread.
 const std = @import("std");
@@ -280,7 +280,7 @@ pub const State = struct {
     }
 
     /// Types a command into the terminal drawer, opening it. Mutations need confirmation in the
-    /// terminal itself; Goldfish only ever offers read-only commands here.
+    /// terminal itself; Kuberdev only ever offers read-only commands here.
     pub fn runInTerminal(s: *State, cmd: []const u8) void {
         if (command_parser.parse(cmd)) |parsed| {
             if (parsed.requires_confirmation) {
@@ -452,11 +452,11 @@ pub const State = struct {
 
     // ---- settings ----
 
-    /// ~/Library/Application Support/Goldfish/settings.tsv: one "name<TAB>value" per line.
+    /// ~/Library/Application Support/Kuberdev/settings.tsv: one "name<TAB>value" per line.
     /// Appearance only; never anything about clusters or credentials.
     fn settingsPath(buf: []u8) ?[]const u8 {
         const home = std.c.getenv("HOME") orelse return null;
-        return std.fmt.bufPrint(buf, "{s}/Library/Application Support/Goldfish/settings.tsv", .{std.mem.span(home)}) catch null;
+        return std.fmt.bufPrint(buf, "{s}/Library/Application Support/Kuberdev/settings.tsv", .{std.mem.span(home)}) catch null;
     }
 
     pub fn loadSettings(s: *State) void {

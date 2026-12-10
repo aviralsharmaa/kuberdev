@@ -36,7 +36,7 @@ pub fn build(b: *std.Build) void {
     });
 
     const exe = b.addExecutable(.{
-        .name = "Goldfish",
+        .name = "Kuberdev",
         .root_module = root,
     });
     exe.dead_strip_dylibs = true;
@@ -45,20 +45,20 @@ pub fn build(b: *std.Build) void {
 
     const run = b.addRunArtifact(exe);
     run.addPassthruArgs();
-    b.step("run", "Run the native Zig Goldfish app").dependOn(&run.step);
+    b.step("run", "Run the native Zig Kuberdev app").dependOn(&run.step);
 
     const tests = b.addTest(.{ .root_module = root });
     const run_tests = b.addRunArtifact(tests);
     run_tests.setEnvironmentVariable("MYZIG_GHOSTTY_VT", "resources/libghostty-vt.dylib");
-    b.step("test", "Run Goldfish Zig tests").dependOn(&run_tests.step);
+    b.step("test", "Run Kuberdev Zig tests").dependOn(&run_tests.step);
 
-    const goldfish_core_module = b.createModule(.{
+    const kuberdev_core_module = b.createModule(.{
         .root_source_file = b.path("src/core_tests.zig"),
         .target = target,
         .optimize = optimize,
         .link_libc = true,
     });
-    const core_tests = b.addTest(.{ .root_module = goldfish_core_module });
+    const core_tests = b.addTest(.{ .root_module = kuberdev_core_module });
     b.step("test-core", "Run Kubernetes and AWS core tests").dependOn(&b.addRunArtifact(core_tests).step);
 
     const topology_module = b.createModule(.{
@@ -77,7 +77,7 @@ pub fn build(b: *std.Build) void {
 
     // Read-only live measurement of the Kubernetes loader: `zig build load-report -- <context>`.
     // Debug parsing is several times slower than the shipped app, so Debug builds use ReleaseSafe.
-    const load_report = b.addExecutable(.{ .name = "goldfish-load-report", .root_module = b.createModule(.{
+    const load_report = b.addExecutable(.{ .name = "kuberdev-load-report", .root_module = b.createModule(.{
         .root_source_file = b.path("src/load_report.zig"),
         .target = target,
         .optimize = if (optimize == .debug) .safe else optimize,

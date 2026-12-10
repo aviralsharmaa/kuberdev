@@ -1286,7 +1286,7 @@ fn edgeView(s: *app.State, c: *ui.Context, g: *topology.Graph, e: *const topolog
         var sec = section(c, "Why these are linked");
         defer sec.end();
         ui.text(c, e.evidence, .{ .size = 12, .color = th.bone2, .wrap = true });
-        if (e.sev == .unk) ui.text(c, "This link is dotted because the evidence is missing. Goldfish never infers a connection the API did not return.", .{ .size = 12, .color = th.bone3, .wrap = true });
+        if (e.sev == .unk) ui.text(c, "This link is dotted because the evidence is missing. Kuberdev never infers a connection the API did not return.", .{ .size = 12, .color = th.bone3, .wrap = true });
     }
     var sec = section(c, "Ends");
     defer sec.end();
@@ -1462,12 +1462,12 @@ fn minimap(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
 
 // ---------------------------------------------------------------- layout file
 
-/// ~/Library/Application Support/Goldfish/layout.tsv: moved positions ("p", x, y, key), one
+/// ~/Library/Application Support/Kuberdev/layout.tsv: moved positions ("p", x, y, key), one
 /// per line. Small, written when a drag ends. What is open is not kept: every launch starts
 /// from the namespaces.
 fn layoutPath(buf: []u8) ?[]const u8 {
     const home = std.c.getenv("HOME") orelse return null;
-    return std.fmt.bufPrint(buf, "{s}/Library/Application Support/Goldfish/layout.tsv", .{std.mem.span(home)}) catch null;
+    return std.fmt.bufPrint(buf, "{s}/Library/Application Support/Kuberdev/layout.tsv", .{std.mem.span(home)}) catch null;
 }
 
 pub fn loadLayout(s: *app.State) void {

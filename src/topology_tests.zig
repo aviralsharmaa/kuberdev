@@ -145,9 +145,9 @@ fn rs(ns: []const u8, name: []const u8, owner: []const u8) km.Workload {
 }
 
 const prod_workloads = [_]km.Workload{
-    wl("Deployment", "payments", "payments-api", 3, "ghcr.io/goldfish/payments-api:2.14.1"),
-    wl("Deployment", "payments", "ledger-worker", 2, "ghcr.io/goldfish/ledger-worker:1.9.0"),
-    wl("Deployment", "checkout", "checkout-web", 2, "ghcr.io/goldfish/checkout-web:5.2.0"),
+    wl("Deployment", "payments", "payments-api", 3, "ghcr.io/kuberdev/payments-api:2.14.1"),
+    wl("Deployment", "payments", "ledger-worker", 2, "ghcr.io/kuberdev/ledger-worker:1.9.0"),
+    wl("Deployment", "checkout", "checkout-web", 2, "ghcr.io/kuberdev/checkout-web:5.2.0"),
     wl("StatefulSet", "checkout", "cart-cache", 1, "redis:7.2-alpine"),
     wl("Deployment", "platform", "aws-load-balancer-controller", 2, "public.ecr.aws/eks/aws-load-balancer-controller:v2.8.1"),
     wl("Deployment", "platform", "external-dns", 1, "registry.k8s.io/external-dns/external-dns:v0.14.2"),
@@ -196,10 +196,10 @@ const prod_slices = [_]km.EndpointSlice{
     .{ .namespace = "platform", .name = "metrics-server-eeeee", .service = "metrics-server", .ready = 1, .total = 1, .pods = &eps_ms_pods, .pods_ready = &eps_ms_ready },
 };
 
-const pay_paths = [_]km.IngressPath{.{ .host = "api.goldfish.dev", .path = "/pay/*", .service = "payments-api", .port = "80" }};
+const pay_paths = [_]km.IngressPath{.{ .host = "api.kuberdev.dev", .path = "/pay/*", .service = "payments-api", .port = "80" }};
 const shop_paths = [_]km.IngressPath{
-    .{ .host = "shop.goldfish.dev", .path = "/*", .service = "checkout-web", .port = "80" },
-    .{ .host = "shop.goldfish.dev", .path = "/cart/*", .service = "cart-api", .port = "8080" },
+    .{ .host = "shop.kuberdev.dev", .path = "/*", .service = "checkout-web", .port = "80" },
+    .{ .host = "shop.kuberdev.dev", .path = "/cart/*", .service = "cart-api", .port = "8080" },
 };
 const prod_ingresses = [_]km.Ingress{
     .{ .namespace = "payments", .name = "payments", .class = "alb", .load_balancer_hostname = lb_dns, .certificate_arn = cert_arn, .paths = &pay_paths },
@@ -235,9 +235,9 @@ const lb_certs = [_]am.ListenerCertificate{.{ .arn = cert_arn }};
 const prod_lbs = [_]am.LoadBalancer{.{ .arn = lb_arn, .name = "k8s-prodpublic-9c1a4e", .dns_name = lb_dns, .scheme = "internet-facing", .load_balancer_type = "application", .vpc_id = "vpc-0a71" }};
 const prod_listeners = [_]am.Listener{.{ .arn = https_listener_arn, .load_balancer_arn = lb_arn, .port = 443, .protocol = "HTTPS", .certificates = &lb_certs }};
 
-const pay_host_vals = [_][]const u8{"api.goldfish.dev"};
+const pay_host_vals = [_][]const u8{"api.kuberdev.dev"};
 const pay_path_vals = [_][]const u8{"/pay/*"};
-const shop_host_vals = [_][]const u8{"shop.goldfish.dev"};
+const shop_host_vals = [_][]const u8{"shop.kuberdev.dev"};
 const shop_path_vals = [_][]const u8{"/*"};
 const pay_conditions = [_]am.ListenerCondition{
     .{ .field = "host-header", .host_header_values = &pay_host_vals },
@@ -267,7 +267,7 @@ const prod_health = [_]am.TargetHealth{
     .{ .target_group_arn = chk_tg_arn, .target_id = "10.40.13.20", .state = "healthy" },
 };
 const prod_certs = [_]am.CertificateSummary{
-    .{ .arn = cert_arn, .domain_name = "*.goldfish.dev", .status = "ISSUED", .renewal_eligibility = "PENDING_VALIDATION", .not_after = "2026-01-13T00:00:00Z" },
+    .{ .arn = cert_arn, .domain_name = "*.kuberdev.dev", .status = "ISSUED", .renewal_eligibility = "PENDING_VALIDATION", .not_after = "2026-01-13T00:00:00Z" },
 };
 const prod_vpcs = [_]am.Vpc{.{ .id = "vpc-0a71", .name = "vpc-0a71", .cidr_block = "10.40.0.0/16" }};
 const prod_subnets = [_]am.Subnet{
@@ -278,8 +278,8 @@ const prod_subnets = [_]am.Subnet{
 const waf_resources = [_][]const u8{lb_arn};
 const prod_wafs = [_]am.WebAcl{.{ .name = "prod-edge-acl", .scope = "REGIONAL", .rule_count = 14, .resource_arns = &waf_resources }};
 const prod_records = [_]am.ResourceRecord{
-    .{ .zone_id = "Z1", .zone_name = "goldfish.dev", .name = "api.goldfish.dev", .record_type = "A", .target = lb_dns, .alias = true },
-    .{ .zone_id = "Z1", .zone_name = "goldfish.dev", .name = "shop.goldfish.dev", .record_type = "A", .target = lb_dns, .alias = true },
+    .{ .zone_id = "Z1", .zone_name = "kuberdev.dev", .name = "api.kuberdev.dev", .record_type = "A", .target = lb_dns, .alias = true },
+    .{ .zone_id = "Z1", .zone_name = "kuberdev.dev", .name = "shop.kuberdev.dev", .record_type = "A", .target = lb_dns, .alias = true },
 };
 
 fn prodKube() kubernetes.Snapshot {
@@ -386,7 +386,7 @@ test "prod-use1 builds the whole chain with the right ids, columns and lanes" {
         .{ .id = "tg:k8s-payments-paymenta-5e1f0c", .col = 6, .lane = .main, .stage = .tg },
         .{ .id = "rule:payments/payments/pay/*", .col = 7, .lane = .main, .stage = .rule },
         .{ .id = "alb:k8s-prodpublic-9c1a4e", .col = 8, .lane = .main, .stage = .alb },
-        .{ .id = "dns:api.goldfish.dev", .col = 9, .lane = .main, .stage = .dns },
+        .{ .id = "dns:api.kuberdev.dev", .col = 9, .lane = .main, .stage = .dns },
         .{ .id = "node:ip-10-40-17-88", .col = 2, .lane = .infra, .stage = .node },
         .{ .id = "subnet:subnet-0d2b", .col = 3, .lane = .infra, .stage = .net },
         .{ .id = "vpc:vpc-0a71", .col = 4, .lane = .infra, .stage = .net },
@@ -394,7 +394,7 @@ test "prod-use1 builds the whole chain with the right ids, columns and lanes" {
         .{ .id = "cm:payments/payments-config", .col = 2, .lane = .cfg, .stage = .none },
         .{ .id = "secret:payments/payments-db", .col = 2, .lane = .cfg, .stage = .none },
         .{ .id = "pvc:checkout/data-cart-cache-0", .col = 3, .lane = .cfg, .stage = .none },
-        .{ .id = "cert:*.goldfish.dev", .col = 7, .lane = .cfg, .stage = .none },
+        .{ .id = "cert:*.kuberdev.dev", .col = 7, .lane = .cfg, .stage = .none },
         .{ .id = "waf:prod-edge-acl", .col = 8, .lane = .cfg, .stage = .none },
     };
     for (expects) |e| {
@@ -420,10 +420,10 @@ test "prod-use1 builds the whole chain with the right ids, columns and lanes" {
     try std.testing.expect(std.mem.indexOf(u8, ing_tg.evidence, "TargetGroupBinding k8s-payments-paymenta-5e1f0c") != null);
     const rule_alb = edgeBetween(&g, "rule:payments/payments/pay/*", "alb:k8s-prodpublic-9c1a4e").?;
     try std.testing.expect(std.mem.indexOf(u8, rule_alb.evidence, "HTTPS:443") != null);
-    try std.testing.expect(edgeBetween(&g, "cert:*.goldfish.dev", "alb:k8s-prodpublic-9c1a4e") != null);
+    try std.testing.expect(edgeBetween(&g, "cert:*.kuberdev.dev", "alb:k8s-prodpublic-9c1a4e") != null);
     try std.testing.expect(edgeBetween(&g, "waf:prod-edge-acl", "alb:k8s-prodpublic-9c1a4e") != null);
-    try std.testing.expect(edgeBetween(&g, "alb:k8s-prodpublic-9c1a4e", "dns:api.goldfish.dev") != null);
-    try std.testing.expect(edgeBetween(&g, "alb:k8s-prodpublic-9c1a4e", "dns:shop.goldfish.dev") != null);
+    try std.testing.expect(edgeBetween(&g, "alb:k8s-prodpublic-9c1a4e", "dns:api.kuberdev.dev") != null);
+    try std.testing.expect(edgeBetween(&g, "alb:k8s-prodpublic-9c1a4e", "dns:shop.kuberdev.dev") != null);
 
     // Placement chain and HPA direction.
     try std.testing.expect(edgeBetween(&g, "pod:payments/payments-api-7d9f-qq4c", "node:ip-10-40-17-88") != null);
@@ -470,7 +470,7 @@ test "prod-use1 node and endpoint states" {
     try std.testing.expectEqual(topo.Sev.ok, nodeByIdxId(&g, "node:ip-10-40-12-31").?.sev);
     try std.testing.expectEqual(topo.Sev.warn, nodeByIdxId(&g, "subnet:subnet-0d2b").?.sev);
     try std.testing.expectEqual(topo.Sev.ok, nodeByIdxId(&g, "subnet:subnet-0e3c").?.sev);
-    try std.testing.expectEqual(topo.Sev.warn, nodeByIdxId(&g, "cert:*.goldfish.dev").?.sev);
+    try std.testing.expectEqual(topo.Sev.warn, nodeByIdxId(&g, "cert:*.kuberdev.dev").?.sev);
     try std.testing.expectEqual(topo.Sev.warn, nodeByIdxId(&g, "ing:checkout/shop").?.sev);
     try std.testing.expectEqual(topo.Sev.warn, nodeByIdxId(&g, "tg:k8s-payments-paymenta-5e1f0c").?.sev);
     // Namespace = worst of its pods.
@@ -508,7 +508,7 @@ test "prod-use1 issues: OOM root/path plus hpa, node, subnet, cert, ingress" {
         "tg:k8s-payments-paymenta-5e1f0c",
         "rule:payments/payments/pay/*",
         "alb:k8s-prodpublic-9c1a4e",
-        "dns:api.goldfish.dev",
+        "dns:api.kuberdev.dev",
         "node:ip-10-40-17-88",
     };
     try std.testing.expectEqual(want_path.len, oom.path.len);
@@ -526,8 +526,8 @@ test "prod-use1 issues: OOM root/path plus hpa, node, subnet, cert, ingress" {
     try std.testing.expectEqual(g.find("subnet:subnet-0d2b").?, ips.root);
     try std.testing.expectEqualStrings("vpc:vpc-0a71", g.nodes[ips.path[ips.path.len - 1]].id);
 
-    const cert = issueById(&g, "cert:*.goldfish.dev").?;
-    try std.testing.expectEqual(g.find("cert:*.goldfish.dev").?, cert.root);
+    const cert = issueById(&g, "cert:*.kuberdev.dev").?;
+    try std.testing.expectEqual(g.find("cert:*.kuberdev.dev").?, cert.root);
 
     const ing = issueById(&g, "ingress:checkout/shop").?;
     try std.testing.expectEqual(g.find("ing:checkout/shop").?, ing.root);
@@ -803,7 +803,7 @@ test "prod-use1: a traced issue is shown as its own route, and a searched object
     // The attachments of the load balancer (certificate, WAF) open from it, to its right.
     sh.toggle(a, "alb:k8s-prodpublic-9c1a4e", false);
     try chain.derive(&sh, a, &g, .{});
-    const cert = g.find("cert:*.goldfish.dev").?;
+    const cert = g.find("cert:*.kuberdev.dev").?;
     try std.testing.expect(sh.isOn(cert));
     try std.testing.expect(g.nodes[cert].x > g.nodes[alb].x);
 

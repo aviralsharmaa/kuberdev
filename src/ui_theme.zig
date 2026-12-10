@@ -1,6 +1,6 @@
 //! Signal Graphite: warm graphite (dark) or warm paper (light) where color only ever means state.
 //! Lime = live, selected, primary action. Amber = degraded or above the 75% line.
-//! Red = failing. The Goldfish orange appears only in the logo.
+//! Red = failing. The Kuberdev orange appears only in the logo.
 //! Contract: design-options/futuristic-ui/NOTES.md and styles.css.
 const std = @import("std");
 const ui = @import("myzig").ui;

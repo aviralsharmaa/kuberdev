@@ -128,7 +128,7 @@ pub fn draw(s: *app.State, c: *ui.Context) void {
     const pg = cm.page(c);
     th.pageHeader(c, "02 / Resources / ", label, label, c.print("{s} · click a row to trace it in the chain", .{cm.scopeText(c, s)}), pg.w);
     if (s.res_tab == .secrets) {
-        th.note(c, "Privacy", "Metadata only. Goldfish lists names, types, and key counts. It never reads, decodes, or shows secret values.");
+        th.note(c, "Privacy", "Metadata only. Kuberdev lists names, types, and key counts. It never reads, decodes, or shows secret values.");
         var gap = ui.div(c).h(14);
         gap.end();
     }

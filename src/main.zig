@@ -1,4 +1,4 @@
-//! Goldfish: native macOS Kubernetes and AWS workspace, written in Zig.
+//! Kuberdev: native macOS Kubernetes and AWS workspace, written in Zig.
 const std = @import("std");
 const myzig = @import("myzig");
 const mainthread = @import("mainthread");
@@ -38,7 +38,7 @@ const Seen = struct {
     scale: f32 = 0,
 };
 var seen: Seen = .{};
-/// GOLDFISH_FRAME_LOG=<ms>: every frame that costs at least this much is logged (speed work).
+/// KUBERDEV_FRAME_LOG=<ms>: every frame that costs at least this much is logged (speed work).
 var frame_log_ms: f64 = 0;
 
 fn view(s: *app.State, c: *myzig.ui.Context) void {
@@ -186,19 +186,19 @@ pub fn main(init: std.process.Init) !void {
     var scripted = false;
     while (args.next()) |argument| {
         if (std.mem.startsWith(u8, argument, "--myzig-snapshot=") or std.mem.eql(u8, argument, "--myzig-hidden")) scripted = true;
-        if (std.mem.eql(u8, argument, "--goldfish-smoke-test") or std.mem.eql(u8, argument, "--cluster-smoke-test")) {
-            try std.Io.File.stdout().writeStreamingAll(init.io, "Goldfish native Zig macOS application " ++ version ++ "\n");
+        if (std.mem.eql(u8, argument, "--kuberdev-smoke-test") or std.mem.eql(u8, argument, "--cluster-smoke-test")) {
+            try std.Io.File.stdout().writeStreamingAll(init.io, "Kuberdev native Zig macOS application " ++ version ++ "\n");
             return;
         }
-        if (std.mem.eql(u8, argument, "--goldfish-log-path")) {
+        if (std.mem.eql(u8, argument, "--kuberdev-log-path")) {
             const home = getenv("HOME") orelse "~";
-            const out = try std.fmt.allocPrint(init.gpa, "{s}/Library/Logs/Goldfish/goldfish.log\n", .{home});
+            const out = try std.fmt.allocPrint(init.gpa, "{s}/Library/Logs/Kuberdev/kuberdev.log\n", .{home});
             defer init.gpa.free(out);
             try std.Io.File.stdout().writeStreamingAll(init.io, out);
             return;
         }
-        if (std.mem.eql(u8, argument, "--goldfish-open-terminal") or std.mem.eql(u8, argument, "--cluster-open-terminal")) open_terminal = true;
-        if (std.mem.eql(u8, argument, "--goldfish-tool-diagnostics") or std.mem.eql(u8, argument, "--cluster-tool-diagnostics")) tool_diagnostics = true;
+        if (std.mem.eql(u8, argument, "--kuberdev-open-terminal") or std.mem.eql(u8, argument, "--cluster-open-terminal")) open_terminal = true;
+        if (std.mem.eql(u8, argument, "--kuberdev-tool-diagnostics") or std.mem.eql(u8, argument, "--cluster-tool-diagnostics")) tool_diagnostics = true;
     }
     if (tool_diagnostics) {
         const kubectl = process.locate(init.io, .kubectl);
@@ -213,7 +213,7 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
     log.start(init.io, version);
-    if (getenv("GOLDFISH_FRAME_LOG")) |v| frame_log_ms = std.fmt.parseFloat(f64, v) catch 0;
+    if (getenv("KUBERDEV_FRAME_LOG")) |v| frame_log_ms = std.fmt.parseFloat(f64, v) catch 0;
     var end_reason: []const u8 = "quit";
     defer log.finish(end_reason);
     {
@@ -222,7 +222,7 @@ pub fn main(init: std.process.Init) !void {
         log.info("tools", "kubectl {s} · aws {s}", .{ if (kubectl) |*l| l.path() else "NOT FOUND", if (aws_cli) |*l| l.path() else "NOT FOUND" });
     }
     gf_icons.install();
-    const application = myzig.App.create(init, .{ .name = "Goldfish" }) catch |e| {
+    const application = myzig.App.create(init, .{ .name = "Kuberdev" }) catch |e| {
         log.err("app", "could not start the application: {s}", .{@errorName(e)});
         end_reason = "failed to start";
         return e;
@@ -237,7 +237,7 @@ pub fn main(init: std.process.Init) !void {
     }
     try mainthread.init();
     const window = application.newWindow(.{
-        .title = "Goldfish",
+        .title = "Kuberdev",
         .width = 1480,
         .height = 920,
         .min_width = 1180,
@@ -258,7 +258,7 @@ pub fn main(init: std.process.Init) !void {
     if (!scripted) state.loadSettings();
     applyStartRoute(state);
     if (!scripted) ui_topology.loadLayout(state);
-    if (getenv("GOLDFISH_CONTEXT")) |ctx| {
+    if (getenv("KUBERDEV_CONTEXT")) |ctx| {
         state.startKube(ctx);
         state.startCloud("", "");
     } else state.startAll();
@@ -276,13 +276,13 @@ fn getenv(name: [*:0]const u8) ?[]const u8 {
     return if (out.len > 0) out else null;
 }
 
-/// For snapshots and reviews: GOLDFISH_ROUTE=overview | resources/<tab> | topology[/compare] |
-/// aws/<tab> | clusters, GOLDFISH_NS=<namespace>, GOLDFISH_CONTEXT=<kube context>,
-/// GOLDFISH_THEME=dark | light (this launch only; the saved setting is not changed).
+/// For snapshots and reviews: KUBERDEV_ROUTE=overview | resources/<tab> | topology[/compare] |
+/// aws/<tab> | clusters, KUBERDEV_NS=<namespace>, KUBERDEV_CONTEXT=<kube context>,
+/// KUBERDEV_THEME=dark | light (this launch only; the saved setting is not changed).
 fn applyStartRoute(s: *app.State) void {
-    if (getenv("GOLDFISH_THEME")) |name| if (std.meta.stringToEnum(ui_theme.Mode, name)) |m| ui_theme.set(m);
-    if (getenv("GOLDFISH_NS")) |ns| s.setNamespace(ns);
-    const route = getenv("GOLDFISH_ROUTE") orelse return;
+    if (getenv("KUBERDEV_THEME")) |name| if (std.meta.stringToEnum(ui_theme.Mode, name)) |m| ui_theme.set(m);
+    if (getenv("KUBERDEV_NS")) |ns| s.setNamespace(ns);
+    const route = getenv("KUBERDEV_ROUTE") orelse return;
     var parts = std.mem.splitScalar(u8, route, '/');
     const head = parts.next() orelse return;
     const sub = parts.next() orelse "";

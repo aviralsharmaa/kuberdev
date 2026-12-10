@@ -1,7 +1,7 @@
 .{
-    .name = .goldfish,
+    .name = .kuberdev,
     .version = "0.8.1",
-    .fingerprint = 0xcf46cf44797fbc81,
+    .fingerprint = 0x6d198a6448e1ab99,
     .minimum_zig_version = "0.17.0",
     .dependencies = .{
         .myzig = .{

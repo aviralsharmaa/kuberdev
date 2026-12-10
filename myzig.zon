@@ -1,5 +1,5 @@
 .{
-    .name = "Goldfish",
-    .identifier = "com.aviral.goldfish",
+    .name = "Kuberdev",
+    .identifier = "com.aviral.kuberdev",
     .icon = "resources/icon.png",
 }

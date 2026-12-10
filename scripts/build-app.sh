@@ -3,37 +3,37 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-OUT_DIR="${GOLDFISH_OUT_DIR:-${CLUSTER_OUT_DIR:-$ROOT_DIR/dist/macos-aarch64}}"
-APP_DIR="$OUT_DIR/Goldfish.app"
+OUT_DIR="${KUBERDEV_OUT_DIR:-${CLUSTER_OUT_DIR:-$ROOT_DIR/dist/macos-aarch64}}"
+APP_DIR="$OUT_DIR/Kuberdev.app"
 CONTENTS_DIR="$APP_DIR/Contents"
 VERSION="0.8.1"
 BUILD_NUMBER="10"
 EXPECTED_GHOSTTY_SHA="6f385d3221f8c776ba40530db9baf8c71478907897959849896eeb0ddbf16b41"
-RELEASE_BUILD="${GOLDFISH_RELEASE:-${CLUSTER_RELEASE:-0}}"
-TEMP_DIR="$(mktemp -d -t goldfish-zig-app)"
+RELEASE_BUILD="${KUBERDEV_RELEASE:-${CLUSTER_RELEASE:-0}}"
+TEMP_DIR="$(mktemp -d -t kuberdev-zig-app)"
 cleanup() { rm -rf "$TEMP_DIR"; }
 trap cleanup EXIT INT TERM
 
-[[ "$(uname -s)" == "Darwin" ]] || { echo "Goldfish.app must be built on macOS." >&2; exit 1; }
+[[ "$(uname -s)" == "Darwin" ]] || { echo "Kuberdev.app must be built on macOS." >&2; exit 1; }
 
 cd "$ROOT_DIR"
 # Symbols stay in the binary so crash stack traces in the session log name the code.
 zig build -Doptimize=ReleaseFast -Dstrip=false
-BINARY="$ROOT_DIR/zig-out/bin/Goldfish"
+BINARY="$ROOT_DIR/zig-out/bin/Kuberdev"
 GHOSTTY="$ROOT_DIR/resources/libghostty-vt.dylib"
 [[ -x "$BINARY" ]] || { echo "Release executable not found: $BINARY" >&2; exit 1; }
 [[ -f "$GHOSTTY" ]] || { echo "Ghostty runtime not found: $GHOSTTY" >&2; exit 1; }
 ACTUAL_SHA="$(shasum -a 256 "$GHOSTTY" | awk '{print $1}')"
 [[ "$ACTUAL_SHA" == "$EXPECTED_GHOSTTY_SHA" ]] || { echo "Ghostty runtime checksum mismatch." >&2; exit 1; }
 
-STAGED_APP="$TEMP_DIR/Goldfish.app"
+STAGED_APP="$TEMP_DIR/Kuberdev.app"
 mkdir -p "$STAGED_APP/Contents/MacOS" "$STAGED_APP/Contents/Resources"
-ditto "$BINARY" "$STAGED_APP/Contents/MacOS/Goldfish"
+ditto "$BINARY" "$STAGED_APP/Contents/MacOS/Kuberdev"
 ditto "$GHOSTTY" "$STAGED_APP/Contents/MacOS/libghostty-vt.dylib"
-chmod 755 "$STAGED_APP/Contents/MacOS/Goldfish"
+chmod 755 "$STAGED_APP/Contents/MacOS/Kuberdev"
 chmod 644 "$STAGED_APP/Contents/MacOS/libghostty-vt.dylib"
 
-ICONSET="$TEMP_DIR/Goldfish.iconset"
+ICONSET="$TEMP_DIR/Kuberdev.iconset"
 mkdir -p "$ICONSET"
 sips -z 16 16 "$ROOT_DIR/resources/icon.png" --out "$ICONSET/icon_16x16.png" >/dev/null
 sips -z 32 32 "$ROOT_DIR/resources/icon.png" --out "$ICONSET/icon_16x16@2x.png" >/dev/null
@@ -45,7 +45,7 @@ sips -z 256 256 "$ROOT_DIR/resources/icon.png" --out "$ICONSET/icon_256x256.png"
 sips -z 512 512 "$ROOT_DIR/resources/icon.png" --out "$ICONSET/icon_256x256@2x.png" >/dev/null
 sips -z 512 512 "$ROOT_DIR/resources/icon.png" --out "$ICONSET/icon_512x512.png" >/dev/null
 cp "$ROOT_DIR/resources/icon.png" "$ICONSET/icon_512x512@2x.png"
-iconutil -c icns "$ICONSET" -o "$STAGED_APP/Contents/Resources/Goldfish.icns"
+iconutil -c icns "$ICONSET" -o "$STAGED_APP/Contents/Resources/Kuberdev.icns"
 
 cat > "$STAGED_APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -53,12 +53,12 @@ cat > "$STAGED_APP/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
-  <key>CFBundleDisplayName</key><string>Goldfish</string>
-  <key>CFBundleExecutable</key><string>Goldfish</string>
-  <key>CFBundleIconFile</key><string>Goldfish.icns</string>
-  <key>CFBundleIdentifier</key><string>com.aviral.goldfish</string>
+  <key>CFBundleDisplayName</key><string>Kuberdev</string>
+  <key>CFBundleExecutable</key><string>Kuberdev</string>
+  <key>CFBundleIconFile</key><string>Kuberdev.icns</string>
+  <key>CFBundleIdentifier</key><string>com.aviral.kuberdev</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>Goldfish</string>
+  <key>CFBundleName</key><string>Kuberdev</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
   <key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>
@@ -84,19 +84,19 @@ else
   SIGN_ARGS=(--force --sign -)
 fi
 codesign "${SIGN_ARGS[@]}" "$STAGED_APP/Contents/MacOS/libghostty-vt.dylib"
-codesign "${SIGN_ARGS[@]}" "$STAGED_APP/Contents/MacOS/Goldfish"
+codesign "${SIGN_ARGS[@]}" "$STAGED_APP/Contents/MacOS/Kuberdev"
 codesign "${SIGN_ARGS[@]}" "$STAGED_APP"
 codesign --verify --deep --strict "$STAGED_APP"
 
-[[ " $(lipo -archs "$STAGED_APP/Contents/MacOS/Goldfish") " == *" arm64 "* ]] || { echo "Goldfish executable is not arm64." >&2; exit 1; }
-otool -L "$STAGED_APP/Contents/MacOS/Goldfish" | grep -q '/AppKit.framework/'
-otool -L "$STAGED_APP/Contents/MacOS/Goldfish" | grep -q '/Metal.framework/'
-if otool -L "$STAGED_APP/Contents/MacOS/Goldfish" | grep -Eq '/(WebKit|JavaScriptCore|SwiftUI)\.framework/'; then
+[[ " $(lipo -archs "$STAGED_APP/Contents/MacOS/Kuberdev") " == *" arm64 "* ]] || { echo "Kuberdev executable is not arm64." >&2; exit 1; }
+otool -L "$STAGED_APP/Contents/MacOS/Kuberdev" | grep -q '/AppKit.framework/'
+otool -L "$STAGED_APP/Contents/MacOS/Kuberdev" | grep -q '/Metal.framework/'
+if otool -L "$STAGED_APP/Contents/MacOS/Kuberdev" | grep -Eq '/(WebKit|JavaScriptCore|SwiftUI)\.framework/'; then
   echo "A forbidden web or SwiftUI framework is linked." >&2
   exit 1
 fi
-SMOKE_OUTPUT="$("$STAGED_APP/Contents/MacOS/Goldfish" --goldfish-smoke-test)"
-[[ "$SMOKE_OUTPUT" == "Goldfish native Zig macOS application ${VERSION}" ]] || { echo "Executable smoke test failed: $SMOKE_OUTPUT" >&2; exit 1; }
+SMOKE_OUTPUT="$("$STAGED_APP/Contents/MacOS/Kuberdev" --kuberdev-smoke-test)"
+[[ "$SMOKE_OUTPUT" == "Kuberdev native Zig macOS application ${VERSION}" ]] || { echo "Executable smoke test failed: $SMOKE_OUTPUT" >&2; exit 1; }
 
 mkdir -p "$OUT_DIR"
 if [[ -e "$APP_DIR" ]]; then mv "$APP_DIR" "$TEMP_DIR/previous.app"; fi

@@ -1,4 +1,4 @@
-//! Goldfish object icons: 16 × 16 line glyphs drawn in currentColor, so state colors apply.
+//! Kuberdev object icons: 16 × 16 line glyphs drawn in currentColor, so state colors apply.
 //! Same glyphs as design-options/futuristic-ui/icons.js. Registered through `ui.app_icons`,
 //! then drawn with `ui.icon(c, topology.Kind.icon(kind), .{ .size = 14, .color = ... })`.
 const std = @import("std");

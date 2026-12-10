@@ -1,19 +1,19 @@
-# Goldfish product baseline
+# Kuberdev product baseline
 
-This document defines the native Zig baseline that future Goldfish changes must preserve.
+This document defines the native Zig baseline that future Kuberdev changes must preserve.
 
 ## Product boundary
 
 - Native arm64 macOS application written entirely in Zig
 - AppKit window, Metal rendering, and native controls through pinned myzig
 - No Swift, SwiftUI, Electron, browser renderer, website, local HTTP server, WebKit, or JavaScript runtime
-- Bundle identifier `com.aviral.goldfish`, product version `0.7.0`
+- Bundle identifier `com.aviral.kuberdev`, product version `0.7.0`
 - Native `.app` and DMG with an Applications shortcut
-- Goldfish navy-and-orange dark appearance and minimum window size 1080×700
+- Kuberdev navy-and-orange dark appearance and minimum window size 1080×700
 
 ## Kubernetes baseline
 
-Goldfish invokes a resolved `kubectl` executable with argument arrays for structured inventory. It inherits kubeconfig authentication, exec plugins, and RBAC.
+Kuberdev invokes a resolved `kubectl` executable with argument arrays for structured inventory. It inherits kubeconfig authentication, exec plugins, and RBAC.
 
 Preserve:
 
@@ -30,7 +30,7 @@ Preserve:
 
 ## Topology baseline
 
-Topology is a mandatory Goldfish feature, not an optional design direction.
+Topology is a mandatory Kuberdev feature, not an optional design direction.
 
 Preserve:
 
@@ -52,12 +52,12 @@ Preserve:
 - Cluster Manager shows reachability, auth state, display name, context, API server, source, and last check
 - Per-cluster inventory, filters, selections, and terminal context remain isolated
 - One cluster failure never blocks other configured clusters
-- Removing a source removes the Goldfish reference, not the source file
+- Removing a source removes the Kuberdev reference, not the source file
 - Remember the last active cluster and preserve context-specific terminal tabs
 
 ## AWS baseline
 
-Goldfish invokes the resolved AWS CLI with profile, region, and `--no-cli-pager` argument arrays. It uses existing profiles and IAM Identity Center sessions and never requests or stores access keys.
+Kuberdev invokes the resolved AWS CLI with profile, region, and `--no-cli-pager` argument arrays. It uses existing profiles and IAM Identity Center sessions and never requests or stores access keys.
 
 Preserve:
 
@@ -74,7 +74,7 @@ Preserve:
 
 ## Terminal baseline
 
-- Embedded, vertically resizable native PTY rendered inside Goldfish
+- Embedded, vertically resizable native PTY rendered inside Kuberdev
 - libghostty-vt runtime pinned by SHA-256
 - Up to eight independent tabs with add, select, and close behavior
 - Shell-native Tab completion and interactive programs

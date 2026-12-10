@@ -3,14 +3,14 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-OUT_DIR="${GOLDFISH_OUT_DIR:-${CLUSTER_OUT_DIR:-$ROOT_DIR/dist/macos-aarch64}}"
-DMG_FILE="$OUT_DIR/Goldfish-0.8.1-arm64.dmg"
-RELEASE_BUILD="${GOLDFISH_RELEASE:-${CLUSTER_RELEASE:-0}}"
-TEMP_DIR="$(mktemp -d -t goldfish-zig-dmg)"
+OUT_DIR="${KUBERDEV_OUT_DIR:-${CLUSTER_OUT_DIR:-$ROOT_DIR/dist/macos-aarch64}}"
+DMG_FILE="$OUT_DIR/Kuberdev-0.8.1-arm64.dmg"
+RELEASE_BUILD="${KUBERDEV_RELEASE:-${CLUSTER_RELEASE:-0}}"
+TEMP_DIR="$(mktemp -d -t kuberdev-zig-dmg)"
 cleanup() { rm -rf "$TEMP_DIR"; }
 trap cleanup EXIT INT TERM
 
-[[ "$(uname -s)" == "Darwin" ]] || { echo "Goldfish DMG must be built on macOS." >&2; exit 1; }
+[[ "$(uname -s)" == "Darwin" ]] || { echo "Kuberdev DMG must be built on macOS." >&2; exit 1; }
 
 if [[ "$RELEASE_BUILD" == "1" ]]; then
   if ! { [[ -n "${APPLE_API_KEY:-}" && -n "${APPLE_API_KEY_ID:-}" && -n "${APPLE_API_ISSUER:-}" ]] || [[ -n "${APPLE_ID:-}" && -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" && -n "${APPLE_TEAM_ID:-}" ]]; }; then
@@ -20,12 +20,12 @@ if [[ "$RELEASE_BUILD" == "1" ]]; then
 fi
 
 "$SCRIPT_DIR/build-app.sh"
-STAGING="$TEMP_DIR/Goldfish"
+STAGING="$TEMP_DIR/Kuberdev"
 mkdir -p "$STAGING"
-ditto "$OUT_DIR/Goldfish.app" "$STAGING/Goldfish.app"
+ditto "$OUT_DIR/Kuberdev.app" "$STAGING/Kuberdev.app"
 ln -s /Applications "$STAGING/Applications"
-TEMP_DMG="$TEMP_DIR/Goldfish-0.8.1-arm64.dmg"
-hdiutil create -volname "Goldfish" -srcfolder "$STAGING" -format UDZO -imagekey zlib-level=9 -ov "$TEMP_DMG" >/dev/null
+TEMP_DMG="$TEMP_DIR/Kuberdev-0.8.1-arm64.dmg"
+hdiutil create -volname "Kuberdev" -srcfolder "$STAGING" -format UDZO -imagekey zlib-level=9 -ov "$TEMP_DMG" >/dev/null
 
 mkdir -p "$OUT_DIR"
 if [[ -f "$DMG_FILE" ]]; then mv "$DMG_FILE" "$TEMP_DIR/previous.dmg"; fi

@@ -1,4 +1,4 @@
-//! The Goldfish shell: top bar (context, namespace filter, search, sync, clock, terminal),
+//! The Kuberdev shell: top bar (context, namespace filter, search, sync, clock, terminal),
 //! the numbered rail, the page, the terminal drawer, and the overlays (context menu, ⌘K search,
 //! Add Cluster, toast). Contract: design-options/futuristic-ui/index.html and app.js.
 const std = @import("std");
@@ -14,7 +14,7 @@ const aws_page = @import("pages/aws_page.zig");
 const clusters = @import("pages/clusters.zig");
 const compare = @import("pages/compare.zig");
 
-const brand_icon = @embedFile("goldfish-sidebar.png");
+const brand_icon = @embedFile("kuberdev-sidebar.png");
 const rail_w: f32 = 216;
 const rail_min_w: f32 = 56;
 /// Room for the window's traffic lights in the hidden title bar.
@@ -68,8 +68,8 @@ fn topBar(s: *app.State, c: *ui.Context) void {
     {
         var brand = ui.div(c).row().w(if (s.rail_min) rail_min_w + lights_w else rail_w).hFull().gap(10).pl(lights_w).itemsCenter();
         defer brand.end();
-        _ = ui.image(c, .{ .key = "goldfish-brand", .bytes = brand_icon, .size = .{ .w = 22, .h = 22 }, .radius = 5, .label = "Goldfish" });
-        if (!s.rail_min) ui.text(c, "GOLDFISH", .{ .size = 11, .weight = .bold, .mono = true, .color = th.bone });
+        _ = ui.image(c, .{ .key = "kuberdev-brand", .bytes = brand_icon, .size = .{ .w = 22, .h = 22 }, .radius = 5, .label = "Kuberdev" });
+        if (!s.rail_min) ui.text(c, "KUBERDEV", .{ .size = 11, .weight = .bold, .mono = true, .color = th.bone });
     }
     // The bar never runs past the window. As it narrows the search box shrinks, down to
     // "Search", then the clock goes, then the context name is cut further.

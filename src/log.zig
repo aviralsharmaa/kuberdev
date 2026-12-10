@@ -1,7 +1,7 @@
-//! Goldfish session log.
+//! Kuberdev session log.
 //!
-//! Every launch writes ~/Library/Logs/Goldfish/goldfish.log; the nine launches before it are kept
-//! as goldfish.1.log … goldfish.9.log (1 is the previous one). Each line is a single write(2) on
+//! Every launch writes ~/Library/Logs/Kuberdev/kuberdev.log; the nine launches before it are kept
+//! as kuberdev.1.log … kuberdev.9.log (1 is the previous one). Each line is a single write(2) on
 //! an unbuffered file, so nothing is lost when the app dies. stderr points at the same file, so
 //! Zig panics, segmentation-fault stack traces, and AppKit/NSLog messages land there too.
 //! Console.app shows the folder under Log Reports. Nothing secret is ever logged: no tokens,
@@ -22,7 +22,7 @@ pub fn path() []const u8 {
     return path_buf[0..path_len];
 }
 
-/// ~/Library/Logs/Goldfish, "" before `start`.
+/// ~/Library/Logs/Kuberdev, "" before `start`.
 pub fn dir() []const u8 {
     return dir_buf[0..dir_len];
 }
@@ -57,14 +57,14 @@ pub fn start(io: std.Io, version: []const u8) void {
     var b: [1024]u8 = undefined;
     const logs = z(&b, "{s}/Library/Logs", .{home}) orelse return;
     _ = std.c.mkdir(logs, 0o755);
-    const d = std.fmt.bufPrint(&dir_buf, "{s}/Library/Logs/Goldfish", .{home}) catch return;
+    const d = std.fmt.bufPrint(&dir_buf, "{s}/Library/Logs/Kuberdev", .{home}) catch return;
     dir_len = d.len;
     var db: [1024]u8 = undefined;
     _ = std.c.mkdir(z(&db, "{s}", .{d}) orelse return, 0o755);
 
     // Did the last launch end cleanly? Its log ends with SESSION END when it did.
     var cur: [1024]u8 = undefined;
-    const current = z(&cur, "{s}/goldfish.log", .{d}) orelse return;
+    const current = z(&cur, "{s}/kuberdev.log", .{d}) orelse return;
     const had_previous = std.c.access(current, 0) == 0;
     const previous_clean = !had_previous or endedCleanly(current);
 
@@ -72,8 +72,8 @@ pub fn start(io: std.Io, version: []const u8) void {
     while (i > 0) : (i -= 1) {
         var from: [1024]u8 = undefined;
         var to: [1024]u8 = undefined;
-        const f = if (i == 1) z(&from, "{s}/goldfish.log", .{d}) else z(&from, "{s}/goldfish.{d}.log", .{ d, i - 1 });
-        const t = z(&to, "{s}/goldfish.{d}.log", .{ d, i });
+        const f = if (i == 1) z(&from, "{s}/kuberdev.log", .{d}) else z(&from, "{s}/kuberdev.{d}.log", .{ d, i - 1 });
+        const t = z(&to, "{s}/kuberdev.{d}.log", .{ d, i });
         if (f != null and t != null) _ = std.c.rename(f.?, t.?);
     }
 
@@ -84,7 +84,7 @@ pub fn start(io: std.Io, version: []const u8) void {
     // Panics, segfault traces and NSLog go to stderr: into the log too.
     _ = std.c.dup2(fd, 2);
 
-    info("app", "SESSION START · Goldfish {s} · pid {d} · {s} build", .{ version, std.c.getpid(), @tagName(@import("builtin").mode) });
+    info("app", "SESSION START · Kuberdev {s} · pid {d} · {s} build", .{ version, std.c.getpid(), @tagName(@import("builtin").mode) });
     var os_buf: [64]u8 = undefined;
     var model_buf: [64]u8 = undefined;
     info("app", "macOS {s} · {s} · {d} CPUs · {d} GB memory", .{ sysctlText("kern.osproductversion", &os_buf), sysctlText("hw.model", &model_buf), sysctlInt("hw.ncpu"), @divTrunc(sysctlInt("hw.memsize"), 1 << 30) });
@@ -94,7 +94,7 @@ pub fn start(io: std.Io, version: []const u8) void {
     envLine("AWS_PROFILE");
     envLine("AWS_REGION");
     if (!previous_clean) {
-        warn("app", "the previous launch ended unexpectedly · its log is {s}/goldfish.1.log", .{d});
+        warn("app", "the previous launch ended unexpectedly · its log is {s}/kuberdev.1.log", .{d});
         if (newestCrashReport(io, home)) |report| warn("app", "newest macOS crash report: {s}", .{report});
     }
 }
@@ -124,7 +124,7 @@ fn endedCleanly(p: [:0]const u8) bool {
 
 var report_buf: [1024]u8 = undefined;
 
-/// The newest Goldfish-*.ips in ~/Library/Logs/DiagnosticReports (names sort by time).
+/// The newest Kuberdev-*.ips in ~/Library/Logs/DiagnosticReports (names sort by time).
 fn newestCrashReport(io: std.Io, home: []const u8) ?[]const u8 {
     var b: [1024]u8 = undefined;
     const reports = std.fmt.bufPrint(&b, "{s}/Library/Logs/DiagnosticReports", .{home}) catch return null;
@@ -134,7 +134,7 @@ fn newestCrashReport(io: std.Io, home: []const u8) ?[]const u8 {
     var best: [256]u8 = undefined;
     var best_len: usize = 0;
     while (it.next(io) catch null) |e| {
-        if (!std.mem.startsWith(u8, e.name, "Goldfish-") or !std.mem.endsWith(u8, e.name, ".ips")) continue;
+        if (!std.mem.startsWith(u8, e.name, "Kuberdev-") or !std.mem.endsWith(u8, e.name, ".ips")) continue;
         if (e.name.len > best.len) continue;
         if (best_len == 0 or std.mem.order(u8, e.name, best[0..best_len]) == .gt) {
             @memcpy(best[0..e.name.len], e.name);

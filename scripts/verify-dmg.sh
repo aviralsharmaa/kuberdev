@@ -3,10 +3,10 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-OUT_DIR="${GOLDFISH_OUT_DIR:-${CLUSTER_OUT_DIR:-$ROOT_DIR/dist/macos-aarch64}}"
-DMG_FILE="$OUT_DIR/Goldfish-0.8.1-arm64.dmg"
+OUT_DIR="${KUBERDEV_OUT_DIR:-${CLUSTER_OUT_DIR:-$ROOT_DIR/dist/macos-aarch64}}"
+DMG_FILE="$OUT_DIR/Kuberdev-0.8.1-arm64.dmg"
 REQUIRE_RELEASE="${REQUIRE_RELEASE:-0}"
-MOUNT_POINT="$(mktemp -d -t goldfish-zig-dmg-mount)"
+MOUNT_POINT="$(mktemp -d -t kuberdev-zig-dmg-mount)"
 MOUNTED=0
 cleanup() {
   if [[ "$MOUNTED" == "1" ]]; then hdiutil detach "$MOUNT_POINT" -quiet || true; fi
@@ -19,20 +19,20 @@ hdiutil verify "$DMG_FILE" >/dev/null
 hdiutil attach "$DMG_FILE" -readonly -nobrowse -mountpoint "$MOUNT_POINT" -quiet
 MOUNTED=1
 
-APP="$MOUNT_POINT/Goldfish.app"
+APP="$MOUNT_POINT/Kuberdev.app"
 PLIST="$APP/Contents/Info.plist"
-EXECUTABLE="$APP/Contents/MacOS/Goldfish"
+EXECUTABLE="$APP/Contents/MacOS/Kuberdev"
 GHOSTTY="$APP/Contents/MacOS/libghostty-vt.dylib"
-[[ -d "$APP" && -x "$EXECUTABLE" && -f "$GHOSTTY" ]] || { echo "Goldfish.app is incomplete." >&2; exit 1; }
+[[ -d "$APP" && -x "$EXECUTABLE" && -f "$GHOSTTY" ]] || { echo "Kuberdev.app is incomplete." >&2; exit 1; }
 [[ -L "$MOUNT_POINT/Applications" ]] || { echo "Applications shortcut is missing." >&2; exit 1; }
 
 BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")"
 BUNDLE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$PLIST")"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
-[[ "$BUNDLE_ID" == "com.aviral.goldfish" ]] || { echo "Unexpected bundle ID: $BUNDLE_ID" >&2; exit 1; }
-[[ "$BUNDLE_NAME" == "Goldfish" ]] || { echo "Unexpected bundle name: $BUNDLE_NAME" >&2; exit 1; }
+[[ "$BUNDLE_ID" == "com.aviral.kuberdev" ]] || { echo "Unexpected bundle ID: $BUNDLE_ID" >&2; exit 1; }
+[[ "$BUNDLE_NAME" == "Kuberdev" ]] || { echo "Unexpected bundle name: $BUNDLE_NAME" >&2; exit 1; }
 [[ "$VERSION" == "0.8.1" ]] || { echo "Unexpected version: $VERSION" >&2; exit 1; }
-[[ " $(lipo -archs "$EXECUTABLE") " == *" arm64 "* ]] || { echo "Goldfish is not arm64." >&2; exit 1; }
+[[ " $(lipo -archs "$EXECUTABLE") " == *" arm64 "* ]] || { echo "Kuberdev is not arm64." >&2; exit 1; }
 [[ " $(lipo -archs "$GHOSTTY") " == *" arm64 "* ]] || { echo "Ghostty runtime is not arm64." >&2; exit 1; }
 codesign --verify --strict "$GHOSTTY"
 
@@ -47,9 +47,9 @@ fi
 otool -L "$EXECUTABLE" | grep -q '/AppKit.framework/'
 otool -L "$EXECUTABLE" | grep -q '/Metal.framework/'
 
-SMOKE_OUTPUT="$("$EXECUTABLE" --goldfish-smoke-test)"
-[[ "$SMOKE_OUTPUT" == "Goldfish native Zig macOS application 0.8.1" ]] || { echo "Native smoke test failed: $SMOKE_OUTPUT" >&2; exit 1; }
-TOOL_OUTPUT="$(env PATH='/usr/bin:/bin' "$EXECUTABLE" --goldfish-tool-diagnostics)"
+SMOKE_OUTPUT="$("$EXECUTABLE" --kuberdev-smoke-test)"
+[[ "$SMOKE_OUTPUT" == "Kuberdev native Zig macOS application 0.8.1" ]] || { echo "Native smoke test failed: $SMOKE_OUTPUT" >&2; exit 1; }
+TOOL_OUTPUT="$(env PATH='/usr/bin:/bin' "$EXECUTABLE" --kuberdev-tool-diagnostics)"
 if grep -q '=missing' <<<"$TOOL_OUTPUT"; then
   echo "Finder-safe tool discovery failed: $TOOL_OUTPUT" >&2
   exit 1

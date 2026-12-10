@@ -6,7 +6,7 @@ const process = @import("process.zig");
 
 pub const max_tabs = 8;
 
-const goldfish_terminal_theme: terminal.Theme = blk: {
+const kuberdev_terminal_theme: terminal.Theme = blk: {
     var theme = terminal.Theme.dark;
     theme.background = 0x020617;
     theme.foreground = 0xf8fafc;
@@ -83,7 +83,7 @@ pub const Workspace = struct {
         tab.title_len = initial_title.len;
         if (tab.title_len == 0) tab.setTitle("Shell");
         tab.term = try terminal.Terminal.create(w.gpa, w.io, .{
-            .dark_theme = goldfish_terminal_theme,
+            .dark_theme = kuberdev_terminal_theme,
             .on_event = .{ .ctx = tab, .func = Tab.onEvent },
             .scrollback = 16 * 1024 * 1024,
             .font_size = 12.5,
@@ -191,12 +191,12 @@ pub const Workspace = struct {
                 "  done\n" ++
                 "  case \"$verb\" in\n" ++
                 "    get|describe|logs|top|api-resources|api-versions|explain|auth|cluster-info|version|diff|completion|\"\") ;;\n" ++
-                "    *) read -q \"REPLY?Goldfish: run mutating kubectl command '$verb'? [y/N] \" || {{ print; return 130; }}; print ;;\n" ++
+                "    *) read -q \"REPLY?Kuberdev: run mutating kubectl command '$verb'? [y/N] \" || {{ print; return 130; }}; print ;;\n" ++
                 "  esac\n" ++
                 "  command {s} --context {s} \"$@\"\n" ++
                 "}}\n" ++
                 "function sudo {{ print 'Use the Protected launcher below for sudo and the macOS administrator prompt.'; return 126; }}\n" ++
-                "export GOLDFISH_CONTEXT={s}\nexport CLUSTER_CONTEXT={s}\nclear\n",
+                "export KUBERDEV_CONTEXT={s}\nexport CLUSTER_CONTEXT={s}\nclear\n",
             .{ path, context, context, context },
         ) catch return;
         defer w.gpa.free(source);
