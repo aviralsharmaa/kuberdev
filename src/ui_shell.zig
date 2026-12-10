@@ -82,7 +82,7 @@ fn topBar(s: *app.State, c: *ui.Context) void {
     }
     nsSelect(s, c);
     {
-        var search = ui.div(c).row().h(30).grow().minW(180).maxW(380).px(10).gap(10).itemsCenter().justifyBetween().control().border(th.rule).hover(th.ink1);
+        var search = ui.div(c).row().h(30).grow().minW(140).maxW(300).px(10).gap(10).itemsCenter().justifyBetween().control().border(th.rule).hover(th.ink1);
         defer search.end();
         if (search.clicked()) {
             s.search_open = true;

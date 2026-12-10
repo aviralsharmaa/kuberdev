@@ -151,14 +151,18 @@ fn centerOn(v: *View, n: *const topology.Node, k: f32) void {
     v.cy = in.t + (v.pad.h - in.t - in.b) / 2 - (n.y + H / 2) * v.k;
 }
 
-/// The whole chain, never below 50%: when it is wider, the namespace column starts at the left.
+/// The request chain (main lane) first, never below 50%: when it is wider, the namespace column
+/// starts at the left. Attachments sit above it and placement below, a scroll away.
 fn initialView(v: *View, g: *const topology.Graph) void {
-    viewFor(v, g, null, min_k, 1.05);
+    var main: std.ArrayList(u32) = .empty;
+    defer main.deinit(std.heap.page_allocator);
+    for (g.nodes, 0..) |*n, i| if (n.lane == .main) main.append(std.heap.page_allocator, @intCast(i)) catch {};
+    viewFor(v, g, if (main.items.len > 0) main.items else null, min_k, 1.05);
     if (v.k < 0.5) {
         var x0: f32 = std.math.inf(f32);
         var y0: f32 = std.math.inf(f32);
         var y1: f32 = -std.math.inf(f32);
-        for (g.nodes) |*n| if (vis(v, n)) {
+        for (g.nodes) |*n| if (vis(v, n) and n.lane == .main) {
             x0 = @min(x0, n.x);
             y0 = @min(y0, n.y);
             y1 = @max(y1, n.y + H);
@@ -683,15 +687,6 @@ fn wires(s: *app.State, c: *ui.Context, g: *topology.Graph, iss: ?*const topolog
 
 fn world(s: *app.State, c: *ui.Context, g: *topology.Graph, iss: ?*const topology.Issue) void {
     const v = &s.topo;
-    // One transform for every node: panning and zooming only change it.
-    ui.column(c, .{
-        .absolute = true,
-        .width = .{ .px = 1 },
-        .height = .{ .px = 1 },
-        .transform = ui.Affine.scaling(v.k, v.k).then(.translation(v.cx, v.cy)),
-        .transform_origin = .{ .x = 0, .y = 0 },
-    });
-    defer ui.end(c);
     laneLabels(v, c, g);
     const vx0 = -v.cx / v.k - W;
     const vy0 = -v.cy / v.k - H - 20;
@@ -725,15 +720,23 @@ fn laneLabels(v: *const View, c: *ui.Context, g: *const topology.Graph) void {
             .main => {},
         }
     }
-    laneLabel(c, 0, g.top - 30, "// REQUEST CHAIN · NAMESPACE → INTERNET EDGE");
-    if (cfg_x != std.math.inf(f32)) laneLabel(c, cfg_x, cfg_y - 30, "// ATTACHMENTS · CONFIG · SCALING · CERTIFICATES");
-    if (inf_x != std.math.inf(f32)) laneLabel(c, inf_x, inf_y - 30, "// PLACEMENT · NODE · SUBNET · VPC");
+    laneLabel(c, v, 0, g.top - 30, "// REQUEST CHAIN · NAMESPACE → INTERNET EDGE");
+    if (cfg_x != std.math.inf(f32)) laneLabel(c, v, cfg_x, cfg_y - 30, "// ATTACHMENTS · CONFIG · SCALING · CERTIFICATES");
+    if (inf_x != std.math.inf(f32)) laneLabel(c, v, inf_x, inf_y - 30, "// PLACEMENT · NODE · SUBNET · VPC");
 }
 
-fn laneLabel(c: *ui.Context, x: f32, y: f32, text: []const u8) void {
-    var d = ui.div(c).absolute().offset(x, y);
+fn laneLabel(c: *ui.Context, v: *const View, x: f32, y: f32, text: []const u8) void {
+    var d = scaled(ui.div(c).absolute().offset(v.cx + x * v.k, v.cy + y * v.k), v.k);
     defer d.end();
     ui.text(c, text, .{ .size = 9, .weight = .semibold, .mono = true, .color = th.bone4 });
+}
+
+/// Scales a box (and its children) by `k` about its top left corner, after layout.
+fn scaled(d: ui.Div, k: f32) ui.Div {
+    const st = &d.c.node(d.index).style;
+    st.transform = ui.Affine.scaling(k, k);
+    st.transform_origin = .{ .x = 0, .y = 0 };
+    return d;
 }
 
 fn select(v: *View, i: ?u32) void {
@@ -752,7 +755,7 @@ fn nodeBox(s: *app.State, c: *ui.Context, g: *topology.Graph, i: u32, iss: ?*con
     const scol = th.sevColor(n.sev);
     const bg = if (n.unresolved) th.ink0 else if (n.scope) th.ink2 else if (n.lane != .main) th.ink0 else th.ink1;
     c.keyed(n.id);
-    var nd = ui.div(c).absolute().offset(b.x, b.y).size(b.w, H).bg(bg).border(if (sel) th.sig else if (n.unresolved) th.bone4 else th.rule2).hover(th.ink2).opacity(if (dim) 0.2 else 1);
+    var nd = scaled(ui.div(c).absolute().offset(v.cx + b.x * v.k, v.cy + b.y * v.k).size(b.w, H).bg(bg).border(if (sel) th.sig else if (n.unresolved) th.bone4 else th.rule2).hover(th.ink2).opacity(if (dim) 0.2 else 1), v.k);
     defer nd.end();
     const it = nd.interaction();
     if (it.pressed and v.drag_node == null) {
