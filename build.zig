@@ -43,6 +43,24 @@ pub fn build(b: *std.Build) void {
     b.installArtifact(exe);
     b.installBinFile("resources/libghostty-vt.dylib", "libghostty-vt.dylib");
 
+    // The Signal Graphite rebuild, developed beside the current app until it replaces it.
+    const next_root = b.createModule(.{
+        .root_source_file = b.path("src/main_next.zig"),
+        .target = target,
+        .optimize = optimize,
+        .strip = strip,
+        .imports = &.{
+            .{ .name = "myzig", .module = myzig },
+            .{ .name = "mainthread", .module = mainthread },
+            .{ .name = "terminal", .module = terminal },
+        },
+    });
+    const exe_next = b.addExecutable(.{ .name = "GoldfishNext", .root_module = next_root });
+    exe_next.dead_strip_dylibs = true;
+    const next_step = b.step("next", "Build the Signal Graphite rebuild (GoldfishNext)");
+    next_step.dependOn(&b.addInstallArtifact(exe_next, .{}).step);
+    next_step.dependOn(&b.addInstallBinFile(b.path("resources/libghostty-vt.dylib"), "libghostty-vt.dylib").step);
+
     const run = b.addRunArtifact(exe);
     run.addPassthruArgs();
     b.step("run", "Run the native Zig Goldfish app").dependOn(&run.step);

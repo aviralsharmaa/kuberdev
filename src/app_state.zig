@@ -1,0 +1,455 @@
+//! Goldfish app state: snapshots, the background loader, graph caches, navigation, and the
+//! small services every page uses (trace into the chain, toast, copy, run in the terminal).
+//! Pages read and write `State`; they never block the main thread.
+const std = @import("std");
+const myzig = @import("myzig");
+const mainthread = @import("mainthread");
+const ui = myzig.ui;
+const kubernetes = @import("kubernetes.zig");
+const aws = @import("aws.zig");
+const topology = @import("topology.zig");
+const terminal_workspace = @import("terminal_workspace.zig");
+const command_parser = @import("command.zig");
+const ui_topology = @import("ui_topology.zig");
+
+pub const Route = enum { overview, resources, topology, aws, clusters };
+pub const ResTab = enum { pods, nodes, namespaces, network, configmaps, secrets, events, storage, autoscaling, workloads };
+pub const res_labels = [_][]const u8{ "Pods", "Nodes", "Namespaces", "Network", "ConfigMaps", "Secrets", "Events", "Storage", "Autoscaling", "Workloads" };
+pub const AwsTab = enum { lb, tg, acm, net, dns };
+pub const aws_labels = [_][]const u8{ "Load balancers", "Target groups", "Certificates", "VPC · subnets", "Route 53" };
+pub const TopoTab = enum { chain, compare };
+
+/// What the chain should show when it next draws: set by `trace*`, consumed by the topology view.
+pub const Pending = struct {
+    focus: ?[]u8 = null,
+    issue: ?[]u8 = null,
+    stage: ?topology.Stage = null,
+};
+
+/// Add Cluster dialog (clusters page). Paths and context names only, never credentials.
+pub const AddState = struct {
+    open: bool = false,
+    step: u8 = 0,
+    source: enum { scan, file, eks } = .scan,
+    file_path: ui.TextBuffer = .{},
+};
+
+pub const State = struct {
+    gpa: std.mem.Allocator,
+    io: std.Io,
+    window: ?*myzig.Window = null,
+
+    // Data. `gen` bumps whenever a snapshot is replaced; caches compare against it.
+    kube: kubernetes.Snapshot,
+    cloud: aws.Snapshot,
+    gen: u64 = 1,
+    kube_loading: bool = false,
+    cloud_loading: bool = false,
+    kube_done: std.atomic.Value(bool) = .init(true),
+    cloud_done: std.atomic.Value(bool) = .init(true),
+    closing: std.atomic.Value(bool) = .init(false),
+    kube_worker: ?std.Thread = null,
+    cloud_worker: ?std.Thread = null,
+    ticker: ?std.Thread = null,
+    synced_at_ms: i64 = 0,
+
+    // Navigation.
+    route: Route = .overview,
+    res_tab: ResTab = .pods,
+    aws_tab: AwsTab = .lb,
+    topo_tab: TopoTab = .chain,
+    rail_min: bool = false,
+    ns_buf: [253]u8 = undefined,
+    ns_len: usize = 0,
+    pending: Pending = .{},
+
+    // Graph caches (rebuilt only when the snapshot or the scope changes).
+    full: ?topology.Graph = null,
+    full_gen: u64 = 0,
+    chain: ?topology.Graph = null,
+    chain_gen: u64 = 0,
+    chain_scope_buf: [253]u8 = undefined,
+    chain_scope_len: usize = 0,
+
+    // Page states.
+    topo: ui_topology.View = .{},
+    res_filter: [res_labels.len]ui.TextBuffer = @splat(.{}),
+    res_table: [res_labels.len]ui.TableState = @splat(.{}),
+    res_table2: [res_labels.len]ui.TableState = @splat(.{}),
+    aws_filter: ui.TextBuffer = .{},
+    aws_table: [aws_labels.len]ui.TableState = @splat(.{}),
+    aws_table2: ui.TableState = .{},
+    cluster_table: ui.TableState = .{},
+    source_table: ui.TableState = .{},
+    compare_table: ui.TableState = .{},
+    drift_table: ui.TableState = .{},
+    ns_select: ui.SelectState = .{},
+    ctx_menu_open: bool = false,
+    add: AddState = .{},
+
+    // Search (⌘K).
+    search_open: bool = false,
+    search: ui.TextBuffer = .{},
+    search_sel: usize = 0,
+
+    // Terminal drawer.
+    terminals: terminal_workspace.Workspace,
+    term_open: bool = false,
+    term_split: f32 = 68,
+
+    // Toast.
+    toast_buf: [256]u8 = undefined,
+    toast_len: usize = 0,
+    toast_until_ms: i64 = 0,
+
+    pub fn init(gpa: std.mem.Allocator, io: std.Io) State {
+        return .{
+            .gpa = gpa,
+            .io = io,
+            .kube = kubernetes.Snapshot.init(gpa),
+            .cloud = aws.Snapshot.init(gpa),
+            .terminals = terminal_workspace.Workspace.init(gpa, io),
+        };
+    }
+
+    pub fn deinit(s: *State) void {
+        s.closing.store(true, .release);
+        if (s.ticker) |t| t.join();
+        s.ticker = null;
+        if (s.kube_worker) |t| t.join();
+        s.kube_worker = null;
+        if (s.cloud_worker) |t| t.join();
+        s.cloud_worker = null;
+        if (!s.kube_done.load(.acquire)) mainthread.runUntil(&s.kube_done);
+        if (!s.cloud_done.load(.acquire)) mainthread.runUntil(&s.cloud_done);
+        s.dropGraphs();
+        s.topo.deinit(s.gpa);
+        s.freePending();
+        s.terminals.deinit();
+        s.kube.deinit();
+        s.cloud.deinit();
+    }
+
+    pub fn nowMs(s: *const State) i64 {
+        return std.Io.Clock.real.now(s.io).toMilliseconds();
+    }
+
+    pub fn redraw(s: *State) void {
+        if (s.window) |w| w.redraw();
+    }
+
+    // ---- namespace filter ("" = all namespaces) ----
+
+    pub fn namespace(s: *const State) []const u8 {
+        return s.ns_buf[0..s.ns_len];
+    }
+
+    pub fn setNamespace(s: *State, ns: []const u8) void {
+        const n = @min(ns.len, s.ns_buf.len);
+        @memcpy(s.ns_buf[0..n], ns[0..n]);
+        s.ns_len = n;
+    }
+
+    pub fn inNamespace(s: *const State, ns: []const u8) bool {
+        return s.ns_len == 0 or std.mem.eql(u8, ns, s.namespace());
+    }
+
+    // ---- graphs ----
+
+    fn dropGraphs(s: *State) void {
+        if (s.full) |*g| g.deinit();
+        s.full = null;
+        if (s.chain) |*g| g.deinit();
+        s.chain = null;
+    }
+
+    /// The chain of every namespace: Overview signals, search, compare.
+    pub fn fullGraph(s: *State) ?*topology.Graph {
+        if (s.full == null or s.full_gen != s.gen) {
+            if (s.full) |*g| g.deinit();
+            s.full = topology.build(s.gpa, &s.kube, &s.cloud, "") catch null;
+            s.full_gen = s.gen;
+        }
+        return if (s.full) |*g| g else null;
+    }
+
+    /// The chain the Topology page shows: scoped to the namespace filter.
+    pub fn chainGraph(s: *State) ?*topology.Graph {
+        if (s.ns_len == 0) return s.fullGraph();
+        const same_scope = std.mem.eql(u8, s.chain_scope_buf[0..s.chain_scope_len], s.namespace());
+        if (s.chain == null or s.chain_gen != s.gen or !same_scope) {
+            if (s.chain) |*g| g.deinit();
+            s.chain = topology.build(s.gpa, &s.kube, &s.cloud, s.namespace()) catch null;
+            s.chain_gen = s.gen;
+            @memcpy(s.chain_scope_buf[0..s.ns_len], s.namespace());
+            s.chain_scope_len = s.ns_len;
+        }
+        return if (s.chain) |*g| g else null;
+    }
+
+    // ---- navigation ----
+
+    fn freePending(s: *State) void {
+        if (s.pending.focus) |p| s.gpa.free(p);
+        if (s.pending.issue) |p| s.gpa.free(p);
+        s.pending = .{};
+    }
+
+    pub fn go(s: *State, route: Route) void {
+        s.route = route;
+        s.ctx_menu_open = false;
+    }
+
+    /// Opens an object in the chain. Widens the scope to all namespaces when the object is
+    /// outside the current one.
+    pub fn trace(s: *State, id: []const u8) void {
+        s.freePending();
+        s.pending.focus = s.gpa.dupe(u8, id) catch null;
+        if (s.ns_len != 0) if (s.chainGraph()) |g| if (g.find(id) == null) {
+            s.setNamespace("");
+            s.toast("Scope widened to all namespaces to reach the object");
+        };
+        s.route = .topology;
+        s.topo_tab = .chain;
+    }
+
+    /// Traces an issue path in the chain.
+    pub fn traceIssue(s: *State, issue_id: []const u8) void {
+        s.freePending();
+        s.pending.issue = s.gpa.dupe(u8, issue_id) catch null;
+        if (s.ns_len != 0) if (s.chainGraph()) |g| {
+            var found = false;
+            for (g.issues) |i| if (std.mem.eql(u8, i.id, issue_id)) {
+                found = true;
+            };
+            if (!found) {
+                s.setNamespace("");
+                s.toast("Scope widened to all namespaces to trace the issue");
+            }
+        };
+        s.route = .topology;
+        s.topo_tab = .chain;
+    }
+
+    pub fn traceStage(s: *State, stage: topology.Stage) void {
+        s.freePending();
+        s.pending.stage = stage;
+        s.route = .topology;
+        s.topo_tab = .chain;
+    }
+
+    // ---- services ----
+
+    pub fn toast(s: *State, msg: []const u8) void {
+        const n = @min(msg.len, s.toast_buf.len);
+        @memcpy(s.toast_buf[0..n], msg[0..n]);
+        s.toast_len = n;
+        s.toast_until_ms = s.nowMs() + 2400;
+    }
+
+    pub fn toastText(s: *const State) ?[]const u8 {
+        if (s.toast_len == 0 or s.nowMs() > s.toast_until_ms) return null;
+        return s.toast_buf[0..s.toast_len];
+    }
+
+    pub fn copy(s: *State, c: *ui.Context, text: []const u8) void {
+        c.clipboard.write(c.clipboard.ctx, text);
+        var buf: [256]u8 = undefined;
+        s.toast(std.fmt.bufPrint(&buf, "Copied · {s}", .{text}) catch "Copied");
+    }
+
+    /// Types a command into the terminal drawer, opening it. Mutations need confirmation in the
+    /// terminal itself; Goldfish only ever offers read-only commands here.
+    pub fn runInTerminal(s: *State, cmd: []const u8) void {
+        if (command_parser.parse(cmd)) |parsed| {
+            if (parsed.requires_confirmation) {
+                s.toast("This command changes something. Type it in the terminal yourself.");
+                return;
+            }
+        } else |_| {}
+        s.term_open = true;
+        s.terminals.ensureTab();
+        s.terminals.feed(cmd);
+        s.terminals.feed("\n");
+    }
+
+    // ---- loading ----
+
+    const Job = struct {
+        state: *State,
+        kind: enum { kube, cloud },
+        context: ?[]u8 = null,
+        profile: ?[]u8 = null,
+        region: ?[]u8 = null,
+        kube: ?kubernetes.Snapshot = null,
+        cloud: ?aws.Snapshot = null,
+
+        fn run(job: *Job) void {
+            const s = job.state;
+            switch (job.kind) {
+                .kube => job.kube = if (job.context) |ctx| kubernetes.loadForCancelable(s.gpa, s.io, ctx, &s.closing) else kubernetes.loadCancelable(s.gpa, s.io, &s.closing),
+                .cloud => job.cloud = if (job.profile != null and job.region != null) aws.loadForCancelable(s.gpa, s.io, job.profile.?, job.region.?, &s.closing) else aws.loadCancelable(s.gpa, s.io, &s.closing),
+            }
+            if (!mainthread.post(job, deliver)) job.discard();
+        }
+
+        fn discard(job: *Job) void {
+            const s = job.state;
+            if (job.kube) |*k| k.deinit();
+            if (job.cloud) |*a| a.deinit();
+            job.freeInputs();
+            const done = if (job.kind == .kube) &s.kube_done else &s.cloud_done;
+            s.gpa.destroy(job);
+            done.store(true, .release);
+        }
+
+        fn freeInputs(job: *Job) void {
+            const gpa = job.state.gpa;
+            if (job.context) |v| gpa.free(v);
+            if (job.profile) |v| gpa.free(v);
+            if (job.region) |v| gpa.free(v);
+            job.context = null;
+            job.profile = null;
+            job.region = null;
+        }
+
+        fn deliver(raw: ?*anyopaque) callconv(.c) void {
+            const job: *Job = @ptrCast(@alignCast(raw));
+            const s = job.state;
+            const kind = job.kind;
+            if (kind == .kube) {
+                if (s.kube_worker) |t| t.join();
+                s.kube_worker = null;
+            } else {
+                if (s.cloud_worker) |t| t.join();
+                s.cloud_worker = null;
+            }
+            if (s.closing.load(.acquire)) return job.discard();
+            if (job.kube) |snapshot| {
+                s.dropGraphs();
+                s.kube.deinit();
+                s.kube = snapshot;
+                job.kube = null;
+                s.kube_loading = false;
+                s.gen +%= 1;
+                s.synced_at_ms = s.nowMs();
+                s.terminals.setContext(s.kube.context());
+                if (s.ns_len != 0) {
+                    var found = false;
+                    for (s.kube.namespace_items) |n| if (std.mem.eql(u8, n.name, s.namespace())) {
+                        found = true;
+                    };
+                    if (!found) s.setNamespace("");
+                }
+                // EKS: load the AWS edge in the cluster's own region.
+                if (eksRegion(s.currentServer())) |region| {
+                    if (!std.mem.eql(u8, region, s.cloud.region) and s.cloud_done.load(.acquire)) s.startCloud(s.cloud.selected_profile, region);
+                }
+            }
+            if (job.cloud) |snapshot| {
+                s.dropGraphs();
+                s.cloud.deinit();
+                s.cloud = snapshot;
+                job.cloud = null;
+                s.cloud_loading = false;
+                s.gen +%= 1;
+            }
+            s.redraw();
+            job.discard();
+        }
+    };
+
+    /// The API server URL of the current context, from the kubeconfig.
+    pub fn currentServer(s: *const State) []const u8 {
+        for (s.kube.context_items) |ctx| if (ctx.current or std.mem.eql(u8, ctx.name, s.kube.context())) return ctx.server;
+        return "";
+    }
+
+    /// Loads the current (or the given) Kubernetes context in the background.
+    pub fn startKube(s: *State, context: ?[]const u8) void {
+        if (!s.kube_done.load(.acquire)) return;
+        if (s.kube_worker) |t| t.join();
+        s.kube_worker = null;
+        const job = s.gpa.create(Job) catch return;
+        job.* = .{ .state = s, .kind = .kube };
+        if (context) |ctx| job.context = s.gpa.dupe(u8, ctx) catch null;
+        s.kube_done.store(false, .release);
+        s.kube_loading = true;
+        s.kube_worker = std.Thread.spawn(.{}, Job.run, .{job}) catch {
+            s.kube_loading = false;
+            job.discard();
+            return;
+        };
+    }
+
+    /// Loads the AWS inventory in the background (profile and region "" = defaults).
+    pub fn startCloud(s: *State, profile: []const u8, region: []const u8) void {
+        if (!s.cloud_done.load(.acquire)) return;
+        if (s.cloud_worker) |t| t.join();
+        s.cloud_worker = null;
+        const job = s.gpa.create(Job) catch return;
+        job.* = .{ .state = s, .kind = .cloud };
+        if (profile.len > 0 and region.len > 0) {
+            job.profile = s.gpa.dupe(u8, profile) catch null;
+            job.region = s.gpa.dupe(u8, region) catch null;
+        }
+        s.cloud_done.store(false, .release);
+        s.cloud_loading = true;
+        s.cloud_worker = std.Thread.spawn(.{}, Job.run, .{job}) catch {
+            s.cloud_loading = false;
+            job.discard();
+            return;
+        };
+    }
+
+    /// Kubernetes and AWS load at the same time: the slower one never holds the other back.
+    pub fn startAll(s: *State) void {
+        s.startKube(null);
+        s.startCloud("", "");
+    }
+
+    pub fn switchContext(s: *State, context: []const u8) void {
+        s.ctx_menu_open = false;
+        s.setNamespace("");
+        s.startKube(context);
+        var buf: [256]u8 = undefined;
+        s.toast(std.fmt.bufPrint(&buf, "Context → {s}", .{context}) catch "Switching context");
+    }
+
+    pub fn loading(s: *const State) bool {
+        return s.kube_loading or s.cloud_loading;
+    }
+
+    /// Redraws once a second for the clock, the sync age and toasts. Nothing else animates.
+    pub fn startTicker(s: *State) void {
+        s.ticker = std.Thread.spawn(.{}, tick, .{s}) catch null;
+    }
+
+    fn tick(s: *State) void {
+        while (!s.closing.load(.acquire)) {
+            s.io.sleep(.fromMilliseconds(1000), .awake) catch return;
+            if (s.closing.load(.acquire)) return;
+            _ = mainthread.post(s, tickMain);
+        }
+    }
+
+    fn tickMain(raw: ?*anyopaque) callconv(.c) void {
+        const s: *State = @ptrCast(@alignCast(raw));
+        if (!s.closing.load(.acquire)) s.redraw();
+    }
+};
+
+/// The AWS region of an EKS API server URL (https://<id>.gr7.<region>.eks.amazonaws.com).
+pub fn eksRegion(server: []const u8) ?[]const u8 {
+    const marker = ".eks.amazonaws.com";
+    const end = std.mem.indexOf(u8, server, marker) orelse return null;
+    const before = server[0..end];
+    const dot = std.mem.lastIndexOfScalar(u8, before, '.') orelse return null;
+    const region = before[dot + 1 ..];
+    return if (region.len > 0) region else null;
+}
+
+test "eks region from the API server URL" {
+    try std.testing.expectEqualStrings("ap-south-1", eksRegion("https://A295EB.gr7.ap-south-1.eks.amazonaws.com").?);
+    try std.testing.expect(eksRegion("https://127.0.0.1:6443") == null);
+}

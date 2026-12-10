@@ -1,0 +1,567 @@
+//! The Goldfish shell: top bar (context, namespace filter, search, sync, clock, terminal),
+//! the numbered rail, the page, the terminal drawer, and the overlays (context menu, ⌘K search,
+//! Add Cluster, toast). Contract: design-options/futuristic-ui/index.html and app.js.
+const std = @import("std");
+const myzig = @import("myzig");
+const ui = myzig.ui;
+const th = @import("ui_theme.zig");
+const app = @import("app_state.zig");
+const topology = @import("topology.zig");
+const ui_topology = @import("ui_topology.zig");
+const overview = @import("pages/overview.zig");
+const resources = @import("pages/resources.zig");
+const aws_page = @import("pages/aws_page.zig");
+const clusters = @import("pages/clusters.zig");
+const compare = @import("pages/compare.zig");
+
+const brand_icon = @embedFile("goldfish-sidebar.png");
+const rail_w: f32 = 216;
+const rail_min_w: f32 = 56;
+/// Room for the window's traffic lights in the hidden title bar.
+const lights_w: f32 = 78;
+
+pub fn view(s: *app.State, c: *ui.Context) void {
+    ui.themes.apply(c, th.theme);
+    c.title_bar_height = 44;
+    shortcuts(s, c);
+    ui.column(c, .{ .width = .fill, .height = .fill, .background = th.ink0 });
+    defer ui.end(c);
+    topBar(s, c);
+    hline(c);
+    {
+        ui.row(c, .{ .width = .fill, .grow = 1 });
+        defer ui.end(c);
+        rail(s, c);
+        vline(c);
+        mainArea(s, c);
+    }
+    if (s.ctx_menu_open) contextMenu(s, c);
+    if (s.search_open) searchOverlay(s, c);
+    if (s.add.open) clusters.addDialog(s, c);
+    if (s.toastText()) |msg| toast(c, msg);
+}
+
+fn shortcuts(s: *app.State, c: *ui.Context) void {
+    if (c.shortcut(.{ .key = 'k', .cmd = true })) {
+        s.search_open = !s.search_open;
+        s.search.set("");
+        s.search_sel = 0;
+    }
+    if (c.shortcut(.{ .key = 'j', .cmd = true }) or c.shortcut(.{ .key = '`', .ctrl = true })) s.term_open = !s.term_open;
+    if (c.shortcut(.{ .key = 'r', .cmd = true }) and !s.kube_loading) s.startKube(if (s.kube.context().len > 0) s.kube.context() else null);
+    if (c.shortcut(.{ .key = 'r', .cmd = true, .shift = true }) and !s.cloud_loading) s.startCloud(s.cloud.selected_profile, s.cloud.region);
+    for (0..9) |i| if (c.shortcut(.{ .key = @intCast('1' + i), .cmd = true })) {
+        if (i < s.kube.context_items.len) s.switchContext(s.kube.context_items[i].name);
+    };
+    if (c.shortcut(.{ .key = ui.Shortcut.escape })) {
+        if (s.search_open) s.search_open = false else if (s.ctx_menu_open) s.ctx_menu_open = false else if (s.add.open) s.add.open = false;
+    }
+}
+
+// ---------------------------------------------------------------- top bar
+
+fn topBar(s: *app.State, c: *ui.Context) void {
+    var bar = ui.div(c).row().wFull().h(44).gap(10).pr(12).itemsCenter().bg(th.ink0);
+    defer bar.end();
+    {
+        var brand = ui.div(c).row().w(if (s.rail_min) rail_min_w + lights_w else rail_w).hFull().gap(10).pl(lights_w).itemsCenter();
+        defer brand.end();
+        _ = ui.image(c, .{ .key = "goldfish-brand", .bytes = brand_icon, .size = .{ .w = 22, .h = 22 }, .radius = 5, .label = "Goldfish" });
+        if (!s.rail_min) ui.text(c, "GOLDFISH", .{ .size = 11, .weight = .bold, .mono = true, .color = th.bone });
+    }
+    // Context: name, provider, version, region.
+    {
+        const sev = clusterSev(s);
+        var ctx = ui.div(c).row().h(30).px(10).gap(9).minW(250).itemsCenter().control().bg(th.ink1).border(th.rule2).hover(th.ink2);
+        defer ctx.end();
+        if (ctx.clicked()) s.ctx_menu_open = !s.ctx_menu_open;
+        statusSquare(c, sev);
+        ui.text(c, if (s.kube.context().len > 0) s.kube.context() else "no context", .{ .size = 12, .weight = .semibold, .mono = true, .color = th.bone });
+        th.mono(c, c.print("{s} · {s}", .{ s.kube.kubernetes_version, regionText(s) }), 10.5, th.bone3);
+        th.mono(c, "▾", 10, th.bone4);
+    }
+    nsSelect(s, c);
+    {
+        var search = ui.div(c).row().h(30).w(380).px(10).gap(10).itemsCenter().justifyBetween().control().border(th.rule).hover(th.ink1);
+        defer search.end();
+        if (search.clicked()) {
+            s.search_open = true;
+            s.search.set("");
+            s.search_sel = 0;
+        }
+        th.mono(c, "Search objects, AWS, pages", 12, th.bone4);
+        kbd(c, "⌘K");
+    }
+    var spacer = ui.div(c).grow();
+    spacer.end();
+    {
+        var live = ui.div(c).row().gap(7).itemsCenter();
+        defer live.end();
+        var dot = ui.div(c).size(6, 6).bg(if (s.loading()) th.warn else th.sig);
+        dot.end();
+        const age = if (s.synced_at_ms > 0) @divTrunc(s.nowMs() - s.synced_at_ms, 1000) else 0;
+        const text = if (s.kube_loading) "SYNCING" else if (s.synced_at_ms == 0) "NOT LOADED" else c.print("LIVE · synced {d}s ago", .{age});
+        th.mono(c, text, 10.5, th.bone3);
+    }
+    {
+        const ms = s.nowMs();
+        const secs: u64 = @intCast(@divTrunc(@max(ms, 0), 1000));
+        th.mono(c, c.print("UTC {d:0>2}:{d:0>2}:{d:0>2}", .{ (secs / 3600) % 24, (secs / 60) % 60, secs % 60 }), 10.5, th.bone3);
+    }
+    {
+        var term = ui.div(c).row().h(28).px(11).gap(8).itemsCenter().control().bg(if (s.term_open) th.sig.alpha(0.12) else th.ink1).border(if (s.term_open) th.sig.alpha(0.45) else th.rule2).hover(th.ink2);
+        defer term.end();
+        if (term.clicked()) s.term_open = !s.term_open;
+        th.label(c, "Terminal", if (s.term_open) th.sig else th.bone2);
+        kbd(c, "⌃`");
+    }
+}
+
+fn kbd(c: *ui.Context, text: []const u8) void {
+    var k = ui.div(c).px(4).py(1).border(th.rule2);
+    defer k.end();
+    th.mono(c, text, 10, th.bone4);
+}
+
+fn statusSquare(c: *ui.Context, sev: topology.Sev) void {
+    var sq = ui.div(c).size(8, 8).bg(if (sev == .ok) th.ink0 else th.sevColor(sev)).border(if (sev == .ok) th.bone3 else th.sevColor(sev));
+    sq.end();
+}
+
+fn regionText(s: *const app.State) []const u8 {
+    if (app.eksRegion(s.currentServer())) |r| return r;
+    return if (s.cloud.region.len > 0) s.cloud.region else "local";
+}
+
+fn clusterSev(s: *app.State) topology.Sev {
+    const g = s.fullGraph() orelse return .ok;
+    var sev: topology.Sev = .ok;
+    for (g.issues) |iss| sev = sev.worst(iss.sev);
+    return sev;
+}
+
+fn nsSelect(s: *app.State, c: *ui.Context) void {
+    const items = s.kube.namespace_items;
+    const options = c.alloc().alloc([]const u8, items.len + 1) catch return;
+    options[0] = "all namespaces";
+    var index: usize = 0;
+    for (items, 0..) |n, i| {
+        options[i + 1] = n.name;
+        if (s.ns_len > 0 and std.mem.eql(u8, n.name, s.namespace())) index = i + 1;
+    }
+    var row = ui.div(c).row().h(30).pl(10).gap(8).itemsCenter().bg(th.ink1).border(th.rule2);
+    defer row.end();
+    th.label(c, "NS", th.bone3);
+    if (ui.select(c, &index, options, &s.ns_select, .{ .width = .{ .px = 190 }, .label = "Namespace filter" }).changed) {
+        s.setNamespace(if (index == 0) "" else options[index]);
+    }
+}
+
+// ---------------------------------------------------------------- rail
+
+const Sub = struct { label: []const u8, count: ?usize = null, sev: topology.Sev = .ok, on: bool, hit: *bool };
+
+fn rail(s: *app.State, c: *ui.Context) void {
+    var r = ui.div(c).column().w(if (s.rail_min) rail_min_w else rail_w).hFull().pt(12).pb(10).bg(th.ink0);
+    defer r.end();
+    var body = ui.div(c).column().wFull().grow().scrollY();
+    {
+        defer body.end();
+        if (section(s, c, "01", "Overview", s.route == .overview)) s.go(.overview);
+        if (section(s, c, "02", "Resources", s.route == .resources)) s.go(.resources);
+        if (!s.rail_min) for (app.res_labels, 0..) |label, i| {
+            const tab: app.ResTab = @enumFromInt(i);
+            const cnt = resCount(s, tab);
+            if (subItem(c, label, cnt.n, cnt.sev, s.route == .resources and s.res_tab == tab)) {
+                s.go(.resources);
+                s.res_tab = tab;
+            }
+        };
+        gap(c);
+        if (section(s, c, "03", "Topology", s.route == .topology)) s.go(.topology);
+        if (!s.rail_min) {
+            var n_issues: usize = 0;
+            var isev: topology.Sev = .ok;
+            if (s.fullGraph()) |g| {
+                n_issues = g.issues.len;
+                for (g.issues) |iss| isev = isev.worst(iss.sev);
+            }
+            if (subItem(c, "Chain", n_issues, isev, s.route == .topology and s.topo_tab == .chain)) {
+                s.go(.topology);
+                s.topo_tab = .chain;
+            }
+            if (subItem(c, "Compare clusters", s.kube.context_items.len, .ok, s.route == .topology and s.topo_tab == .compare)) {
+                s.go(.topology);
+                s.topo_tab = .compare;
+            }
+        }
+        gap(c);
+        if (section(s, c, "04", "AWS", s.route == .aws)) s.go(.aws);
+        if (!s.rail_min) for (app.aws_labels, 0..) |label, i| {
+            const tab: app.AwsTab = @enumFromInt(i);
+            if (subItem(c, label, awsCount(s, tab), .ok, s.route == .aws and s.aws_tab == tab)) {
+                s.go(.aws);
+                s.aws_tab = tab;
+            }
+        };
+        gap(c);
+        if (section(s, c, "05", "Clusters", s.route == .clusters)) s.go(.clusters);
+        if (!s.rail_min) {
+            if (subItem(c, "Sources", s.kube.context_items.len, .ok, s.route == .clusters)) s.go(.clusters);
+            if (subItem(c, "+ Add cluster", null, .ok, false)) {
+                s.add = .{ .open = true };
+            }
+        }
+    }
+    hline(c);
+    var foot = ui.div(c).column().wFull().px(16).pt(12).gap(4);
+    defer foot.end();
+    if (!s.rail_min) {
+        th.mono(c, if (s.kube.kubectl_found) c.print("kubectl · found", .{}) else "kubectl · missing", 10.5, if (s.kube.kubectl_found) th.bone3 else th.crit);
+        th.mono(c, if (s.cloud.aws_found) "aws · found" else "aws · missing", 10.5, if (s.cloud.aws_found) th.bone3 else th.warn);
+        th.mono(c, "read-only unless you confirm", 10.5, th.bone4);
+    }
+    var col = ui.div(c).px(0).py(6).control();
+    defer col.end();
+    if (col.clicked()) s.rail_min = !s.rail_min;
+    th.label(c, if (s.rail_min) "»" else "« Collapse", th.bone4);
+}
+
+fn gap(c: *ui.Context) void {
+    var g = ui.div(c).h(10);
+    g.end();
+}
+
+fn section(s: *app.State, c: *ui.Context, ix: []const u8, label: []const u8, on: bool) bool {
+    var h = ui.div(c).row().wFull().gap(10).px(16).py(8).itemsCenter().control().hover(th.ink1);
+    defer h.end();
+    const clicked = h.clicked();
+    th.mono(c, ix, 10.5, if (on) th.sig else th.bone4);
+    if (!s.rail_min) th.label(c, label, if (on) th.bone else th.bone3);
+    return clicked;
+}
+
+fn subItem(c: *ui.Context, label: []const u8, count: ?usize, sev: topology.Sev, on: bool) bool {
+    var row = ui.div(c).row().wFull().pl(42).pr(14).py(5).itemsCenter().justifyBetween().control().bg(if (on) th.ink2 else th.ink0).hover(th.ink1);
+    defer row.end();
+    const clicked = row.clicked();
+    if (on) {
+        var tick = ui.div(c).absolute().offset(16, 10).size(16, 1).bg(th.sig);
+        tick.end();
+    }
+    ui.text(c, label, .{ .size = 12.5, .color = if (on) th.bone else th.bone3 });
+    if (count) |n| th.mono(c, c.print("{d}", .{n}), 10.5, if (sev == .ok) th.bone4 else th.sevColor(sev));
+    return clicked;
+}
+
+const Count = struct { n: usize, sev: topology.Sev = .ok };
+
+fn resCount(s: *app.State, tab: app.ResTab) Count {
+    const k = &s.kube;
+    var n: usize = 0;
+    var sev: topology.Sev = .ok;
+    switch (tab) {
+        .pods => for (k.pod_items) |p| if (s.inNamespace(p.namespace)) {
+            n += 1;
+            if (p.oom_killed or p.status_reason.len > 0) sev = sev.worst(.crit) else if (p.ready_containers < p.containers) sev = sev.worst(.warn);
+        },
+        .nodes => {
+            n = k.node_items.len;
+            for (k.node_items) |node| if (!node.ready or node.pressure.len > 0) {
+                sev = sev.worst(.warn);
+            };
+        },
+        .namespaces => n = if (s.ns_len == 0) k.namespace_items.len else 1,
+        .network => {
+            for (k.network_items) |x| if (s.inNamespace(x.namespace) and std.mem.eql(u8, x.kind, "Service")) {
+                n += 1;
+            };
+            for (k.ingress_items) |x| if (s.inNamespace(x.namespace)) {
+                n += 1;
+            };
+        },
+        .configmaps => for (k.config_map_items) |x| if (s.inNamespace(x.namespace)) {
+            n += 1;
+        },
+        .secrets => for (k.secret_items) |x| if (s.inNamespace(x.namespace)) {
+            n += 1;
+        },
+        .events => for (k.event_items) |x| if (s.inNamespace(x.namespace) and std.mem.eql(u8, x.event_type, "Warning")) {
+            n += 1;
+            sev = .warn;
+        },
+        .storage => for (k.storage_items) |x| if (std.mem.eql(u8, x.kind, "PersistentVolumeClaim") and s.inNamespace(x.namespace)) {
+            n += 1;
+        },
+        .autoscaling => for (k.autoscaler_items) |x| if (s.inNamespace(x.namespace)) {
+            n += 1;
+        },
+        .workloads => for (k.workload_items) |x| if (s.inNamespace(x.namespace) and !std.mem.eql(u8, x.kind, "ReplicaSet")) {
+            n += 1;
+            if (x.ready < x.desired) sev = sev.worst(.warn);
+        },
+    }
+    return .{ .n = n, .sev = sev };
+}
+
+fn awsCount(s: *const app.State, tab: app.AwsTab) usize {
+    const inv = &s.cloud.inventory;
+    return switch (tab) {
+        .lb => inv.load_balancers.len,
+        .tg => inv.target_groups.len,
+        .acm => inv.certificates.len,
+        .net => inv.subnets.len,
+        .dns => inv.records.len,
+    };
+}
+
+// ---------------------------------------------------------------- main area
+
+fn mainArea(s: *app.State, c: *ui.Context) void {
+    ui.column(c, .{ .width = .fill, .height = .fill, .grow = 1 });
+    defer ui.end(c);
+    if (s.term_open) {
+        s.terminals.ensureTab();
+        var split = ui.split(c, &s.term_split, .{ .vertical = true, .percent = true, .min = 140 });
+        page(s, c);
+        split.second();
+        drawer(s, c);
+        _ = split.end();
+    } else page(s, c);
+}
+
+fn page(s: *app.State, c: *ui.Context) void {
+    if (s.route == .topology and s.topo_tab == .chain) {
+        ui_topology.draw(s, c);
+        return;
+    }
+    ui.scroll(c, .{ .width = .fill, .height = .fill, .padding = .{ .top = 22, .left = 28, .right = 28, .bottom = 48 }, .gap = 0, .background = th.ink0 });
+    defer ui.end(c);
+    switch (s.route) {
+        .overview => overview.draw(s, c),
+        .resources => resources.draw(s, c),
+        .topology => compare.draw(s, c),
+        .aws => aws_page.draw(s, c),
+        .clusters => clusters.draw(s, c),
+    }
+}
+
+fn drawer(s: *app.State, c: *ui.Context) void {
+    ui.column(c, .{ .width = .fill, .height = .fill, .background = th.ink0 });
+    defer ui.end(c);
+    {
+        var head = ui.div(c).row().wFull().h(32).gap(8).px(10).itemsCenter().bg(th.ink0).border(th.rule);
+        defer head.end();
+        s.terminals.tabsView(c);
+        var spacer = ui.div(c).grow();
+        spacer.end();
+        th.mono(c, "TABS · DRAG THE DIVIDER TO RESIZE · ⌃C STOPS", 10, th.bone4);
+        var hide = ui.div(c).px(8).py(4).control().hover(th.ink2);
+        if (hide.clicked()) s.term_open = false;
+        th.mono(c, "▾", 12, th.bone3);
+        hide.end();
+    }
+    ui.column(c, .{ .width = .fill, .grow = 1, .background = th.ink0 });
+    s.terminals.terminalView(c);
+    ui.end(c);
+}
+
+// ---------------------------------------------------------------- overlays
+
+fn contextMenu(s: *app.State, c: *ui.Context) void {
+    var menu = ui.div(c).absolute().offset((if (s.rail_min) rail_min_w + lights_w else rail_w) + 10, 42).w(380).column().py(6).bg(th.ink1).border(th.rule2);
+    defer menu.end();
+    _ = menu.interaction();
+    for (s.kube.context_items, 0..) |ctx, i| {
+        const on = std.mem.eql(u8, ctx.name, s.kube.context());
+        var row = ui.div(c).row().wFull().gap(10).px(14).py(9).itemsCenter().control().hover(th.ink2);
+        defer row.end();
+        if (row.clicked()) s.switchContext(ctx.name);
+        statusSquare(c, .ok);
+        var col = ui.div(c).column().grow().gap(3);
+        ui.text(c, ctx.name, .{ .size = 12, .mono = true, .color = if (on) th.sig else th.bone });
+        th.mono(c, if (ctx.server.len > 0) ctx.server else ctx.cluster, 10, th.bone4);
+        col.end();
+        if (i < 9) th.mono(c, c.print("⌘{d}", .{i + 1}), 10, th.bone4);
+    }
+    var line = ui.div(c).wFull().h(1).bg(th.rule);
+    line.end();
+    var add = ui.div(c).row().wFull().gap(10).px(14).py(9).itemsCenter().control().hover(th.ink2);
+    if (add.clicked()) {
+        s.ctx_menu_open = false;
+        s.add = .{ .open = true };
+    }
+    th.mono(c, "+", 12, th.sig);
+    ui.text(c, "Add cluster · kubeconfig file, scan, or EKS discovery", .{ .size = 12, .mono = true, .color = th.bone2 });
+    add.end();
+    var manage = ui.div(c).row().wFull().gap(10).px(14).py(9).itemsCenter().control().hover(th.ink2);
+    defer manage.end();
+    if (manage.clicked()) s.go(.clusters);
+    th.mono(c, "≡", 12, th.bone3);
+    ui.text(c, "Manage sources · paths and context names only", .{ .size = 12, .mono = true, .color = th.bone2 });
+}
+
+fn toast(c: *ui.Context, msg: []const u8) void {
+    var layer = ui.div(c).absolute().wFull().hFull().column().itemsCenter().justifyEnd().pb(26);
+    defer layer.end();
+    var t = ui.div(c).px(12).py(8).bg(th.bone);
+    defer t.end();
+    ui.text(c, msg, .{ .size = 11, .weight = .semibold, .mono = true, .color = th.ink0 });
+}
+
+const Hit = struct { kind: []const u8, icon: ?[]const u8, name: []const u8, sev: topology.Sev, action: union(enum) { route: app.Route, res: app.ResTab, aws: app.AwsTab, compare, add, terminal, context: []const u8, issue: []const u8, node: []const u8 } };
+
+fn searchOverlay(s: *app.State, c: *ui.Context) void {
+    var back = ui.div(c).absolute().wFull().hFull().column().itemsCenter().pt(110).bg(th.ink0.alpha(0.74));
+    defer back.end();
+    if (back.clicked()) s.search_open = false;
+    var dlg = ui.div(c).column().w(640).bg(th.ink1).border(th.rule2);
+    defer dlg.end();
+    _ = dlg.interaction();
+    {
+        var sq = ui.div(c).row().wFull().gap(10).px(14).h(48).itemsCenter().border(th.rule);
+        defer sq.end();
+        th.label(c, "Find", th.bone3);
+        _ = ui.textField(c, &s.search, .{ .placeholder = "pod, service, ALB, certificate, page", .width = .fill });
+        kbd(c, "esc");
+    }
+    const hits = searchHits(s, c);
+    if (c.shortcut(.{ .key = ui.Shortcut.down })) s.search_sel = @min(s.search_sel + 1, if (hits.len > 0) hits.len - 1 else 0);
+    if (c.shortcut(.{ .key = ui.Shortcut.up })) s.search_sel -|= 1;
+    var picked: ?Hit = null;
+    if (c.shortcut(.{ .key = ui.Shortcut.enter }) and s.search_sel < hits.len) picked = hits[s.search_sel];
+    {
+        var list = ui.div(c).column().wFull().maxH(460).scrollY().py(6);
+        defer list.end();
+        if (hits.len == 0) {
+            var none = ui.div(c).px(14).py(14);
+            th.mono(c, "No match. Try a pod, service, ALB, or certificate name.", 11, th.bone3);
+            none.end();
+        }
+        for (hits, 0..) |h, i| {
+            var row = ui.div(c).row().wFull().gap(12).px(14).py(8).itemsCenter().control().bg(if (i == s.search_sel) th.ink3 else th.ink1).hover(th.ink2);
+            defer row.end();
+            if (row.clicked()) picked = h;
+            var kcol = ui.div(c).row().w(130).gap(6).itemsCenter();
+            if (h.icon) |name| ui.icon(c, name, .{ .size = 12, .color = th.bone3 });
+            th.label(c, h.kind, th.bone4);
+            kcol.end();
+            var ncol = ui.div(c).grow().clip();
+            ui.text(c, h.name, .{ .size = 12, .mono = true, .color = if (h.sev == .ok) th.bone2 else th.sevColor(h.sev) });
+            ncol.end();
+            if (i == s.search_sel) th.label(c, switch (h.action) {
+                .issue, .node => "Trace →",
+                else => "Open →",
+            }, th.sig);
+        }
+    }
+    {
+        var foot = ui.div(c).row().wFull().gap(16).px(14).py(9).border(th.rule);
+        defer foot.end();
+        th.mono(c, "↑↓ move", 10, th.bone4);
+        th.mono(c, "⏎ open", 10, th.bone4);
+        th.mono(c, "objects open in the chain", 10, th.bone4);
+    }
+    if (picked) |h| {
+        s.search_open = false;
+        switch (h.action) {
+            .route => |r| s.go(r),
+            .res => |t| {
+                s.go(.resources);
+                s.res_tab = t;
+            },
+            .aws => |t| {
+                s.go(.aws);
+                s.aws_tab = t;
+            },
+            .compare => {
+                s.go(.topology);
+                s.topo_tab = .compare;
+            },
+            .add => s.add = .{ .open = true },
+            .terminal => s.term_open = true,
+            .context => |name| s.switchContext(name),
+            .issue => |id| s.traceIssue(id),
+            .node => |id| s.trace(id),
+        }
+    }
+}
+
+/// Pages, actions, contexts, issues, and every object in the chain; names that start with the
+/// first word rank first.
+fn searchHits(s: *app.State, c: *ui.Context) []const Hit {
+    var out: std.ArrayList(Hit) = .empty;
+    const a = c.alloc();
+    const q = std.mem.trim(u8, s.search.text(), " \t");
+    var lower_buf: [128]u8 = undefined;
+    const ql = std.ascii.lowerString(lower_buf[0..@min(q.len, lower_buf.len)], q[0..@min(q.len, lower_buf.len)]);
+    const pages = [_]struct { []const u8, Hit }{
+        .{ "overview", .{ .kind = "Page", .icon = null, .name = "Overview", .sev = .ok, .action = .{ .route = .overview } } },
+        .{ "topology chain", .{ .kind = "Page", .icon = null, .name = "Topology · Chain", .sev = .ok, .action = .{ .route = .topology } } },
+        .{ "topology compare clusters", .{ .kind = "Page", .icon = null, .name = "Topology · Compare clusters", .sev = .ok, .action = .compare } },
+        .{ "clusters sources", .{ .kind = "Page", .icon = null, .name = "Clusters · Sources", .sev = .ok, .action = .{ .route = .clusters } } },
+        .{ "add cluster", .{ .kind = "Action", .icon = null, .name = "Add cluster", .sev = .ok, .action = .add } },
+        .{ "open terminal", .{ .kind = "Action", .icon = null, .name = "Open terminal", .sev = .ok, .action = .terminal } },
+    };
+    for (pages) |p| if (matches(p[0], ql)) out.append(a, p[1]) catch {};
+    for (app.res_labels, 0..) |label, i| {
+        const key = c.print("resources {s}", .{label});
+        if (matches(key, ql)) out.append(a, .{ .kind = "Page", .icon = null, .name = c.print("Resources · {s}", .{label}), .sev = .ok, .action = .{ .res = @enumFromInt(i) } }) catch {};
+    }
+    for (app.aws_labels, 0..) |label, i| {
+        const key = c.print("aws {s}", .{label});
+        if (matches(key, ql)) out.append(a, .{ .kind = "Page", .icon = null, .name = c.print("AWS · {s}", .{label}), .sev = .ok, .action = .{ .aws = @enumFromInt(i) } }) catch {};
+    }
+    for (s.kube.context_items) |ctx| {
+        if (matches(c.print("context {s}", .{ctx.name}), ql)) out.append(a, .{ .kind = "Context", .icon = null, .name = ctx.name, .sev = .ok, .action = .{ .context = ctx.name } }) catch {};
+    }
+    if (s.fullGraph()) |g| {
+        for (g.issues) |iss| if (ql.len == 0 or matches(iss.title, ql)) out.append(a, .{ .kind = "Issue", .icon = null, .name = iss.title, .sev = iss.sev, .action = .{ .issue = iss.id } }) catch {};
+        if (ql.len > 0) {
+            var first: std.ArrayList(Hit) = .empty;
+            var rest: std.ArrayList(Hit) = .empty;
+            const lead = if (std.mem.indexOfScalar(u8, ql, ' ')) |sp| ql[0..sp] else ql;
+            for (g.nodes) |*n| {
+                const hay = c.print("{s} {s} {s}", .{ n.kind.label(), n.title, n.namespace });
+                if (!matches(hay, ql)) continue;
+                const hit: Hit = .{ .kind = n.kind.label(), .icon = n.kind.icon(), .name = if (n.namespace.len > 0) c.print("{s}  · ns/{s}", .{ n.title, n.namespace }) else n.title, .sev = n.sev, .action = .{ .node = n.id } };
+                var tl: [128]u8 = undefined;
+                const title_l = std.ascii.lowerString(tl[0..@min(n.title.len, tl.len)], n.title[0..@min(n.title.len, tl.len)]);
+                if (std.mem.startsWith(u8, title_l, lead)) first.append(a, hit) catch {} else rest.append(a, hit) catch {};
+                if (first.items.len + rest.items.len >= 60) break;
+            }
+            out.insertSlice(a, 0, first.items) catch {};
+            out.appendSlice(a, rest.items) catch {};
+        }
+    }
+    if (out.items.len > 60) out.items.len = 60;
+    if (s.search_sel >= out.items.len) s.search_sel = if (out.items.len > 0) out.items.len - 1 else 0;
+    return out.items;
+}
+
+/// Every word of `q` (lowercase) appears in `hay` (any case).
+fn matches(hay: []const u8, q: []const u8) bool {
+    if (q.len == 0) return true;
+    var words = std.mem.tokenizeScalar(u8, q, ' ');
+    while (words.next()) |w| if (!containsIgnoreCase(hay, w)) return false;
+    return true;
+}
+
+fn containsIgnoreCase(hay: []const u8, needle: []const u8) bool {
+    if (needle.len > hay.len) return false;
+    var i: usize = 0;
+    while (i + needle.len <= hay.len) : (i += 1) {
+        if (std.ascii.eqlIgnoreCase(hay[i .. i + needle.len], needle)) return true;
+    }
+    return false;
+}
+
+pub fn hline(c: *ui.Context) void {
+    var d = ui.div(c).wFull().h(1).bg(th.rule);
+    d.end();
+}
+
+pub fn vline(c: *ui.Context) void {
+    var d = ui.div(c).w(1).hFull().bg(th.rule);
+    d.end();
+}
