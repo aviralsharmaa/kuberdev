@@ -1,0 +1,1 @@
+{"kind":"CronJobList","items":[{"metadata":{"name":"report","namespace":"shop"},"spec":{"schedule":"0 * * * *","suspend":false,"jobTemplate":{"spec":{"template":{"spec":{"containers":[{"name":"report","image":"report:3"}]}}}}},"status":{"active":[{"kind":"Job","name":"report-29400060"}]}}]}

@@ -92,4 +92,16 @@ pub fn build(b: *std.Build) void {
     const run_terminal_tests = b.addRunArtifact(terminal_tests);
     run_terminal_tests.setEnvironmentVariable("MYZIG_GHOSTTY_VT", "resources/libghostty-vt.dylib");
     b.step("test-terminal", "Run native PTY and Ghostty terminal tests").dependOn(&run_terminal_tests.step);
+
+    // Read-only live measurement of the Kubernetes loader: `zig build load-report -- <context>`.
+    // Debug parsing is several times slower than the shipped app, so Debug builds use ReleaseSafe.
+    const load_report = b.addExecutable(.{ .name = "goldfish-load-report", .root_module = b.createModule(.{
+        .root_source_file = b.path("src/load_report.zig"),
+        .target = target,
+        .optimize = if (optimize == .debug) .safe else optimize,
+        .link_libc = true,
+    }) });
+    const run_load_report = b.addRunArtifact(load_report);
+    run_load_report.addPassthruArgs();
+    b.step("load-report", "Load one Kubernetes context read-only and print counts, issues and timings").dependOn(&run_load_report.step);
 }

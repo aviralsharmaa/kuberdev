@@ -346,6 +346,57 @@ pub fn hostedZones(allocator: Allocator, input: []const u8) ![]model.HostedZone 
     return result.toOwnedSlice(allocator);
 }
 
+/// Alias A/AAAA and CNAME records of one hosted zone (`route53 list-resource-record-sets`):
+/// the evidence that a hostname points at a load balancer. Names and targets lose their
+/// trailing dot and Route 53's octal escapes ("\\052" is "*").
+pub fn resourceRecords(allocator: Allocator, input: []const u8, zone_id: []const u8, zone_name: []const u8) ![]model.ResourceRecord {
+    const root = try parse(allocator, input);
+    const source = arrayAt(root, &.{"ResourceRecordSets"}) orelse &.{};
+    const clean_zone = try dnsName(allocator, zone_name);
+    var result: std.ArrayList(model.ResourceRecord) = .empty;
+    for (source) |item| {
+        if (!isObject(item)) continue;
+        const name = stringAt(item, &.{"Name"}) orelse continue;
+        const record_type = stringAt(item, &.{"Type"}) orelse continue;
+        const is_address = std.mem.eql(u8, record_type, "A") or std.mem.eql(u8, record_type, "AAAA");
+        if (is_address) {
+            const target = stringAt(item, &.{ "AliasTarget", "DNSName" }) orelse continue;
+            try result.append(allocator, .{ .zone_id = zone_id, .zone_name = clean_zone, .name = try dnsName(allocator, name), .record_type = record_type, .target = try dnsName(allocator, target), .alias = true });
+        } else if (std.mem.eql(u8, record_type, "CNAME")) {
+            const alias_target = stringAt(item, &.{ "AliasTarget", "DNSName" });
+            const values = arrayAt(item, &.{"ResourceRecords"}) orelse &.{};
+            const target = alias_target orelse (if (values.len > 0) stringAt(values[0], &.{"Value"}) else null) orelse continue;
+            try result.append(allocator, .{ .zone_id = zone_id, .zone_name = clean_zone, .name = try dnsName(allocator, name), .record_type = record_type, .target = try dnsName(allocator, target), .alias = alias_target != null });
+        }
+    }
+    return result.toOwnedSlice(allocator);
+}
+
+/// A DNS name without its trailing dot, with Route 53 "\\ddd" octal escapes decoded.
+pub fn dnsName(allocator: Allocator, raw: []const u8) ![]const u8 {
+    const trimmed = if (std.mem.endsWith(u8, raw, ".")) raw[0 .. raw.len - 1] else raw;
+    if (std.mem.indexOfScalar(u8, trimmed, '\\') == null) return trimmed;
+    var out: std.ArrayList(u8) = try .initCapacity(allocator, trimmed.len);
+    var i: usize = 0;
+    while (i < trimmed.len) : (i += 1) {
+        if (trimmed[i] == '\\' and i + 4 <= trimmed.len) {
+            if (std.fmt.parseInt(u8, trimmed[i + 1 .. i + 4], 8)) |byte| {
+                out.appendAssumeCapacity(byte);
+                i += 3;
+                continue;
+            } else |_| {}
+        }
+        out.appendAssumeCapacity(trimmed[i]);
+    }
+    return out.items;
+}
+
+/// Load balancer ARNs a regional web ACL protects (`wafv2 list-resources-for-web-acl`).
+pub fn webAclResourceArns(allocator: Allocator, input: []const u8) ![]const []const u8 {
+    const root = try parse(allocator, input);
+    return stringArrayAt(allocator, root, &.{"ResourceArns"});
+}
+
 pub const parseProfiles = profiles;
 pub const parseRegionText = regionText;
 pub const acmCertificates = certificates;

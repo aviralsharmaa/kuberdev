@@ -1,0 +1,1 @@
+{"ResourceArns":["arn:aws:elasticloadbalancing:ap-south-1:123:loadbalancer/app/k8s-public-abc/123","arn:aws:elasticloadbalancing:ap-south-1:123:loadbalancer/app/k8s-admin-def/456"]}

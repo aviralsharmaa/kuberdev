@@ -1,0 +1,1 @@
+{"kind":"ConfigMapList","items":[{"metadata":{"name":"api-config","namespace":"shop","creationTimestamp":"2026-01-01T00:00:00Z"},"data":{"mode":"CONFIG-VALUE-MUST-NOT-BE-KEPT","feature.flags":"{\"nested\":\"json\"}"},"binaryData":{"logo.png":"iVBORw0KGgo="}},{"metadata":{"name":"empty","namespace":"shop"}}]}

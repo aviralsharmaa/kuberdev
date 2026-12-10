@@ -3,6 +3,14 @@ const process = @import("process.zig");
 const parser = @import("kube_parser.zig");
 const model = @import("kube_model.zig");
 
+/// How long one kubectl request took, for diagnostics (`zig build load-report`).
+pub const Timing = struct {
+    label: []const u8,
+    ms: i64,
+    bytes: usize,
+    ok: bool,
+};
+
 pub const Snapshot = struct {
     arena: std.heap.ArenaAllocator,
     kubectl_found: bool = false,
@@ -39,6 +47,8 @@ pub const Snapshot = struct {
     node_metrics: []const model.NodeMetric = &.{},
     alerts: []const model.Alert = &.{},
     vpa_available: bool = false,
+    /// One entry per kubectl request of the last load, in request order.
+    timings: []const Timing = &.{},
 
     pub fn init(gpa: std.mem.Allocator) Snapshot {
         return .{ .arena = .init(gpa) };
@@ -82,6 +92,152 @@ pub fn loadForCancelable(gpa: std.mem.Allocator, io: std.Io, context: []const u8
     return loadContext(gpa, io, context, cancel);
 }
 
+/// The most recent events a snapshot keeps.
+pub const max_events = 2000;
+
+const list_request_timeout = "30s";
+const list_process_timeout_ms: i64 = 35_000;
+/// `/version` decides whether the API server answers at all. When it fails, every other
+/// request is stopped, so an unreachable context fails in about ten seconds.
+const probe_request_timeout = "8s";
+const probe_process_timeout_ms: i64 = 10_000;
+
+const Resource = enum {
+    version,
+    pods,
+    replica_sets,
+    config_maps,
+    deployments,
+    events,
+    nodes,
+    jobs,
+    cron_jobs,
+    endpoint_slices,
+    services,
+    ingresses,
+    pod_metrics,
+    target_group_bindings,
+    stateful_sets,
+    daemon_sets,
+    persistent_volumes,
+    persistent_volume_claims,
+    storage_classes,
+    hpas,
+    vpas,
+    node_metrics,
+    namespaces,
+    secrets,
+    helm_secrets,
+};
+
+const Request = struct {
+    resource: Resource,
+    label: []const u8,
+    /// kubectl arguments after `--context` and `--request-timeout`. Read-only `get` only.
+    args: []const []const u8,
+    request_timeout: []const u8 = list_request_timeout,
+    process_timeout_ms: i64 = list_process_timeout_ms,
+    /// A 404 means the API is not installed: an empty list, not an issue (unless `missing_note`).
+    optional: bool = false,
+    missing_note: []const u8 = "",
+    /// kubectl can echo the objects it formats on stderr (template errors): only an
+    /// "Error from server" line is ever surfaced, and the buffers are zeroed before freeing.
+    sensitive: bool = false,
+};
+
+fn raw(comptime api_path: []const u8) []const []const u8 {
+    return &.{ "get", "--raw", api_path };
+}
+
+const metrics_note = "metrics.k8s.io is not served; install Metrics Server for live CPU and memory usage";
+
+/// Every request of one load. They all run at once, one thread each; Secrets are never fetched
+/// raw: kubectl formats them and only metadata columns reach Goldfish.
+const requests = [_]Request{
+    .{ .resource = .version, .label = "Kubernetes version", .args = raw("/version"), .request_timeout = probe_request_timeout, .process_timeout_ms = probe_process_timeout_ms },
+    .{ .resource = .pods, .label = "Pods", .args = raw("/api/v1/pods") },
+    .{ .resource = .replica_sets, .label = "ReplicaSets", .args = raw("/apis/apps/v1/replicasets") },
+    .{ .resource = .config_maps, .label = "ConfigMaps", .args = raw("/api/v1/configmaps") },
+    .{ .resource = .deployments, .label = "Deployments", .args = raw("/apis/apps/v1/deployments") },
+    .{ .resource = .events, .label = "Events", .args = raw("/api/v1/events") },
+    .{ .resource = .nodes, .label = "Nodes", .args = raw("/api/v1/nodes") },
+    .{ .resource = .jobs, .label = "Jobs", .args = raw("/apis/batch/v1/jobs") },
+    .{ .resource = .cron_jobs, .label = "CronJobs", .args = raw("/apis/batch/v1/cronjobs") },
+    .{ .resource = .endpoint_slices, .label = "EndpointSlices", .args = raw("/apis/discovery.k8s.io/v1/endpointslices") },
+    .{ .resource = .services, .label = "Services", .args = raw("/api/v1/services") },
+    .{ .resource = .ingresses, .label = "Ingresses", .args = raw("/apis/networking.k8s.io/v1/ingresses") },
+    .{ .resource = .pod_metrics, .label = "Pod metrics", .args = raw("/apis/metrics.k8s.io/v1beta1/pods"), .optional = true, .missing_note = metrics_note },
+    .{ .resource = .target_group_bindings, .label = "TargetGroupBindings", .args = raw("/apis/elbv2.k8s.aws/v1beta1/targetgroupbindings"), .optional = true },
+    .{ .resource = .stateful_sets, .label = "StatefulSets", .args = raw("/apis/apps/v1/statefulsets") },
+    .{ .resource = .daemon_sets, .label = "DaemonSets", .args = raw("/apis/apps/v1/daemonsets") },
+    .{ .resource = .persistent_volumes, .label = "PersistentVolumes", .args = raw("/api/v1/persistentvolumes") },
+    .{ .resource = .persistent_volume_claims, .label = "PersistentVolumeClaims", .args = raw("/api/v1/persistentvolumeclaims") },
+    .{ .resource = .storage_classes, .label = "StorageClasses", .args = raw("/apis/storage.k8s.io/v1/storageclasses") },
+    .{ .resource = .hpas, .label = "Horizontal Pod Autoscalers", .args = raw("/apis/autoscaling/v2/horizontalpodautoscalers") },
+    .{ .resource = .vpas, .label = "Vertical Pod Autoscalers", .args = raw("/apis/autoscaling.k8s.io/v1/verticalpodautoscalers"), .optional = true },
+    .{ .resource = .node_metrics, .label = "Node metrics", .args = raw("/apis/metrics.k8s.io/v1beta1/nodes"), .optional = true },
+    .{ .resource = .namespaces, .label = "Namespaces", .args = raw("/api/v1/namespaces") },
+    // Helm keeps every release revision in a large Secret. kubectl's template would download them
+    // all (about 10 s on a 600-Secret cluster), so those come from the server-rendered table,
+    // which never carries Secret contents, and the template handles the rest.
+    .{ .resource = .secrets, .label = "Secret metadata", .args = &.{ "get", "secrets", "--all-namespaces", "--field-selector=type!=helm.sh/release.v1", "-o", "go-template=" ++ parser.secret_template }, .sensitive = true },
+    .{ .resource = .helm_secrets, .label = "Helm release Secret metadata", .args = &.{ "get", "secrets", "--all-namespaces", "--field-selector=type=helm.sh/release.v1", "--no-headers" }, .sensitive = true },
+};
+
+fn requestIndex(comptime resource: Resource) usize {
+    return comptime for (requests, 0..) |request, index| {
+        if (request.resource == resource) break index;
+    } else @compileError("no request for " ++ @tagName(resource));
+}
+
+const Failure = struct {
+    err: anyerror,
+    /// kubectl's own explanation, "" when unavailable.
+    message: []const u8 = "",
+    not_found: bool = false,
+};
+
+const Output = union(enum) {
+    none,
+    version: []const u8,
+    nodes: []const model.Node,
+    pods: []model.Pod,
+    namespaces: []const model.Namespace,
+    network: []const model.Network,
+    ingresses: parser.IngressList,
+    endpoint_slices: []const model.EndpointSlice,
+    workloads: []const model.Workload,
+    events: []const model.Event,
+    config_maps: []const model.ConfigMap,
+    secrets: []const model.Secret,
+    storage: []const model.Storage,
+    autoscalers: []const model.Autoscaler,
+    target_group_bindings: []const model.TargetGroupBinding,
+    pod_metrics: []model.PodMetric,
+    node_metrics: []model.NodeMetric,
+};
+
+const Job = struct {
+    request: *const Request,
+    output: Output = .none,
+    failure: ?Failure = null,
+    elapsed_ms: i64 = 0,
+    bytes: usize = 0,
+};
+
+const Shared = struct {
+    gpa: std.mem.Allocator,
+    io: std.Io,
+    /// The snapshot arena: thread-safe, and every job parses straight into it.
+    arena: std.mem.Allocator,
+    kubectl: []const u8,
+    context: []const u8,
+    now_unix: i64,
+    cancel: ?*const std.atomic.Value(bool),
+    /// Set when `/version` fails: the API server is unreachable, so the other jobs stop.
+    abort: std.atomic.Value(bool) = .init(false),
+};
+
 fn loadContext(gpa: std.mem.Allocator, io: std.Io, requested_context: ?[]const u8, cancel: ?*const std.atomic.Value(bool)) Snapshot {
     var snapshot = Snapshot.init(gpa);
     if (isCancelled(cancel)) return snapshot;
@@ -89,159 +245,222 @@ fn loadContext(gpa: std.mem.Allocator, io: std.Io, requested_context: ?[]const u
         setIssue(&snapshot, "kubectl was not found in standard macOS locations");
         return snapshot;
     };
-    const kubectl = kubectl_location.path();
     snapshot.tool_location = kubectl_location;
     snapshot.kubectl_found = true;
-    const arena = snapshot.arena.allocator();
+    loadWith(&snapshot, gpa, io, snapshot.toolPath(), requested_context, cancel);
+    return snapshot;
+}
 
-    if (run(gpa, io, kubectl, &.{ "config", "view", "-o", "json" })) |output| {
+fn loadWith(snapshot: *Snapshot, gpa: std.mem.Allocator, io: std.Io, kubectl: []const u8, requested_context: ?[]const u8, cancel: ?*const std.atomic.Value(bool)) void {
+    const arena = snapshot.arena.allocator();
+    const started = std.Io.Clock.awake.now(io);
+    defer snapshot.load_ms = started.durationTo(std.Io.Clock.awake.now(io)).toMilliseconds();
+    snapshot.loaded_at_unix = std.Io.Clock.real.now(io).toSeconds();
+
+    if (runLocal(gpa, io, kubectl, &.{ "config", "view", "-o", "json" })) |output| {
         defer gpa.free(output);
         snapshot.context_items = parser.contexts(arena, output) catch &.{};
         snapshot.contexts = snapshot.context_items.len;
         if (requested_context) |requested| {
-            if (requested.len > 0) setContext(&snapshot, requested);
+            if (requested.len > 0) setContext(snapshot, requested);
         } else for (snapshot.context_items) |item| if (item.current) {
-            setContext(&snapshot, item.name);
+            setContext(snapshot, item.name);
             break;
         };
-    } else |err| recordIssue(&snapshot, "Kubeconfig contexts", err);
+    } else |err| recordIssue(snapshot, "Kubeconfig contexts", err);
 
     if (snapshot.context().len == 0) {
-        if (run(gpa, io, kubectl, &.{ "config", "current-context" })) |output| {
+        if (runLocal(gpa, io, kubectl, &.{ "config", "current-context" })) |output| {
             defer gpa.free(output);
-            setContext(&snapshot, std.mem.trim(u8, output, " \t\r\n"));
+            setContext(snapshot, std.mem.trim(u8, output, " \t\r\n"));
         } else |err| {
-            setIssue(&snapshot, @errorName(err));
-            return snapshot;
+            setIssue(snapshot, @errorName(err));
+            return;
         }
     }
     if (snapshot.context().len == 0) {
-        setIssue(&snapshot, "No current Kubernetes context is configured");
-        return snapshot;
+        setIssue(snapshot, "No current Kubernetes context is configured");
+        return;
     }
+    if (isCancelled(cancel)) return;
 
-    const context = snapshot.context();
-    if (isCancelled(cancel)) return snapshot;
-    if (runContext(gpa, io, kubectl, context, "15s", &.{ "get", "--raw", "/version" })) |output| {
-        defer gpa.free(output);
-        snapshot.kubernetes_version = parser.version(arena, output) catch |err| blk: {
-            recordIssue(&snapshot, "Kubernetes version", err);
-            break :blk "Unknown";
-        };
-    } else |err| recordIssue(&snapshot, "Kubernetes version", err);
-    if (isCancelled(cancel)) return snapshot;
-    if (runContext(gpa, io, kubectl, context, "15s", &.{ "get", "nodes", "-o", "json" })) |output| {
-        defer gpa.free(output);
-        snapshot.node_items = parser.nodes(arena, output) catch |err| blk: {
-            recordIssue(&snapshot, "Nodes decode", err);
-            break :blk &.{};
-        };
-    } else |err| recordIssue(&snapshot, "Nodes", err);
-    if (isCancelled(cancel)) return snapshot;
-    if (runContext(gpa, io, kubectl, context, "20s", &.{ "get", "pods", "--all-namespaces", "-o", "json" })) |output| {
-        defer gpa.free(output);
-        snapshot.pod_items = parser.pods(arena, output) catch |err| blk: {
-            recordIssue(&snapshot, "Pods decode", err);
-            break :blk &.{};
-        };
-    } else |err| recordIssue(&snapshot, "Pods", err);
-    if (isCancelled(cancel)) return snapshot;
-    if (runContext(gpa, io, kubectl, context, "15s", &.{ "get", "namespaces", "-o", "json" })) |output| {
-        defer gpa.free(output);
-        snapshot.namespace_items = parser.namespaces(arena, output) catch |err| blk: {
-            recordIssue(&snapshot, "Namespaces decode", err);
-            break :blk &.{};
-        };
-    } else |err| recordIssue(&snapshot, "Namespaces", err);
-    if (isCancelled(cancel)) return snapshot;
-    if (runContext(gpa, io, kubectl, context, "20s", &.{ "get", "services,ingresses", "--all-namespaces", "-o", "json" })) |output| {
-        defer gpa.free(output);
-        snapshot.network_items = parser.network(arena, output) catch |err| blk: {
-            recordIssue(&snapshot, "Network decode", err);
-            break :blk &.{};
-        };
-    } else |err| recordIssue(&snapshot, "Network", err);
-    parser.attachServices(arena, snapshot.pod_items, snapshot.network_items) catch {};
-    if (isCancelled(cancel)) return snapshot;
+    var shared: Shared = .{
+        .gpa = gpa,
+        .io = io,
+        .arena = arena,
+        .kubectl = kubectl,
+        .context = snapshot.context(),
+        .now_unix = snapshot.loaded_at_unix,
+        .cancel = cancel,
+    };
+    var jobs: [requests.len]Job = undefined;
+    for (&jobs, &requests) |*job, *request| job.* = .{ .request = request };
+    runAll(&jobs, &shared);
 
-    if (runContext(gpa, io, kubectl, context, "20s", &.{ "get", "deployments,statefulsets,daemonsets,replicasets,jobs,cronjobs", "--all-namespaces", "-o", "json" })) |output| {
-        defer gpa.free(output);
-        snapshot.workload_items = parser.workloads(arena, output) catch |err| blk: {
-            recordIssue(&snapshot, "Workloads decode", err);
-            break :blk &.{};
-        };
-    } else |err| recordIssue(&snapshot, "Workloads", err);
-    if (isCancelled(cancel)) return snapshot;
-    if (runContext(gpa, io, kubectl, context, "20s", &.{ "get", "events", "--all-namespaces", "-o", "json" })) |output| {
-        defer gpa.free(output);
-        snapshot.event_items = parser.events(arena, output) catch |err| blk: {
-            recordIssue(&snapshot, "Events decode", err);
-            break :blk &.{};
-        };
-    } else |err| recordIssue(&snapshot, "Events", err);
-    if (isCancelled(cancel)) return snapshot;
+    var timings: std.ArrayList(Timing) = .empty;
+    for (jobs) |job| timings.append(arena, .{ .label = job.request.label, .ms = job.elapsed_ms, .bytes = job.bytes, .ok = job.failure == null }) catch {};
+    snapshot.timings = timings.items;
+    if (isCancelled(cancel)) return;
 
-    const config_map_jsonpath = "jsonpath={range .items[*]}{.metadata.namespace}{\"\\t\"}{.metadata.name}{\"\\t\"}{.metadata.creationTimestamp}{\"\\n\"}{end}";
-    if (runContext(gpa, io, kubectl, context, "25s", &.{ "get", "configmaps", "--all-namespaces", "-o", config_map_jsonpath })) |output| {
-        defer gpa.free(output);
-        snapshot.config_map_items = parser.configMaps(arena, output) catch |err| blk: {
-            recordIssue(&snapshot, "ConfigMaps decode", err);
-            break :blk &.{};
-        };
-    } else |err| recordIssue(&snapshot, "ConfigMaps", err);
-    if (isCancelled(cancel)) return snapshot;
+    const probe = jobs[requestIndex(.version)];
+    if (probe.failure) |failure| {
+        var buffer: [256]u8 = undefined;
+        const text = if (failure.err == error.Timeout)
+            std.fmt.bufPrint(&buffer, "The Kubernetes API for {s} did not answer within {d} s", .{ snapshot.context(), @divTrunc(probe_process_timeout_ms, 1000) })
+        else if (failure.message.len > 0)
+            std.fmt.bufPrint(&buffer, "Cannot reach the Kubernetes API for {s}: {s}", .{ snapshot.context(), failure.message })
+        else
+            std.fmt.bufPrint(&buffer, "Cannot reach the Kubernetes API for {s}: {s}", .{ snapshot.context(), @errorName(failure.err) });
+        setIssue(snapshot, text catch buffer[0..]);
+        return;
+    }
+    assemble(snapshot, gpa, &jobs);
+}
 
-    // This projection is a security boundary: kubectl never returns Secret data values.
-    const secret_metadata_jsonpath = "jsonpath={range .items[*]}{.metadata.namespace}{\"\\t\"}{.metadata.name}{\"\\t\"}{.type}{\"\\t\"}{.metadata.creationTimestamp}{\"\\n\"}{end}";
-    if (runContextWithProcessTimeout(gpa, io, kubectl, context, "60s", &.{ "get", "secrets", "--all-namespaces", "--chunk-size=100", "-o", secret_metadata_jsonpath }, 90)) |output| {
-        defer gpa.free(output);
-        snapshot.secret_items = parser.secrets(arena, output) catch |err| blk: {
-            recordIssue(&snapshot, "Secret metadata decode", err);
-            break :blk &.{};
-        };
-    } else |err| recordIssue(&snapshot, "Secret metadata", err);
-    if (isCancelled(cancel)) return snapshot;
+/// Starts one thread per request and joins them all: the load takes as long as the slowest
+/// request. A thread that cannot be spawned runs its job inline instead.
+fn runAll(jobs: []Job, shared: *Shared) void {
+    var threads: [requests.len]?std.Thread = @splat(null);
+    for (jobs, 0..) |*job, index| {
+        threads[index] = std.Thread.spawn(.{ .stack_size = 4 * 1024 * 1024 }, runJob, .{ job, shared }) catch null;
+        if (threads[index] == null) runJob(job, shared);
+    }
+    for (threads) |thread| if (thread) |t| t.join();
+}
 
-    if (runContext(gpa, io, kubectl, context, "20s", &.{ "get", "persistentvolumes,persistentvolumeclaims,storageclasses.storage.k8s.io", "--all-namespaces", "-o", "json" })) |output| {
-        defer gpa.free(output);
-        snapshot.storage_items = parser.storage(arena, output) catch |err| blk: {
-            recordIssue(&snapshot, "Storage decode", err);
-            break :blk &.{};
-        };
-    } else |err| recordIssue(&snapshot, "Storage", err);
-    if (isCancelled(cancel)) return snapshot;
+fn runJob(job: *Job, shared: *Shared) void {
+    const started = std.Io.Clock.awake.now(shared.io);
+    job.output = execute(job, shared) catch |err| blk: {
+        if (job.failure == null) job.failure = .{ .err = err };
+        break :blk .none;
+    };
+    job.elapsed_ms = started.durationTo(std.Io.Clock.awake.now(shared.io)).toMilliseconds();
+    if (job.failure != null and job.request.resource == .version) shared.abort.store(true, .release);
+}
 
+fn execute(job: *Job, shared: *Shared) !Output {
+    const request = job.request;
+    var timeout_buffer: [48]u8 = undefined;
+    var argv: [16][]const u8 = undefined;
+    argv[0] = "--context";
+    argv[1] = shared.context;
+    argv[2] = try std.fmt.bufPrint(&timeout_buffer, "--request-timeout={s}", .{request.request_timeout});
+    @memcpy(argv[3 .. 3 + request.args.len], request.args);
+    var result = try process.runCancelable(shared.gpa, shared.io, shared.kubectl, argv[0 .. 3 + request.args.len], .{
+        .timeout_ms = request.process_timeout_ms,
+        .cancel = shared.cancel,
+        .abort = &shared.abort,
+    });
+    defer {
+        if (request.sensitive) {
+            std.crypto.secureZero(u8, result.stdout);
+            std.crypto.secureZero(u8, result.stderr);
+        }
+        result.deinit(shared.gpa);
+    }
+    job.bytes = result.stdout.len;
+    if (result.code != 0) {
+        job.failure = .{
+            .err = error.CommandFailed,
+            .message = try summarizeStderr(shared.arena, result.stderr, request.sensitive),
+            .not_found = isNotFound(result.stderr),
+        };
+        return .none;
+    }
+    // A child arena per job keeps allocation uncontended; its memory belongs to the snapshot.
+    var job_arena: std.heap.ArenaAllocator = .init(shared.arena);
+    return parseOutput(request.resource, job_arena.allocator(), result.stdout, shared.now_unix);
+}
+
+fn parseOutput(resource: Resource, a: std.mem.Allocator, stdout: []const u8, now_unix: i64) !Output {
+    return switch (resource) {
+        .version => .{ .version = try parser.version(a, stdout) },
+        .nodes => .{ .nodes = try parser.nodes(a, stdout) },
+        .pods => .{ .pods = try parser.pods(a, stdout) },
+        .namespaces => .{ .namespaces = try parser.namespaces(a, stdout) },
+        .services => .{ .network = try parser.services(a, stdout) },
+        .ingresses => .{ .ingresses = try parser.ingresses(a, stdout) },
+        .endpoint_slices => .{ .endpoint_slices = try parser.endpointSlices(a, stdout) },
+        .deployments, .stateful_sets, .daemon_sets, .replica_sets, .jobs, .cron_jobs => .{ .workloads = try parser.workloads(a, stdout) },
+        .events => .{ .events = try parser.recentEvents(a, stdout, max_events) },
+        .config_maps => .{ .config_maps = try parser.configMaps(a, stdout) },
+        .secrets => .{ .secrets = try parser.secrets(a, stdout) },
+        .helm_secrets => .{ .secrets = try parser.secretTable(a, stdout, now_unix) },
+        .persistent_volumes, .persistent_volume_claims, .storage_classes => .{ .storage = try parser.storage(a, stdout) },
+        .hpas, .vpas => .{ .autoscalers = try parser.autoscalers(a, stdout) },
+        .target_group_bindings => .{ .target_group_bindings = try parser.targetGroupBindings(a, stdout) },
+        .pod_metrics => .{ .pod_metrics = try parser.podUsage(a, stdout) },
+        .node_metrics => .{ .node_metrics = try parser.nodeUsage(a, stdout) },
+    };
+}
+
+fn assemble(snapshot: *Snapshot, gpa: std.mem.Allocator, jobs: []Job) void {
+    const arena = snapshot.arena.allocator();
+    for (jobs) |job| if (job.failure) |failure| {
+        if (job.request.optional and failure.not_found) {
+            if (job.request.missing_note.len > 0) recordText(snapshot, job.request.label, job.request.missing_note);
+        } else if (failure.message.len > 0) recordText(snapshot, job.request.label, failure.message) else recordIssue(snapshot, job.request.label, failure.err);
+    };
+
+    var workloads: std.ArrayList(model.Workload) = .empty;
+    var storage_items: std.ArrayList(model.Storage) = .empty;
     var autoscalers: std.ArrayList(model.Autoscaler) = .empty;
-    if (runContext(gpa, io, kubectl, context, "20s", &.{ "get", "horizontalpodautoscalers", "--all-namespaces", "-o", "json" })) |output| {
-        defer gpa.free(output);
-        if (parser.autoscalers(arena, output)) |items| autoscalers.appendSlice(arena, items) catch {} else |err| recordIssue(&snapshot, "HPA decode", err);
-    } else |err| recordIssue(&snapshot, "Horizontal Pod Autoscalers", err);
-    if (isCancelled(cancel)) return snapshot;
-    if (runContext(gpa, io, kubectl, context, "20s", &.{ "get", "verticalpodautoscalers.autoscaling.k8s.io", "--all-namespaces", "-o", "json" })) |output| {
-        defer gpa.free(output);
-        if (parser.autoscalers(arena, output)) |items| {
-            autoscalers.appendSlice(arena, items) catch {};
-            snapshot.vpa_available = true;
-        } else |err| recordIssue(&snapshot, "VPA decode", err);
-    } else |err| recordIssue(&snapshot, "Vertical Pod Autoscalers", err);
-    snapshot.autoscaler_items = autoscalers.toOwnedSlice(arena) catch &.{};
-    if (isCancelled(cancel)) return snapshot;
+    var network_items: std.ArrayList(model.Network) = .empty;
+    var secrets: std.ArrayList(model.Secret) = .empty;
+    var ingress_network: []const model.Network = &.{};
+    for (jobs) |job| switch (job.output) {
+        .none => {},
+        .version => |value| snapshot.kubernetes_version = value,
+        .nodes => |items| snapshot.node_items = items,
+        .pods => |items| snapshot.pod_items = items,
+        .namespaces => |items| snapshot.namespace_items = items,
+        .network => |items| network_items.appendSlice(arena, items) catch {},
+        .ingresses => |list| {
+            snapshot.ingress_items = list.items;
+            ingress_network = list.network;
+        },
+        .endpoint_slices => |items| snapshot.endpoint_slice_items = items,
+        .workloads => {},
+        .events => |items| snapshot.event_items = items,
+        .config_maps => |items| snapshot.config_map_items = items,
+        .secrets => |items| secrets.appendSlice(arena, items) catch {},
+        .storage => {},
+        .autoscalers => {},
+        .target_group_bindings => |items| snapshot.target_group_binding_items = items,
+        .pod_metrics => |items| snapshot.pod_metrics = items,
+        .node_metrics => |items| snapshot.node_metrics = items,
+    };
+    // Concatenate in the order the old combined `kubectl get a,b,c` calls returned.
+    inline for (.{ .deployments, .stateful_sets, .daemon_sets, .replica_sets, .jobs, .cron_jobs }) |resource| {
+        if (jobs[requestIndex(resource)].output == .workloads) workloads.appendSlice(arena, jobs[requestIndex(resource)].output.workloads) catch {};
+    }
+    inline for (.{ .persistent_volumes, .persistent_volume_claims, .storage_classes }) |resource| {
+        if (jobs[requestIndex(resource)].output == .storage) storage_items.appendSlice(arena, jobs[requestIndex(resource)].output.storage) catch {};
+    }
+    inline for (.{ .hpas, .vpas }) |resource| {
+        if (jobs[requestIndex(resource)].output == .autoscalers) autoscalers.appendSlice(arena, jobs[requestIndex(resource)].output.autoscalers) catch {};
+    }
+    snapshot.vpa_available = jobs[requestIndex(.vpas)].failure == null;
+    network_items.appendSlice(arena, ingress_network) catch {};
+    std.mem.sort(model.Secret, secrets.items, {}, struct {
+        fn lessThan(_: void, left: model.Secret, right: model.Secret) bool {
+            return switch (std.mem.order(u8, left.namespace, right.namespace)) {
+                .lt => true,
+                .gt => false,
+                .eq => std.mem.order(u8, left.name, right.name) == .lt,
+            };
+        }
+    }.lessThan);
 
-    if (runContext(gpa, io, kubectl, context, "20s", &.{ "top", "pods", "--all-namespaces", "--no-headers" })) |output| {
-        defer gpa.free(output);
-        snapshot.pod_metrics = parser.podMetrics(arena, output, snapshot.pod_items) catch |err| blk: {
-            recordIssue(&snapshot, "Pod metrics decode", err);
-            break :blk &.{};
-        };
-    } else |err| recordIssue(&snapshot, "Pod metrics", err);
-    if (isCancelled(cancel)) return snapshot;
-    if (runContext(gpa, io, kubectl, context, "20s", &.{ "top", "nodes", "--no-headers" })) |output| {
-        defer gpa.free(output);
-        snapshot.node_metrics = parser.nodeMetrics(arena, output) catch |err| blk: {
-            recordIssue(&snapshot, "Node metrics decode", err);
-            break :blk &.{};
-        };
-    } else |err| recordIssue(&snapshot, "Node metrics", err);
+    snapshot.workload_items = workloads.items;
+    snapshot.storage_items = storage_items.items;
+    snapshot.autoscaler_items = autoscalers.items;
+    snapshot.network_items = network_items.items;
+    snapshot.secret_items = secrets.items;
+
+    parser.attachServices(arena, snapshot.pod_items, snapshot.network_items) catch {};
+    if (jobs[requestIndex(.pod_metrics)].output == .pod_metrics) parser.applyPodLimits(gpa, jobs[requestIndex(.pod_metrics)].output.pod_metrics, snapshot.pod_items) catch {};
+    if (jobs[requestIndex(.node_metrics)].output == .node_metrics) parser.applyNodeAllocatable(jobs[requestIndex(.node_metrics)].output.node_metrics, snapshot.node_items);
     snapshot.alerts = buildAlerts(arena, snapshot.pod_items, snapshot.pod_metrics, snapshot.node_metrics) catch &.{};
 
     snapshot.nodes = snapshot.node_items.len;
@@ -249,31 +468,48 @@ fn loadContext(gpa: std.mem.Allocator, io: std.Io, requested_context: ?[]const u
     snapshot.namespaces = snapshot.namespace_items.len;
     snapshot.workloads = snapshot.workload_items.len;
     snapshot.warnings = countWarnings(snapshot.event_items);
-    snapshot.loaded_at_unix = std.Io.Clock.real.now(io).toSeconds();
-    return snapshot;
 }
 
-fn runContext(gpa: std.mem.Allocator, io: std.Io, kubectl: []const u8, context: []const u8, request_timeout: []const u8, args: []const []const u8) ![]u8 {
-    return runContextWithProcessTimeout(gpa, io, kubectl, context, request_timeout, args, 45);
+fn isNotFound(stderr: []const u8) bool {
+    return std.mem.indexOf(u8, stderr, "(NotFound)") != null or
+        std.mem.indexOf(u8, stderr, "could not find the requested resource") != null or
+        std.mem.indexOf(u8, stderr, "the server doesn't have a resource type") != null;
 }
 
-fn runContextWithProcessTimeout(gpa: std.mem.Allocator, io: std.Io, kubectl: []const u8, context: []const u8, request_timeout: []const u8, args: []const []const u8, process_timeout_seconds: i64) ![]u8 {
-    const argv = try gpa.alloc([]const u8, args.len + 3);
-    defer gpa.free(argv);
-    argv[0] = "--context";
-    argv[1] = context;
-    argv[2] = try std.fmt.allocPrint(gpa, "--request-timeout={s}", .{request_timeout});
-    defer gpa.free(argv[2]);
-    @memcpy(argv[3..], args);
-    return runWithTimeout(gpa, io, kubectl, argv, process_timeout_seconds);
+/// One line explaining a kubectl failure. For sensitive requests only an API server error line
+/// is used: kubectl can print the objects a template was given, and those must not be kept.
+fn summarizeStderr(a: std.mem.Allocator, stderr: []const u8, sensitive: bool) ![]const u8 {
+    var chosen: []const u8 = "";
+    var lines = std.mem.tokenizeAny(u8, stderr, "\r\n");
+    while (lines.next()) |raw_line| {
+        var line = std.mem.trim(u8, raw_line, " \t");
+        if (line.len == 0) continue;
+        if (sensitive) {
+            if (std.mem.indexOf(u8, line, "template") != null) return "";
+            if (std.mem.startsWith(u8, line, "Error from server (") and chosen.len == 0) chosen = line;
+            continue;
+        }
+        // klog lines: "E1210 18:07:26.255313   21113 memcache.go:265] message"
+        if (line.len > 1 and (line[0] == 'E' or line[0] == 'W' or line[0] == 'I') and std.ascii.isDigit(line[1])) {
+            if (std.mem.indexOf(u8, line, "] ")) |end| line = line[end + 2 ..];
+        }
+        const preferred = std.mem.startsWith(u8, line, "Error from server") or std.mem.startsWith(u8, line, "error:") or std.mem.startsWith(u8, line, "Unable to connect");
+        if (preferred or chosen.len == 0) chosen = line;
+        if (preferred) break;
+    }
+    return a.dupe(u8, utf8Prefix(chosen, 200));
 }
 
-fn run(gpa: std.mem.Allocator, io: std.Io, executable: []const u8, args: []const []const u8) ![]u8 {
-    return runWithTimeout(gpa, io, executable, args, 45);
+fn utf8Prefix(text: []const u8, max: usize) []const u8 {
+    if (text.len <= max) return text;
+    var end = max;
+    while (end > 0 and (text[end] & 0xC0) == 0x80) end -= 1;
+    return text[0..end];
 }
 
-fn runWithTimeout(gpa: std.mem.Allocator, io: std.Io, executable: []const u8, args: []const []const u8, timeout_seconds: i64) ![]u8 {
-    const result = try process.runWithTimeout(gpa, io, executable, args, timeout_seconds);
+/// Runs a local kubectl command (kubeconfig only, no API server).
+fn runLocal(gpa: std.mem.Allocator, io: std.Io, executable: []const u8, args: []const []const u8) ![]u8 {
+    const result = try process.runCancelable(gpa, io, executable, args, .{ .timeout_ms = 15_000 });
     defer gpa.free(result.stderr);
     if (result.code != 0) {
         gpa.free(result.stdout);
@@ -352,8 +588,12 @@ fn isCancelled(cancel: ?*const std.atomic.Value(bool)) bool {
 }
 
 fn recordIssue(snapshot: *Snapshot, label: []const u8, err: anyerror) void {
+    recordText(snapshot, label, @errorName(err));
+}
+
+fn recordText(snapshot: *Snapshot, label: []const u8, text: []const u8) void {
     const allocator = snapshot.arena.allocator();
-    const message = std.fmt.allocPrint(allocator, "{s}: {s}", .{ label, @errorName(err) }) catch return;
+    const message = std.fmt.allocPrint(allocator, "{s}: {s}", .{ label, text }) catch return;
     snapshot.resource_issues.append(allocator, message) catch {};
 }
 
@@ -362,8 +602,9 @@ fn setContext(snapshot: *Snapshot, text: []const u8) void {
 }
 
 fn setIssue(snapshot: *Snapshot, text: []const u8) void {
-    snapshot.issue_len = @min(text.len, snapshot.issue.len);
-    @memcpy(snapshot.issue[0..snapshot.issue_len], text[0..snapshot.issue_len]);
+    const clipped = utf8Prefix(text, snapshot.issue.len);
+    snapshot.issue_len = clipped.len;
+    @memcpy(snapshot.issue[0..clipped.len], clipped);
 }
 
 test "cancelled inventory returns before invoking tools" {
@@ -381,8 +622,118 @@ test "warning event counting" {
     try std.testing.expectEqual(@as(usize, 1), countWarnings(&values));
 }
 
-test "secret command is metadata projection" {
-    const projection = "jsonpath={range .items[*]}{.metadata.namespace}{\"\\t\"}{.metadata.name}{\"\\t\"}{.type}{\"\\t\"}{.metadata.creationTimestamp}{\"\\n\"}{end}";
-    try std.testing.expect(std.mem.indexOf(u8, projection, ".data") == null);
-    try std.testing.expect(std.mem.indexOf(u8, projection, ".stringData") == null);
+test "secret requests never fetch Secret objects raw" {
+    for (requests) |request| {
+        for (request.args) |arg| try std.testing.expect(std.mem.indexOf(u8, arg, "/secrets") == null);
+        if (std.mem.eql(u8, request.args[1], "secrets")) {
+            try std.testing.expect(request.sensitive);
+            for (request.args) |arg| {
+                try std.testing.expect(!std.mem.eql(u8, arg, "--raw"));
+                try std.testing.expect(!std.mem.eql(u8, arg, "json") and !std.mem.eql(u8, arg, "yaml"));
+            }
+        }
+    }
+    const template = parser.secret_template;
+    try std.testing.expect(std.mem.indexOf(u8, template, ".stringData") == null);
+    // `.data` appears only as the argument of `if` and `len`: never printed.
+    var count: usize = 0;
+    var rest: []const u8 = template;
+    while (std.mem.indexOf(u8, rest, ".data")) |at| : (count += 1) {
+        const before = rest[0..at];
+        try std.testing.expect(std.mem.endsWith(u8, before, "{{if ") or std.mem.endsWith(u8, before, "{{len "));
+        rest = rest[at + ".data".len ..];
+    }
+    try std.testing.expectEqual(@as(usize, 2), count);
+}
+
+test "every request is a read-only get" {
+    for (requests) |request| try std.testing.expectEqualStrings("get", request.args[0]);
+}
+
+test "stderr summaries prefer the server's error and hide template dumps" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try std.testing.expectEqualStrings(
+        "Unable to connect to the server: net/http: request canceled (Client.Timeout exceeded while awaiting headers)",
+        try summarizeStderr(a, "E1210 18:07:26.255313   21113 memcache.go:265] couldn't get current server API group list\nUnable to connect to the server: net/http: request canceled (Client.Timeout exceeded while awaiting headers)\n", false),
+    );
+    try std.testing.expectEqualStrings("", try summarizeStderr(a, "Error executing template: boom. Printing more information for debugging the template:\n\tobject given to template engine was:\n\t\tmap[data:map[password:c2VjcmV0]]\n", true));
+    try std.testing.expectEqualStrings(
+        "Error from server (Forbidden): secrets is forbidden",
+        try summarizeStderr(a, "Error from server (Forbidden): secrets is forbidden\n", true),
+    );
+}
+
+fn writeFakeKubectl(io: std.Io, dir: std.Io.Dir, script: []const u8) !void {
+    try dir.writeFile(io, .{ .sub_path = "kubectl", .data = script, .flags = .{ .permissions = .executable_file } });
+}
+
+test "requests run concurrently and fill the snapshot" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try writeFakeKubectl(io, tmp.dir,
+        \\#!/bin/sh
+        \\case "$*" in
+        \\  *"config view"*) echo '{"current-context":"fake","contexts":[{"name":"fake","context":{"cluster":"c","user":"u"}}],"clusters":[{"name":"c","cluster":{"server":"https://x"}}]}' ;;
+        \\  *"/version"*) sleep 0.4; echo '{"gitVersion":"v1.35.0"}' ;;
+        \\  *"/api/v1/pods"*) sleep 0.4; echo '{"kind":"PodList","items":[{"metadata":{"name":"web-1","namespace":"shop","labels":{"app":"web"}},"spec":{"containers":[{"image":"web:1"}]},"status":{"phase":"Running"}}]}' ;;
+        \\  *"/api/v1/services"*) sleep 0.4; echo '{"kind":"ServiceList","items":[{"metadata":{"name":"web","namespace":"shop"},"spec":{"selector":{"app":"web"},"ports":[{"port":80}]}}]}' ;;
+        \\  *"/apis/apps/v1/deployments"*) sleep 0.4; echo '{"kind":"DeploymentList","items":[{"metadata":{"name":"web","namespace":"shop"},"spec":{"replicas":1},"status":{"readyReplicas":1}}]}' ;;
+        \\  *"--no-headers"*) sleep 0.4; echo 'shop   sh.helm.release.v1.web.v1   helm.sh/release.v1   1   3d' ;;
+        \\  *"get secrets"*) sleep 0.4; printf 'shop\tdb\tOpaque\t2\t2026-01-01T00:00:00Z\n' ;;
+        \\  *"verticalpodautoscalers"*|*"metrics.k8s.io"*) echo 'Error from server (NotFound): the server could not find the requested resource' >&2; exit 1 ;;
+        \\  *) sleep 0.4; echo '{"kind":"List","items":[]}' ;;
+        \\esac
+        \\
+    );
+    var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const length = try tmp.dir.realPathFile(io, "kubectl", &path_buffer);
+    var snapshot = Snapshot.init(std.testing.allocator);
+    defer snapshot.deinit();
+    const started = std.Io.Clock.awake.now(io);
+    loadWith(&snapshot, std.testing.allocator, io, path_buffer[0..length], null, null);
+    const elapsed = started.durationTo(std.Io.Clock.awake.now(io)).toMilliseconds();
+
+    // 23 requests sleep 0.4 s each: in sequence that is over 9 s.
+    try std.testing.expect(elapsed < 4_000);
+    try std.testing.expectEqualStrings("fake", snapshot.context());
+    try std.testing.expectEqualStrings("v1.35.0", snapshot.kubernetes_version);
+    try std.testing.expectEqual(@as(usize, 1), snapshot.pods);
+    try std.testing.expectEqualStrings("web", snapshot.pod_items[0].services[0]);
+    try std.testing.expectEqualStrings("Deployment", snapshot.workload_items[0].kind);
+    try std.testing.expectEqual(@as(usize, 2), snapshot.secret_items.len);
+    try std.testing.expectEqual(@as(usize, 2), snapshot.secret_items[0].key_count);
+    try std.testing.expect(!snapshot.vpa_available);
+    try std.testing.expectEqual(@as(usize, 0), snapshot.issueText().len);
+    // Missing metrics leave one note each for pods and nodes; a missing VPA CRD is silent.
+    try std.testing.expectEqual(@as(usize, 1), snapshot.issues().len);
+    try std.testing.expectEqual(@as(usize, requests.len), snapshot.timings.len);
+    try std.testing.expect(snapshot.load_ms >= 400);
+}
+
+test "an unreachable API server fails fast with a clear issue" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try writeFakeKubectl(io, tmp.dir,
+        \\#!/bin/sh
+        \\case "$*" in
+        \\  *"config view"*) echo '{"current-context":"down","contexts":[{"name":"down","context":{"cluster":"c","user":"u"}}],"clusters":[]}' ;;
+        \\  *"/version"*) sleep 0.2; echo 'Unable to connect to the server: dial tcp 10.0.0.1:443: i/o timeout' >&2; exit 1 ;;
+        \\  *) sleep 30 ;;
+        \\esac
+        \\
+    );
+    var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const length = try tmp.dir.realPathFile(io, "kubectl", &path_buffer);
+    var snapshot = Snapshot.init(std.testing.allocator);
+    defer snapshot.deinit();
+    const started = std.Io.Clock.awake.now(io);
+    loadWith(&snapshot, std.testing.allocator, io, path_buffer[0..length], null, null);
+    const elapsed = started.durationTo(std.Io.Clock.awake.now(io)).toMilliseconds();
+    try std.testing.expect(elapsed < 5_000);
+    try std.testing.expect(std.mem.indexOf(u8, snapshot.issueText(), "Cannot reach the Kubernetes API for down: Unable to connect to the server") != null);
+    try std.testing.expectEqual(@as(usize, 0), snapshot.pods);
 }

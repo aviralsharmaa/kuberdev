@@ -1,0 +1,1 @@
+{"kind":"JobList","items":[{"metadata":{"name":"report-29400000","namespace":"shop","ownerReferences":[{"kind":"CronJob","name":"report","controller":true}]},"spec":{"completions":1,"selector":{"matchLabels":{"batch.kubernetes.io/controller-uid":"u-1"}},"template":{"spec":{"containers":[{"name":"report","image":"report:3"}]}}},"status":{"succeeded":1,"active":0}}]}

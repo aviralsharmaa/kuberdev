@@ -1,0 +1,3 @@
+{"apiVersion":"elbv2.k8s.aws/v1beta1","kind":"TargetGroupBindingList","items":[
+{"apiVersion":"elbv2.k8s.aws/v1beta1","kind":"TargetGroupBinding","metadata":{"name":"k8s-shop-api-0123","namespace":"shop","labels":{"ingress.k8s.aws/stack":"public"}},"spec":{"serviceRef":{"name":"api","port":8080},"targetGroupARN":"arn:aws:elasticloadbalancing:ap-south-1:123:targetgroup/k8s-shop-api/0123","targetType":"ip","ipAddressType":"ipv4"},"status":{"observedGeneration":1}},
+{"metadata":{"name":"k8s-shop-web-4567","namespace":"shop"},"spec":{"serviceRef":{"name":"web","port":"http"},"targetGroupARN":"arn:aws:elasticloadbalancing:ap-south-1:123:targetgroup/k8s-shop-web/4567"}}]}

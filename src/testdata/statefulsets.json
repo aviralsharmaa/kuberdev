@@ -1,0 +1,1 @@
+{"kind":"StatefulSetList","items":[{"metadata":{"name":"db","namespace":"shop"},"spec":{"replicas":1,"selector":{"matchLabels":{"app":"db"}},"updateStrategy":{"type":"OnDelete"},"template":{"spec":{"containers":[{"name":"db","image":"postgres:16"}]}}},"status":{"readyReplicas":1}}]}

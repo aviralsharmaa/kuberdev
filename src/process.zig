@@ -90,6 +90,11 @@ fn environment(name: [*:0]const u8) ?[]const u8 {
     return if (value.len > 0) value else null;
 }
 
+/// A non-empty environment variable of this process, or null.
+pub fn environmentValue(name: [*:0]const u8) ?[]const u8 {
+    return environment(name);
+}
+
 fn executable(io: std.Io, path: []const u8) bool {
     std.Io.Dir.cwd().access(io, path, .{ .execute = true }) catch return false;
     return true;
@@ -150,6 +155,79 @@ pub fn runWithTimeout(gpa: std.mem.Allocator, io: std.Io, executable_path: []con
     return .{ .stdout = result.stdout, .stderr = result.stderr, .code = code };
 }
 
+pub const RunOptions = struct {
+    /// Hard deadline for the whole run, spawn to exit. Unlike `runWithTimeout`, which bounds
+    /// each read, a child that keeps trickling output is still stopped at this deadline.
+    timeout_ms: i64 = 45_000,
+    /// The child is stopped and `error.Canceled` returned as soon as either flag is true.
+    /// Checked every `poll_interval_ms` while the child runs.
+    cancel: ?*const std.atomic.Value(bool) = null,
+    abort: ?*const std.atomic.Value(bool) = null,
+    stdout_limit: usize = 512 * 1024 * 1024,
+    stderr_limit: usize = 4 * 1024 * 1024,
+};
+
+/// How often a running child is checked for cancellation.
+pub const poll_interval_ms: i64 = 50;
+
+/// Runs `executable_path` without a shell, collecting stdout and stderr, and stops it (SIGTERM,
+/// then reaps it) when the deadline passes or a cancel flag is set. Safe to call from many
+/// threads at once. The caller owns the returned buffers.
+pub fn runCancelable(gpa: std.mem.Allocator, io: std.Io, executable_path: []const u8, args: []const []const u8, options: RunOptions) !Result {
+    if (stopRequested(options)) return error.Canceled;
+    const argv = try gpa.alloc([]const u8, args.len + 1);
+    defer gpa.free(argv);
+    argv[0] = executable_path;
+    @memcpy(argv[1..], args);
+
+    var child = try std.process.spawn(io, .{
+        .argv = argv,
+        .stdin = .ignore,
+        .stdout = .pipe,
+        .stderr = .pipe,
+    });
+    defer child.kill(io);
+
+    var multi_reader_buffer: std.Io.File.MultiReader.Buffer(2) = undefined;
+    var multi_reader: std.Io.File.MultiReader = undefined;
+    multi_reader.init(gpa, io, multi_reader_buffer.toStreams(), &.{ child.stdout.?, child.stderr.? });
+    defer multi_reader.deinit();
+    const stdout_reader = multi_reader.reader(0);
+    const stderr_reader = multi_reader.reader(1);
+
+    const deadline: std.Io.Clock.Timestamp = .fromNow(io, .{ .raw = .fromMilliseconds(options.timeout_ms), .clock = .awake });
+    while (true) {
+        if (stopRequested(options)) return error.Canceled;
+        const remaining_ms = deadline.durationFromNow(io).raw.toMilliseconds();
+        if (remaining_ms <= 0) return error.Timeout;
+        const slice: std.Io.Clock.Timestamp = .fromNow(io, .{ .raw = .fromMilliseconds(@min(remaining_ms, poll_interval_ms)), .clock = .awake });
+        multi_reader.fill(64 * 1024, .{ .deadline = slice }) catch |err| switch (err) {
+            error.Timeout => continue,
+            error.EndOfStream => break,
+            else => |e| return e,
+        };
+        if (stdout_reader.buffered().len > options.stdout_limit) return error.StreamTooLong;
+        if (stderr_reader.buffered().len > options.stderr_limit) return error.StreamTooLong;
+    }
+    try multi_reader.checkAnyError();
+
+    const term = try child.wait(io);
+    const stdout = try multi_reader.toOwnedSlice(0);
+    errdefer gpa.free(stdout);
+    const stderr = try multi_reader.toOwnedSlice(1);
+    const code: u8 = switch (term) {
+        .exited => |value| value,
+        else => 255,
+    };
+    return .{ .stdout = stdout, .stderr = stderr, .code = code };
+}
+
+fn stopRequested(options: RunOptions) bool {
+    if (options.cancel) |flag| if (flag.load(.acquire)) return true;
+    if (options.abort) |flag| if (flag.load(.acquire)) return true;
+    return false;
+}
+
 test "joins executable search paths" {
     var buffer: [256]u8 = undefined;
     try std.testing.expectEqualStrings("/opt/homebrew/bin/kubectl", join(&buffer, &.{ "/opt/homebrew/bin", "kubectl" }).?);
@@ -161,4 +239,38 @@ test "runs without a shell" {
     defer result.deinit(std.testing.allocator);
     try std.testing.expectEqualStrings("$(uname); echo injected", result.stdout);
     try std.testing.expectEqual(@as(u8, 0), result.code);
+}
+
+test "cancelable run collects large output and the exit code" {
+    var result = try runCancelable(std.testing.allocator, std.testing.io, "/bin/dd", &.{ "if=/dev/zero", "bs=1048576", "count=8" }, .{ .timeout_ms = 20_000 });
+    defer result.deinit(std.testing.allocator);
+    try std.testing.expectEqual(@as(usize, 8 * 1024 * 1024), result.stdout.len);
+    try std.testing.expectEqual(@as(u8, 0), result.code);
+
+    var failed = try runCancelable(std.testing.allocator, std.testing.io, "/bin/sh", &.{ "-c", "echo nope >&2; exit 3" }, .{});
+    defer failed.deinit(std.testing.allocator);
+    try std.testing.expectEqual(@as(u8, 3), failed.code);
+    try std.testing.expectEqualStrings("nope\n", failed.stderr);
+}
+
+test "cancelable run stops at its deadline" {
+    const io = std.testing.io;
+    const started = std.Io.Clock.awake.now(io);
+    try std.testing.expectError(error.Timeout, runCancelable(std.testing.allocator, io, "/bin/sleep", &.{"10"}, .{ .timeout_ms = 200 }));
+    try std.testing.expect(started.durationTo(std.Io.Clock.awake.now(io)).toMilliseconds() < 3_000);
+}
+
+test "cancelable run stops when its flag is set" {
+    const io = std.testing.io;
+    var cancel: std.atomic.Value(bool) = .init(false);
+    const setter = try std.Thread.spawn(.{}, struct {
+        fn run(flag: *std.atomic.Value(bool), thread_io: std.Io) void {
+            std.Io.Clock.Duration.sleep(.{ .raw = .fromMilliseconds(150), .clock = .awake }, thread_io) catch {};
+            flag.store(true, .release);
+        }
+    }.run, .{ &cancel, io });
+    defer setter.join();
+    const started = std.Io.Clock.awake.now(io);
+    try std.testing.expectError(error.Canceled, runCancelable(std.testing.allocator, io, "/bin/sleep", &.{"10"}, .{ .cancel = &cancel }));
+    try std.testing.expect(started.durationTo(std.Io.Clock.awake.now(io)).toMilliseconds() < 3_000);
 }
