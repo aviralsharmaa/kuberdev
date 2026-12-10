@@ -11,7 +11,7 @@ const ui_topology = @import("ui_topology.zig");
 const log = @import("log.zig");
 const ui_theme = @import("ui_theme.zig");
 
-const version = "0.8.1";
+const version = "0.9.0";
 
 /// Crashes write their stack traces into the session log: the segfault handler runs in release
 /// builds too, and std.log and panics go to the log.

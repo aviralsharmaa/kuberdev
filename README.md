@@ -98,7 +98,7 @@ make verify
 Outputs:
 
 - `dist/macos-aarch64/Kuberdev.app`
-- `dist/macos-aarch64/Kuberdev-0.8.1-arm64.dmg`
+- `dist/macos-aarch64/Kuberdev-0.9.0-arm64.dmg`
 
 The default package is ad-hoc signed for local use. Public distribution requires a Developer ID Application certificate and Apple notarization credentials:
 
