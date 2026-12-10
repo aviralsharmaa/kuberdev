@@ -1,0 +1,9 @@
+# Static site: the folder is published as it is.
+[build]
+  publish = "."
+
+# The pictures and icons change only with a release, so browsers may keep them for a day.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=86400"

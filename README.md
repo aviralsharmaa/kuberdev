@@ -2,6 +2,8 @@
 
 ![Kuberdev: Kubernetes and its AWS edge, one hop at a time](resources/screenshots/hero.png)
 
+**Website:** [kuberdev.in](https://kuberdev.in) · **Download:** [latest release](https://github.com/aviralsharmaa/kuberdev/releases/latest)
+
 Kuberdev is a native macOS workspace for Kubernetes and its connected AWS infrastructure. It is written entirely in Zig 0.17.1 and uses an AppKit window, Metal rendering, native controls, and a native PTY.
 
 ## Screenshots

@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kuberdev — Kubernetes and its AWS edge, one hop at a time</title>
+<meta name="description" content="Kuberdev is a native macOS workspace for Kubernetes and the AWS infrastructure connected to it. It follows every request from namespace to DNS and points at the hop that is broken.">
+<meta name="theme-color" content="#0b0b0a">
+<link rel="canonical" href="https://kuberdev.in/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://kuberdev.in/">
+<meta property="og:site_name" content="Kuberdev">
+<meta property="og:title" content="Kuberdev — Kubernetes and its AWS edge, one hop at a time">
+<meta property="og:description" content="A native macOS workspace written in Zig. Read-only by default. 2.8 MB.">
+<meta property="og:image" content="https://kuberdev.in/assets/og.png">
+<meta property="og:image:width" content="1600">
+<meta property="og:image:height" content="840">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" id="favicon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="css/site.css">
+<script>
+  // Before the first paint, so the page never flashes the other appearance.
+  try { var t = localStorage.getItem("kuberdev-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="bar">
+  <a class="brand" href="#top" aria-label="Kuberdev, top of page">
+    <img id="brand-mark" src="assets/icons/06-gada-prompt.png" width="22" height="22" alt="">
+    <span>Kuberdev</span>
+  </a>
+  <nav class="nav" aria-label="Sections">
+    <a href="#chain"><i>01</i> Chain</a>
+    <a href="#route"><i>02</i> Route</a>
+    <a href="#overview"><i>03</i> Overview</a>
+    <a href="#aws"><i>04</i> AWS</a>
+    <a href="#appearance"><i>05</i> Appearance</a>
+    <a href="#safety"><i>06</i> Safety</a>
+    <a href="#install"><i>07</i> Install</a>
+  </nav>
+  <div class="bar-end">
+    <div class="seg" role="group" aria-label="Appearance">
+      <button type="button" data-set-theme="dark" aria-pressed="true">Dark</button>
+      <button type="button" data-set-theme="light" aria-pressed="false">Light</button>
+    </div>
+    <a class="btn" href="https://github.com/aviralsharmaa/kuberdev">GitHub</a>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="hero" id="top">
+  <div class="hero-copy">
+    <p class="crumb">00 / <em>Kuberdev 0.9.1</em> · macOS</p>
+    <h1>Kubernetes and its AWS edge, <span>one hop at a time.</span></h1>
+    <p class="lead">A native macOS workspace written in Zig. It reads your cluster, follows every request from namespace to DNS, and points at the hop that is broken.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.9.1/Kuberdev-0.9.1-arm64.dmg">Download for Apple Silicon <small>2.8 MB</small></a>
+      <a class="btn" href="#install">How to install</a>
+    </div>
+    <ul class="facts">
+      <li>macOS 13 or newer</li>
+      <li>Read-only by default</li>
+      <li>No Electron, no web view</li>
+    </ul>
+  </div>
+  <div class="hero-shot">
+    <figure class="window tilt">
+      <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+      <img src="assets/shots/chain.png" width="2960" height="1840" alt="The Kuberdev window on the topology chain: the payments namespace is open, its payments-worker deployment is open, and two crashing pods are drawn in red.">
+    </figure>
+  </div>
+</section>
+
+<section class="kpis" aria-label="Kuberdev in numbers">
+  <div><p class="label">Hops traced</p><p class="num">10</p><p class="note">namespace to DNS</p></div>
+  <div><p class="label">Frame time</p><p class="num">1<small>ms</small></p><p class="note">about, per frame of a 5,000-object chain</p></div>
+  <div><p class="label">Download</p><p class="num">2.8<small>MB</small></p><p class="note">one DMG, nothing else to install</p></div>
+  <div><p class="label">Secret values read</p><p class="num">0</p><p class="note">names, types and key counts only</p></div>
+</section>
+
+<section class="feature" id="chain">
+  <header class="sec">
+    <p class="crumb">01 / <em>Topology chain</em></p>
+    <h2>Open one hop at a time</h2>
+    <p>A real cluster has thousands of objects. Drawn all at once they are unreadable and slow, so Kuberdev never draws them all. The chain starts as your namespaces, and you open only the route you are following.</p>
+  </header>
+
+  <div class="demo" aria-label="A small working model of the chain">
+    <div class="demo-head">
+      <p class="label">Try it · press the <b>+1</b> tab on the last card</p>
+      <button type="button" class="tbtn" id="demo-reset">Collapse all</button>
+    </div>
+    <ol class="chain" id="demo-chain"></ol>
+    <p class="evidence" id="demo-evidence" aria-live="polite"></p>
+  </div>
+
+  <div class="split">
+    <figure class="window">
+      <img loading="lazy" src="assets/shots/chain-closeup.png" width="1460" height="1300" alt="Close-up of the chain: the payments-worker deployment opened to show two pods in CrashLoopBackOff, its ConfigMap, its Secret and one running pod.">
+    </figure>
+    <ul class="points">
+      <li><b>A tab on every card.</b> <code>+N</code> opens the next hop, <code>−</code> closes it and everything that was only reachable through it.</li>
+      <li><b>Red before you open it.</b> The tab is amber or red when something behind it is degraded or failing.</li>
+      <li><b>Shared nodes are drawn once.</b> A node reached by two open routes stays while either route is open.</li>
+      <li><b>Big hops stay small.</b> A hop shows 24 nodes at a time, the worst state first, with a card for the rest.</li>
+      <li><b>Links come from evidence.</b> Every line is something the Kubernetes or AWS API returned. A link without evidence is dotted and says so.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="feature" id="route">
+  <header class="sec">
+    <p class="crumb">02 / <em>Request route</em></p>
+    <h2>Namespace to DNS, in one line</h2>
+    <p>Click an issue, a search result or a table row and Kuberdev shows that object's whole way in, and nothing else: workload, pod, service, endpoints, ingress, target group, listener rule, load balancer, DNS record.</p>
+  </header>
+  <div class="route">
+    <figure class="window"><img loading="lazy" src="assets/shots/route-kubernetes.png" width="2452" height="488" alt="The first five hops of a route: namespace web, deployment storefront, a storefront pod, the storefront service and its EndpointSlice."></figure>
+    <p class="joint"><span>continues into AWS</span></p>
+    <figure class="window"><img loading="lazy" src="assets/shots/route-aws.png" width="2424" height="180" alt="The last five hops: the storefront ingress, its target group with 8 of 8 healthy targets, the HTTPS listener rule, the public load balancer and the shop.acme.example DNS record."></figure>
+  </div>
+</section>
+
+<section class="feature" id="overview">
+  <header class="sec">
+    <p class="crumb">03 / <em>Overview</em></p>
+    <h2>It points at what is broken</h2>
+    <p>One page answers "is anything wrong?" Capacity is measured against a 75% line, and every failing or degraded route is a signal you can trace straight into the chain.</p>
+  </header>
+  <div class="split flip">
+    <figure class="window">
+      <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+      <img loading="lazy" src="assets/shots/overview-dark.png" width="2960" height="1840" alt="The overview page: 12 nodes, 125 of 132 pods ready, 92 restarts, 38 of 40 targets healthy, 8 issue paths, four capacity rings and a list of failing and degraded signals.">
+    </figure>
+    <ul class="points">
+      <li><b>Pods, nodes and restarts.</b> Live CPU and memory, requests and limits, OOMKilled and restart alerts.</li>
+      <li><b>Signals, worst first.</b> Crashing pods, endpoints that are not ready, unhealthy targets, nodes under pressure, certificates about to expire.</li>
+      <li><b>Every resource page.</b> Pods, Nodes, Namespaces, Network, ConfigMaps, Secret metadata, Events, Storage, Autoscaling and Workloads, with search on <kbd>⌘K</kbd>.</li>
+      <li><b>A terminal in the window.</b> Tabs, completion, and a confirmation before any command that changes the cluster.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="feature" id="aws">
+  <header class="sec">
+    <p class="crumb">04 / <em>AWS</em></p>
+    <h2>The AWS edge, in the same window</h2>
+    <p>Kuberdev reads the AWS side through the AWS CLI profile you are already signed in to, and joins it to the cluster: an Ingress leads to its target group, the rule that forwards to it, the load balancer and the DNS name.</p>
+  </header>
+  <div class="split">
+    <figure class="window">
+      <img loading="lazy" src="assets/shots/aws.png" width="2360" height="1520" alt="The target groups page listing nine target groups with their ingress, target type, port and health; one shows 0 of 2 healthy in red.">
+    </figure>
+    <ul class="tags" aria-label="What is read from AWS">
+      <li>Load balancers</li><li>Listeners</li><li>Listener rules</li><li>Target groups</li><li>Target health</li>
+      <li>ACM certificates</li><li>VPCs</li><li>Subnets</li><li>Security groups</li><li>WAF</li><li>Route 53</li>
+    </ul>
+  </div>
+</section>
+
+<section class="feature" id="appearance">
+  <header class="sec">
+    <p class="crumb">05 / <em>Appearance</em></p>
+    <h2>Dark and light</h2>
+    <p>The same instrument panel on graphite or on warm paper. Color only ever means state: lime is live, amber is degraded, red is failing. Drag the line, or use the Dark and Light buttons at the top of this page.</p>
+  </header>
+  <figure class="window compare" id="compare" style="--pos: 50%">
+    <img loading="lazy" src="assets/shots/overview-dark.png" width="2960" height="1840" alt="The overview page in the dark appearance.">
+    <img loading="lazy" class="over" src="assets/shots/overview-light.png" width="2960" height="1840" alt="The same overview page in the light appearance.">
+    <span class="handle" aria-hidden="true"></span>
+    <input type="range" min="0" max="100" value="50" aria-label="How much of the light appearance to show">
+  </figure>
+
+  <div class="icons">
+    <div>
+      <p class="label">App icon · ten to choose from in Settings</p>
+      <p class="icon-name" id="icon-name">Gada prompt <span>default</span></p>
+      <p class="muted">Each one joins Lord Kuber, the developer and the cluster. Pick one here to try it on this page.</p>
+    </div>
+    <div class="icon-grid" id="icon-grid" role="group" aria-label="App icons"></div>
+  </div>
+</section>
+
+<section class="feature" id="safety">
+  <header class="sec">
+    <p class="crumb">06 / <em>Privacy and safety</em></p>
+    <h2>It looks, it does not touch</h2>
+    <p>Kuberdev is built for production clusters, so the defaults are the cautious ones.</p>
+  </header>
+  <div class="cards">
+    <article><p class="label">Read-only</p><h3>Nothing changes unless you say so</h3><p>Everything Kuberdev loads on its own is a <code>kubectl get</code> or an <code>aws describe</code>. A command that would change the cluster asks first.</p></article>
+    <article><p class="label">Secrets</p><h3>Values never leave the cluster</h3><p>Secrets and ConfigMaps are read as the API server's own table: name, type, key count and age. Their contents are never downloaded.</p></article>
+    <article><p class="label">Credentials</p><h3>Your tools, your sign-in</h3><p>It uses the <code>kubectl</code> and AWS CLI already on your Mac. It keeps kubeconfig paths and context names only: no tokens, certificates or access keys.</p></article>
+    <article><p class="label">Logs</p><h3>A session log you can read</h3><p>Every launch writes load timings, page timings and any crash trace to <code>~/Library/Logs/Kuberdev</code>. No tokens, Secret values or credentials go into it.</p></article>
+  </div>
+</section>
+
+<section class="feature" id="install">
+  <header class="sec">
+    <p class="crumb">07 / <em>Install</em></p>
+    <h2>Three steps</h2>
+  </header>
+  <ol class="steps">
+    <li>
+      <h3>Download and drag</h3>
+      <p>Open the DMG and drag Kuberdev onto Applications.</p>
+      <a class="btn primary" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.9.1/Kuberdev-0.9.1-arm64.dmg">Kuberdev-0.9.1-arm64.dmg <small>2.8 MB</small></a>
+      <p class="muted">SHA-256 <code class="wrap">d26c3c0237127661f814809e1bc5dadaa10c4192be9be458e56a5a8d96498ed0</code></p>
+    </li>
+    <li>
+      <h3>Allow the first launch</h3>
+      <p>This build is not notarized by Apple yet, so macOS refuses it once. Open System Settings → Privacy &amp; Security and choose Open Anyway, or run:</p>
+      <div class="cmd"><code>xattr -dr com.apple.quarantine /Applications/Kuberdev.app</code><button type="button" data-copy="xattr -dr com.apple.quarantine /Applications/Kuberdev.app">Copy</button></div>
+    </li>
+    <li>
+      <h3>Open Kuberdev</h3>
+      <p>It finds <code>kubectl</code> with your kubeconfig and AWS CLI v2 with your signed-in profile. Metrics Server is needed for live CPU and memory.</p>
+    </li>
+  </ol>
+  <div class="source">
+    <div>
+      <p class="label">Build from source · Zig 0.17.1</p>
+      <div class="cmd"><code>git clone https://github.com/aviralsharmaa/kuberdev &amp;&amp; cd kuberdev &amp;&amp; zig build run</code><button type="button" data-copy="git clone https://github.com/aviralsharmaa/kuberdev &amp;&amp; cd kuberdev &amp;&amp; zig build run">Copy</button></div>
+    </div>
+    <p class="muted">Apple Silicon only for now. The pictures on this page show a made-up demo cluster, never a real one.</p>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <p><img src="assets/icons/06-gada-prompt.png" width="18" height="18" alt=""> Kuberdev 0.9.1</p>
+  <nav aria-label="Links">
+    <a href="https://github.com/aviralsharmaa/kuberdev">Source</a>
+    <a href="https://github.com/aviralsharmaa/kuberdev/releases">Releases</a>
+    <a href="https://github.com/aviralsharmaa/kuberdev/issues">Report a problem</a>
+  </nav>
+</footer>
+
+<script src="js/site.js"></script>
+</body>
+</html>
