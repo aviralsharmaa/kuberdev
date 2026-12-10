@@ -6,8 +6,8 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 OUT_DIR="${GOLDFISH_OUT_DIR:-${CLUSTER_OUT_DIR:-$ROOT_DIR/dist/macos-aarch64}}"
 APP_DIR="$OUT_DIR/Goldfish.app"
 CONTENTS_DIR="$APP_DIR/Contents"
-VERSION="0.7.0"
-BUILD_NUMBER="8"
+VERSION="0.8.0"
+BUILD_NUMBER="9"
 EXPECTED_GHOSTTY_SHA="6f385d3221f8c776ba40530db9baf8c71478907897959849896eeb0ddbf16b41"
 RELEASE_BUILD="${GOLDFISH_RELEASE:-${CLUSTER_RELEASE:-0}}"
 TEMP_DIR="$(mktemp -d -t goldfish-zig-app)"
@@ -17,7 +17,7 @@ trap cleanup EXIT INT TERM
 [[ "$(uname -s)" == "Darwin" ]] || { echo "Goldfish.app must be built on macOS." >&2; exit 1; }
 
 cd "$ROOT_DIR"
-zig build -Doptimize=ReleaseSmall -Dstrip=true
+zig build -Doptimize=ReleaseFast -Dstrip=true
 BINARY="$ROOT_DIR/zig-out/bin/Goldfish"
 GHOSTTY="$ROOT_DIR/resources/libghostty-vt.dylib"
 [[ -x "$BINARY" ]] || { echo "Release executable not found: $BINARY" >&2; exit 1; }

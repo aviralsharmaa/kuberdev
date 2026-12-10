@@ -72,17 +72,17 @@ fn topBar(s: *app.State, c: *ui.Context) void {
     // Context: name, provider, version, region.
     {
         const sev = clusterSev(s);
-        var ctx = ui.div(c).row().h(30).px(10).gap(9).minW(250).itemsCenter().control().bg(th.ink1).border(th.rule2).hover(th.ink2);
+        var ctx = ui.div(c).row().h(30).px(10).gap(9).itemsCenter().control().bg(th.ink1).border(th.rule2).hover(th.ink2);
         defer ctx.end();
         if (ctx.clicked()) s.ctx_menu_open = !s.ctx_menu_open;
         statusSquare(c, sev);
-        ui.text(c, if (s.kube.context().len > 0) s.kube.context() else "no context", .{ .size = 12, .weight = .semibold, .mono = true, .color = th.bone });
-        th.mono(c, c.print("{s} · {s}", .{ s.kube.kubernetes_version, regionText(s) }), 10.5, th.bone3);
+        ui.text(c, if (s.kube.context().len > 0) shorten(c, s.kube.context(), 30) else "no context", .{ .size = 12, .weight = .semibold, .mono = true, .color = th.bone });
+        th.mono(c, c.print("{s}{s}{s}", .{ shortVersion(s.kube.kubernetes_version), if (regionText(s).len > 0) " · " else "", regionText(s) }), 10.5, th.bone3);
         th.mono(c, "▾", 10, th.bone4);
     }
     nsSelect(s, c);
     {
-        var search = ui.div(c).row().h(30).w(380).px(10).gap(10).itemsCenter().justifyBetween().control().border(th.rule).hover(th.ink1);
+        var search = ui.div(c).row().h(30).grow().minW(180).maxW(380).px(10).gap(10).itemsCenter().justifyBetween().control().border(th.rule).hover(th.ink1);
         defer search.end();
         if (search.clicked()) {
             s.search_open = true;
@@ -130,7 +130,20 @@ fn statusSquare(c: *ui.Context, sev: topology.Sev) void {
 
 fn regionText(s: *const app.State) []const u8 {
     if (app.eksRegion(s.currentServer())) |r| return r;
-    return if (s.cloud.region.len > 0) s.cloud.region else "local";
+    return s.cloud.region;
+}
+
+/// "v1.36.5-eks-91f89a9" → "v1.36.5".
+fn shortVersion(v: []const u8) []const u8 {
+    const dash = std.mem.indexOfScalar(u8, v, '-') orelse return v;
+    return v[0..dash];
+}
+
+/// Middle-truncates long names ("teleport.onfi…helm-onfi").
+pub fn shorten(c: *ui.Context, t: []const u8, max: usize) []const u8 {
+    if (t.len <= max) return t;
+    const tail = max / 2;
+    return c.print("{s}…{s}", .{ t[0 .. max - tail - 1], t[t.len - tail ..] });
 }
 
 fn clusterSev(s: *app.State) topology.Sev {

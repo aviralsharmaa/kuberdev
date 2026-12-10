@@ -777,7 +777,7 @@ fn nodeBox(s: *app.State, c: *ui.Context, g: *topology.Graph, i: u32, iss: ?*con
         tile(s, c, n, small);
         return;
     }
-    var col = ui.div(c).column().wFull().hFull().pl(12).pr(8).pt(8).gap(0).clip();
+    var col = ui.div(c).column().wFull().hFull().pl(12).pr(8).pt(8).gap(0);
     defer col.end();
     {
         var head = ui.div(c).row().wFull().gap(8).itemsCenter();
@@ -804,7 +804,7 @@ fn nodeBox(s: *app.State, c: *ui.Context, g: *topology.Graph, i: u32, iss: ?*con
         defer av.end();
         ui.icon(c, n.kind.icon(), .{ .size = if (far) 19 else 14, .color = if (n.sev == .ok) th.bone2 else scol });
     }
-    var tx = ui.div(c).column().grow().gap(3).clip();
+    var tx = ui.div(c).column().grow().gap(3);
     defer tx.end();
     if (far) {
         ui.text(c, mid(c, short(c, n), 12), .{ .size = 17, .weight = .semibold, .color = if (n.sev == .ok) th.bone else scol });
