@@ -1,5 +1,7 @@
 # Kuberdev
 
+<img src="resources/logos/png/06-gada-prompt-256.png" width="128" alt="Kuberdev icon: a shell prompt whose cursor is Kuber's mace">
+
 Kuberdev is a native macOS workspace for Kubernetes and its connected AWS infrastructure. It is written entirely in Zig 0.17.1 and uses an AppKit window, Metal rendering, native controls, and a native PTY.
 
 ## Stack
@@ -25,6 +27,7 @@ The application and repository contain no Swift, SwiftUI, Electron, React, HTML,
 - Kubernetes Ingress-to-AWS load-balancer deployment links
 - Resizable bottom PTY terminal with multiple tabs, terminal-native Tab completion, stop/clear controls, mutation confirmation, and a protected `sudo` launcher using the macOS administrator prompt
 - Finder-safe discovery of Homebrew, user, application-managed, Docker, OrbStack, Rancher Desktop, MacPorts, and system tool locations
+- Ten app icons to choose from in Settings, each joining Lord Kuber, the developer, and the cluster; the Gada prompt is the default
 - A session log for every launch, with page timings and crash traces and no tokens, Secret values, or credentials
 - Native arm64 `.app` and DMG packaging with optional Developer ID signing and notarization
 
@@ -44,6 +47,12 @@ The chain is never drawn whole. On a cluster with thousands of objects that woul
 Links are drawn only from what the API returned. A link without evidence is dotted and labelled, and an object nothing leads to (a Service that selects no pods) sits under its namespace without a link.
 
 The whole chain stays in memory as the model (`src/topology.zig`); `src/chain_view.zig` keeps what is open and lays out only that.
+
+## App icon
+
+The default icon is the Gada prompt: a shell prompt whose cursor is Kuber's mace, with a seven-sided head. Settings offers nine more. The choice changes the picture in the rail and the Dock icon and is kept for the next launch. macOS shows a chosen icon while Kuberdev is running; Finder, and the Dock when the app is not running, show the default.
+
+All ten are in [`resources/logos/`](resources/logos/): the SVG drawings, PNG copies at 1024, 512, 256, 128, 64, and 32 pixels in `png/`, and `index.html` to see them side by side. They use only the app's own colors. `python3 resources/logos/make.py` redraws every copy, including the ones built into the app.
 
 ## Session log
 

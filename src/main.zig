@@ -5,6 +5,7 @@ const mainthread = @import("mainthread");
 const app = @import("app_state.zig");
 const shell = @import("ui_shell.zig");
 const gf_icons = @import("gf_icons.zig");
+const logos = @import("logos.zig");
 const process = @import("process.zig");
 const ui_topology = @import("ui_topology.zig");
 const log = @import("log.zig");
@@ -257,6 +258,7 @@ pub fn main(init: std.process.Init) !void {
     state.ephemeral = scripted;
     if (!scripted) state.loadSettings();
     applyStartRoute(state);
+    logos.showInDock(state.icon);
     if (!scripted) ui_topology.loadLayout(state);
     if (getenv("KUBERDEV_CONTEXT")) |ctx| {
         state.startKube(ctx);
@@ -278,9 +280,13 @@ fn getenv(name: [*:0]const u8) ?[]const u8 {
 
 /// For snapshots and reviews: KUBERDEV_ROUTE=overview | resources/<tab> | topology[/compare] |
 /// aws/<tab> | clusters, KUBERDEV_NS=<namespace>, KUBERDEV_CONTEXT=<kube context>,
-/// KUBERDEV_THEME=dark | light (this launch only; the saved setting is not changed).
+/// KUBERDEV_THEME=dark | light, KUBERDEV_ICON=<icon name, as in resources/logos> (this launch
+/// only; the saved settings are not changed).
 fn applyStartRoute(s: *app.State) void {
     if (getenv("KUBERDEV_THEME")) |name| if (std.meta.stringToEnum(ui_theme.Mode, name)) |m| ui_theme.set(m);
+    if (getenv("KUBERDEV_ICON")) |name| if (logos.find(name)) |i| {
+        s.icon = i;
+    };
     if (getenv("KUBERDEV_NS")) |ns| s.setNamespace(ns);
     const route = getenv("KUBERDEV_ROUTE") orelse return;
     var parts = std.mem.splitScalar(u8, route, '/');
@@ -307,6 +313,7 @@ fn applyStartRoute(s: *app.State) void {
 test {
     _ = app;
     _ = gf_icons;
+    _ = logos;
     _ = log;
     _ = ui_theme;
 }

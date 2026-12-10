@@ -14,6 +14,7 @@ const ui_topology = @import("ui_topology.zig");
 const log = @import("log.zig");
 const process = @import("process.zig");
 const th = @import("ui_theme.zig");
+const logos = @import("logos.zig");
 
 pub const Route = enum { overview, resources, topology, aws, clusters };
 pub const ResTab = enum { pods, nodes, namespaces, network, configmaps, secrets, events, storage, autoscaling, workloads };
@@ -90,6 +91,8 @@ pub const State = struct {
     ns_select: ui.SelectState = .{},
     ctx_menu_open: bool = false,
     settings_open: bool = false,
+    /// The app icon, an index into `logos.all`.
+    icon: usize = logos.default,
     /// A screenshot or scripted run: nothing it does is written to the saved settings or layout.
     ephemeral: bool = false,
     add: AddState = .{},
@@ -453,7 +456,7 @@ pub const State = struct {
     // ---- settings ----
 
     /// ~/Library/Application Support/Kuberdev/settings.tsv: one "name<TAB>value" per line.
-    /// Appearance only; never anything about clusters or credentials.
+    /// Appearance and app icon only; never anything about clusters or credentials.
     fn settingsPath(buf: []u8) ?[]const u8 {
         const home = std.c.getenv("HOME") orelse return null;
         return std.fmt.bufPrint(buf, "{s}/Library/Application Support/Kuberdev/settings.tsv", .{std.mem.span(home)}) catch null;
@@ -470,8 +473,11 @@ pub const State = struct {
             const name = f.next() orelse continue;
             const value = std.mem.trim(u8, f.rest(), " \r");
             if (std.mem.eql(u8, name, "theme")) if (std.meta.stringToEnum(th.Mode, value)) |m| th.set(m);
+            if (std.mem.eql(u8, name, "icon")) if (logos.find(value)) |i| {
+                s.icon = i;
+            };
         }
-        log.info("app", "settings loaded · {s} appearance", .{@tagName(th.mode)});
+        log.info("app", "settings loaded · {s} appearance · icon {s}", .{ @tagName(th.mode), logos.all[s.icon].slug });
     }
 
     /// Switches the appearance now and remembers it for the next launch.
@@ -479,6 +485,19 @@ pub const State = struct {
         if (th.mode == m) return;
         th.set(m);
         log.info("app", "appearance → {s}", .{@tagName(m)});
+        s.saveSettings();
+    }
+
+    /// Switches the app icon now (the rail and the Dock) and remembers it for the next launch.
+    pub fn setIcon(s: *State, i: usize) void {
+        if (s.icon == i) return;
+        s.icon = i;
+        logos.showInDock(i);
+        log.info("app", "app icon → {s}", .{logos.all[i].slug});
+        s.saveSettings();
+    }
+
+    fn saveSettings(s: *State) void {
         if (s.ephemeral) return;
         var pbuf: [1024]u8 = undefined;
         const path = settingsPath(&pbuf) orelse return;
@@ -489,8 +508,8 @@ pub const State = struct {
             return;
         };
         defer file.close(s.io);
-        var buf: [64]u8 = undefined;
-        file.writeStreamingAll(s.io, std.fmt.bufPrint(&buf, "theme\t{s}\n", .{@tagName(m)}) catch return) catch {};
+        var buf: [128]u8 = undefined;
+        file.writeStreamingAll(s.io, std.fmt.bufPrint(&buf, "theme\t{s}\nicon\t{s}\n", .{ @tagName(th.mode), logos.all[s.icon].slug }) catch return) catch {};
     }
 
     /// Shows the log folder in Finder (on a thread: `open` must never hold up a frame).
@@ -547,6 +566,30 @@ pub fn eksRegion(server: []const u8) ?[]const u8 {
 test "eks region from the API server URL" {
     try std.testing.expectEqualStrings("ap-south-1", eksRegion("https://A295EB.gr7.ap-south-1.eks.amazonaws.com").?);
     try std.testing.expect(eksRegion("https://127.0.0.1:6443") == null);
+}
+
+test "the app icon survives a save and a load" {
+    const c = struct {
+        extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
+    };
+    const home = std.c.getenv("HOME");
+    defer if (home) |h| {
+        _ = c.setenv("HOME", h, 1);
+    };
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [128]u8 = undefined;
+    _ = c.setenv("HOME", try std.fmt.bufPrintSentinel(&buf, ".zig-cache/tmp/{s}", .{tmp.sub_path}, 0), 1);
+
+    var s = State.init(std.testing.allocator, std.testing.io);
+    defer s.deinit();
+    s.loadSettings(); // nothing saved yet
+    try std.testing.expectEqual(logos.default, s.icon);
+    s.icon = 3;
+    s.saveSettings();
+    s.icon = logos.default;
+    s.loadSettings();
+    try std.testing.expectEqual(@as(usize, 3), s.icon);
 }
 
 fn logKube(k: *const kubernetes.Snapshot) void {

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Kuberdev icons</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; --mono: ui-monospace, "SF Mono", Menlo, monospace; }
+  body { margin: 0; padding: 36px 44px 64px; background: #0b0b0a; color: #eceae1; font: 14px/1.5 -apple-system, "Helvetica Neue", sans-serif; }
+  .crumb { font: 11px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: #858277; }
+  .crumb em { color: #d6f53d; font-style: normal; }
+  h1 { font: 700 44px/1 "DIN Condensed", "Helvetica Neue", sans-serif; text-transform: uppercase; margin: 10px 0 8px; }
+  .lead { color: #b8b5aa; max-width: 780px; margin: 0 0 22px; }
+  .label { font: 11px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: #858277; display: flex; align-items: center; gap: 12px; margin: 26px 0 12px; }
+  .label::after { content: ""; flex: 1; height: 1px; background: #242320; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 1px; background: #242320; border: 1px solid #242320; }
+  li { background: #111110; padding: 12px 14px; display: grid; grid-template-columns: 26px 1fr; column-gap: 12px; align-items: center; }
+  li i { grid-row: span 3; width: 26px; height: 44px; border: 1px solid #34332e; }
+  li b { font: 600 11px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; }
+  li code { font: 11px var(--mono); color: #b8b5aa; }
+  li span { font-size: 12px; color: #858277; }
+  main { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 1px; background: #242320; border: 1px solid #242320; }
+  section { background: #111110; padding: 18px 18px 16px; }
+  .big { display: flex; justify-content: center; padding: 10px 0 16px; }
+  .big img { width: 190px; height: 190px; }
+  h2 { font: 600 12px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; margin: 0 0 6px; }
+  h2 span { color: #d6f53d; margin-right: 8px; }
+  h2 em { font-style: normal; color: #0b0b0a; background: #d6f53d; padding: 1px 6px; margin-left: 8px; }
+  p { color: #858277; margin: 0 0 14px; min-height: 64px; font-size: 13px; }
+  .row { display: flex; align-items: center; gap: 14px; padding: 10px 12px; border: 1px solid #34332e; }
+  .row + .row { margin-top: 8px; }
+  .dark { background: #0b0b0a; }
+  .light { background: #f4f3ee; color: #1a1916; border-color: #cfcdc3; }
+  .s64 { width: 64px; height: 64px; }
+  .s22 { width: 22px; height: 22px; border-radius: 5px; }
+  .row b { font: 700 11px var(--mono); letter-spacing: 0.04em; text-transform: uppercase; }
+</style></head><body>
+<div class="crumb">Kuberdev / <em>Icons</em></div>
+<h1>Kuberdev icons</h1>
+<p class="lead">Ten icons, each joining Lord Kuber, the developer and the Kubernetes cluster, in the app's own colors from <code>src/ui_theme.zig</code> and flat, the way the app draws. The Gada prompt is the default; the other nine can be picked in the app under Settings. Each is shown large, then at the Dock size and at the 22-point size used beside the name in the rail, on the dark and the light appearance. PNG copies at 1024, 512, 256, 128, 64 and 32 pixels are in <code>png/</code>.</p>
+<div class="label">Colors used</div>
+<ul><li><i style="background:#f4b740"></i><b>warn</b><code>#f4b740</code><span>Kuber's gold</span></li><li><i style="background:#f59a45"></i><b>brand</b><code>#f59a45</code><span>its shade</span></li><li><i style="background:#d6f53d"></i><b>sig</b><code>#d6f53d</code><span>developer · cluster</span></li><li><i style="background:#eceae1"></i><b>bone</b><code>#eceae1</code><span>strokes</span></li><li><i style="background:#181816"></i><b>ink2</b><code>#181816</code><span>tile</span></li><li><i style="background:#0b0b0a"></i><b>ink0</b><code>#0b0b0a</code><span>cut-outs</span></li><li><i style="background:#4b4a43"></i><b>rule3</b><code>#4b4a43</code><span>tile edge</span></li><li><i style="background:#ff4b3a"></i><b>crit</b><code>#ff4b3a</code><span>tilak, 09 only</span></li></ul>
+<div class="label">Icons · 10</div>
+<main>
+<section>
+  <div class="big"><img src="01-crowned-helm.svg" alt="Crowned helm"></div>
+  <h2><span>01</span> Crowned helm</h2>
+  <p>Kuber's crown resting on the seven-sided Kubernetes shape, with </> inside.</p>
+  <div class="row dark"><img src="01-crowned-helm.svg" class="s64" alt=""><img src="01-crowned-helm.svg" class="s22" alt=""><b>kuberdev</b></div>
+  <div class="row light"><img src="01-crowned-helm.svg" class="s64" alt=""><img src="01-crowned-helm.svg" class="s22" alt=""><b>kuberdev</b></div>
+</section>
+<section>
+  <div class="big"><img src="02-nidhi-pot.svg" alt="Nidhi pot"></div>
+  <h2><span>02</span> Nidhi pot</h2>
+  <p>Kuber's treasure pot. What rises out of it is pods, and the pot carries a shell prompt.</p>
+  <div class="row dark"><img src="02-nidhi-pot.svg" class="s64" alt=""><img src="02-nidhi-pot.svg" class="s22" alt=""><b>kuberdev</b></div>
+  <div class="row light"><img src="02-nidhi-pot.svg" class="s64" alt=""><img src="02-nidhi-pot.svg" class="s22" alt=""><b>kuberdev</b></div>
+</section>
+<section>
+  <div class="big"><img src="03-yantra-cluster.svg" alt="Yantra cluster"></div>
+  <h2><span>03</span> Yantra cluster</h2>
+  <p>The 3 × 3 Kuber yantra drawn as nine linked nodes inside array brackets; the crown sits in the middle cell.</p>
+  <div class="row dark"><img src="03-yantra-cluster.svg" class="s64" alt=""><img src="03-yantra-cluster.svg" class="s22" alt=""><b>kuberdev</b></div>
+  <div class="row light"><img src="03-yantra-cluster.svg" class="s64" alt=""><img src="03-yantra-cluster.svg" class="s22" alt=""><b>kuberdev</b></div>
+</section>
+<section>
+  <div class="big"><img src="04-crowned-k.svg" alt="Crowned K"></div>
+  <h2><span>04</span> Crowned K</h2>
+  <p>A K built from a gold pillar and a code chevron, crowned, inside the seven-sided outline.</p>
+  <div class="row dark"><img src="04-crowned-k.svg" class="s64" alt=""><img src="04-crowned-k.svg" class="s22" alt=""><b>kuberdev</b></div>
+  <div class="row light"><img src="04-crowned-k.svg" class="s64" alt=""><img src="04-crowned-k.svg" class="s22" alt=""><b>kuberdev</b></div>
+</section>
+<section>
+  <div class="big"><img src="05-helm-coin.svg" alt="Helm coin"></div>
+  <h2><span>05</span> Helm coin</h2>
+  <p>A gold coin struck with the seven-spoke helm wheel, held between curly braces.</p>
+  <div class="row dark"><img src="05-helm-coin.svg" class="s64" alt=""><img src="05-helm-coin.svg" class="s22" alt=""><b>kuberdev</b></div>
+  <div class="row light"><img src="05-helm-coin.svg" class="s64" alt=""><img src="05-helm-coin.svg" class="s22" alt=""><b>kuberdev</b></div>
+</section>
+<section>
+  <div class="big"><img src="06-gada-prompt.svg" alt="Gada prompt"></div>
+  <h2><span>06</span> Gada prompt <em>default</em></h2>
+  <p>A shell prompt whose cursor is Kuber's mace; the mace head is seven-sided.</p>
+  <div class="row dark"><img src="06-gada-prompt.svg" class="s64" alt=""><img src="06-gada-prompt.svg" class="s22" alt=""><b>kuberdev</b></div>
+  <div class="row light"><img src="06-gada-prompt.svg" class="s64" alt=""><img src="06-gada-prompt.svg" class="s22" alt=""><b>kuberdev</b></div>
+</section>
+<section>
+  <div class="big"><img src="07-topology-crown.svg" alt="Topology crown"></div>
+  <h2><span>07</span> Topology crown</h2>
+  <p>A crown whose points are linked cluster nodes, on a band that reads </>.</p>
+  <div class="row dark"><img src="07-topology-crown.svg" class="s64" alt=""><img src="07-topology-crown.svg" class="s22" alt=""><b>kuberdev</b></div>
+  <div class="row light"><img src="07-topology-crown.svg" class="s64" alt=""><img src="07-topology-crown.svg" class="s22" alt=""><b>kuberdev</b></div>
+</section>
+<section>
+  <div class="big"><img src="08-padma-seven.svg" alt="Seven-petal padma"></div>
+  <h2><span>08</span> Seven-petal padma</h2>
+  <p>The lotus of Kuber's Padma treasure with seven petals, around a seven-sided core with </>.</p>
+  <div class="row dark"><img src="08-padma-seven.svg" class="s64" alt=""><img src="08-padma-seven.svg" class="s22" alt=""><b>kuberdev</b></div>
+  <div class="row light"><img src="08-padma-seven.svg" class="s64" alt=""><img src="08-padma-seven.svg" class="s22" alt=""><b>kuberdev</b></div>
+</section>
+<section>
+  <div class="big"><img src="09-kuber-mascot.svg" alt="Kuber mascot"></div>
+  <h2><span>09</span> Kuber mascot</h2>
+  <p>Lord Kuber's face: crown with a seven-sided gem, a curly brace as the moustache, a necklace of linked nodes.</p>
+  <div class="row dark"><img src="09-kuber-mascot.svg" class="s64" alt=""><img src="09-kuber-mascot.svg" class="s22" alt=""><b>kuberdev</b></div>
+  <div class="row light"><img src="09-kuber-mascot.svg" class="s64" alt=""><img src="09-kuber-mascot.svg" class="s22" alt=""><b>kuberdev</b></div>
+</section>
+<section>
+  <div class="big"><img src="10-hex-hoard.svg" alt="Hex hoard"></div>
+  <h2><span>10</span> Hex hoard</h2>
+  <p>Seven pods in a honeycomb; the gold one at the core holds the prompt, the six around it are the cluster.</p>
+  <div class="row dark"><img src="10-hex-hoard.svg" class="s64" alt=""><img src="10-hex-hoard.svg" class="s22" alt=""><b>kuberdev</b></div>
+  <div class="row light"><img src="10-hex-hoard.svg" class="s64" alt=""><img src="10-hex-hoard.svg" class="s22" alt=""><b>kuberdev</b></div>
+</section>
+</main>
+</body></html>

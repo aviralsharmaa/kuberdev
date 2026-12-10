@@ -14,7 +14,8 @@ const aws_page = @import("pages/aws_page.zig");
 const clusters = @import("pages/clusters.zig");
 const compare = @import("pages/compare.zig");
 
-const brand_icon = @embedFile("kuberdev-sidebar.png");
+const logos = @import("logos.zig");
+
 const rail_w: f32 = 216;
 const rail_min_w: f32 = 56;
 /// Room for the window's traffic lights in the hidden title bar.
@@ -68,7 +69,7 @@ fn topBar(s: *app.State, c: *ui.Context) void {
     {
         var brand = ui.div(c).row().w(if (s.rail_min) rail_min_w + lights_w else rail_w).hFull().gap(10).pl(lights_w).itemsCenter();
         defer brand.end();
-        _ = ui.image(c, .{ .key = "kuberdev-brand", .bytes = brand_icon, .size = .{ .w = 22, .h = 22 }, .radius = 5, .label = "Kuberdev" });
+        _ = ui.image(c, .{ .key = logos.all[s.icon].slug, .bytes = logos.all[s.icon].small, .size = .{ .w = 22, .h = 22 }, .radius = 5, .label = "Kuberdev" });
         if (!s.rail_min) ui.text(c, "KUBERDEV", .{ .size = 11, .weight = .bold, .mono = true, .color = th.bone });
     }
     // The bar never runs past the window. As it narrows the search box shrinks, down to
@@ -451,10 +452,10 @@ fn contextMenu(s: *app.State, c: *ui.Context) void {
     ui.text(c, "Manage sources · paths and context names only", .{ .size = 12, .mono = true, .color = th.bone2 });
 }
 
-/// Settings (the rail's last line, ⌘,): the appearance, and where the logs are.
+/// Settings (the rail's last line, ⌘,): the appearance, the app icon, and where the logs are.
 fn settingsPanel(s: *app.State, c: *ui.Context) void {
     const w: f32 = 320;
-    var panel = ui.div(c).absolute().offset((if (s.rail_min) rail_min_w else rail_w) + 8, c.size.h - 160).w(w).column().bg(th.ink1).border(th.rule2);
+    var panel = ui.div(c).absolute().offset((if (s.rail_min) rail_min_w else rail_w) + 8, c.size.h - 344).w(w).column().bg(th.ink1).border(th.rule2);
     defer panel.end();
     _ = panel.interaction();
     {
@@ -477,6 +478,29 @@ fn settingsPanel(s: *app.State, c: *ui.Context) void {
         defer pick.end();
         if (th.toggle(c, "Dark", th.mode == .dark)) s.setTheme(.dark);
         if (th.toggle(c, "Light", th.mode == .light)) s.setTheme(.light);
+    }
+    {
+        var block = ui.div(c).column().wFull().px(14).py(12).gap(10).border(th.rule);
+        defer block.end();
+        {
+            var head = ui.div(c).row().wFull().itemsCenter().justifyBetween();
+            defer head.end();
+            ui.text(c, "App icon", .{ .size = 12.5, .color = th.bone });
+            th.mono(c, logos.all[s.icon].name, 10, th.sig);
+        }
+        // Ten icons, five to a row. The chosen one has the signal-colored frame.
+        var at: usize = 0;
+        while (at < logos.all.len) : (at += 5) {
+            var row = ui.div(c).row().wFull().justifyBetween();
+            defer row.end();
+            for (logos.all[at .. at + 5], at..) |l, i| {
+                var cell = ui.div(c).p(3).border(if (i == s.icon) th.sig else th.rule2).control().hover(th.ink2);
+                defer cell.end();
+                if (cell.clicked()) s.setIcon(i);
+                _ = ui.image(c, .{ .key = l.slug, .bytes = l.small, .size = .{ .w = 44, .h = 44 }, .radius = 9, .label = l.name });
+            }
+        }
+        th.mono(c, "rail and Dock · kept for the next launch", 10, th.bone4);
     }
     {
         var row = ui.div(c).row().wFull().px(14).py(12).gap(8).itemsCenter().justifyBetween().border(th.rule);
