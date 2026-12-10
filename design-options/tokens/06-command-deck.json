@@ -1,0 +1,50 @@
+{
+  "$schema": "https://design-tokens.github.io/community-group/format/",
+  "name": "Goldfish Command Deck",
+  "intent": "Keyboard-centered navigation with compact lists and a global command surface",
+  "principles": ["command bar is global navigation", "separators before containers", "inline attention queue", "contextual source sidebar"],
+  "color": {
+    "canvas": "#080C12",
+    "rail": "#06090E",
+    "navigation": "#0C121B",
+    "toolbar": "#0E151F",
+    "surface": "#101822",
+    "header": "#151F2C",
+    "field": "#131E2B",
+    "selection": "#1A2B42",
+    "border": "#273648",
+    "text": "#F2F5F8",
+    "textMuted": "#8290A1",
+    "brand": "#F97316",
+    "brandText": "#07111F",
+    "info": "#5C8DFF",
+    "healthy": "#38CE92",
+    "warning": "#F5B94C",
+    "critical": "#F05D67"
+  },
+  "type": {
+    "family": "SF Pro",
+    "monoFamily": "SF Mono",
+    "pageTitle": { "size": 28, "weight": 700, "lineHeight": 34 },
+    "section": { "size": 11, "weight": 650, "lineHeight": 15 },
+    "body": { "size": 13, "weight": 400, "lineHeight": 18 },
+    "table": { "size": 11, "weight": 400, "lineHeight": 16 },
+    "label": { "size": 9, "weight": 650, "lineHeight": 13 }
+  },
+  "space": { "1": 4, "2": 8, "3": 12, "4": 16, "5": 20, "6": 24 },
+  "shape": { "controlRadius": 7, "panelRadius": 6, "borderWidth": 1 },
+  "layout": {
+    "domainRailWidth": 64,
+    "sourceSidebarWidth": 220,
+    "commandBarHeight": 40,
+    "tableRowHeight": 38,
+    "contentPadding": 22,
+    "contentGap": 16
+  },
+  "behavior": {
+    "navigation": "command bar plus domain rail",
+    "details": "open on demand",
+    "terminal": "shortcut and toolbar action",
+    "keyboard": "primary interaction path"
+  }
+}

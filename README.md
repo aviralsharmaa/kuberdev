@@ -78,4 +78,4 @@ Do not commit AWS access keys, kubeconfig contents, signing certificates, or not
 
 ## Design direction review
 
-Four complete design-system directions are available in [`design-options/`](design-options/README.md). The production UI should not be redesigned again until one direction is selected and its functional acceptance checklist is applied.
+Seven design-system directions are available in [`design-options/`](design-options/README.md), including a second optimized desktop round. The production UI should not be redesigned again until one direction is selected and its functional acceptance checklist is applied.

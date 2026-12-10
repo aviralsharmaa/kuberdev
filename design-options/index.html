@@ -306,6 +306,18 @@
       gap: 22px;
     }
 
+    .round-heading {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 20px;
+      padding: 14px 2px 2px;
+    }
+
+    .round-heading h3 { margin: 0; font-size: 24px; letter-spacing: -.025em; }
+    .round-heading p { max-width: 680px; margin: 0; color: var(--muted); font-size: 13px; }
+
     .option-card {
       display: flex;
       min-width: 0;
@@ -546,10 +558,10 @@
     <section class="shell hero">
       <div class="hero-copy">
         <span class="eyebrow">Selection artifact · production UI unchanged</span>
-        <h1>Choose a system before we rebuild <em>Goldfish</em>.</h1>
-        <p>Four complete interface directions use the same product, navigation, and operational data. Compare layout and behavior instead of choosing from isolated colors.</p>
+        <h1>Choose an optimized desktop system for <em>Goldfish</em>.</h1>
+        <p>The second design round removes generic dashboard patterns. Compare master/detail panes, command navigation, and infrastructure topology before implementation.</p>
         <div class="hero-actions">
-          <a class="button primary" href="#directions">Review four options</a>
+          <a class="button primary" href="#directions">Review optimized options</a>
           <a class="button" href="#inspect">Open large viewer</a>
           <a class="button ghost" href="FUNCTIONAL-ACCEPTANCE.md">Functional checklist</a>
         </div>
@@ -564,13 +576,13 @@
       <div class="shell">
         <div class="section-heading">
           <div>
-            <h2>Compare at a glance</h2>
-            <p>Every mockup uses the same production context, metrics, warnings, and terminal concept.</p>
+            <h2>Optimized desktop directions</h2>
+            <p>Less dashboard theater. More native structure, aligned data, persistent context, and reliable interaction.</p>
           </div>
-          <button class="button" type="button" data-open-image="00-all-directions.png" data-title="All Goldfish design directions">Open full size</button>
+          <button class="button" type="button" data-open-image="00-optimized-directions.png" data-title="Optimized Goldfish desktop directions">Open full size</button>
         </div>
-        <button class="comparison" type="button" data-open-image="00-all-directions.png" data-title="All Goldfish design directions" aria-label="Open comparison sheet full size">
-          <img src="00-all-directions.png" alt="Four Goldfish overview design directions">
+        <button class="comparison" type="button" data-open-image="00-optimized-directions.png" data-title="Optimized Goldfish desktop directions" aria-label="Open optimized comparison sheet full size">
+          <img src="00-optimized-directions.png" alt="Three optimized Goldfish desktop directions">
         </button>
       </div>
     </section>
@@ -579,12 +591,70 @@
       <div class="shell">
         <div class="section-heading">
           <div>
-            <h2>Four directions</h2>
-            <p>Selecting here saves only in this browser. It does not alter the application or repository.</p>
+            <h2>Choose the product structure</h2>
+            <p>The recommended round is listed first. Selection stays in this browser and does not alter the application.</p>
           </div>
         </div>
 
         <div class="option-grid">
+          <div class="round-heading"><div><h3>Optimized round</h3><p>Desktop structures grounded in tables, panes, inspectors, command navigation, and topology.</p></div><span class="eyebrow">Start here</span></div>
+
+          <article class="option-card" data-option="05" data-name="Harbor Inspector">
+            <div class="option-preview">
+              <img src="05-harbor-inspector-overview.png" alt="Harbor Inspector Goldfish workspace">
+              <span class="option-number">05</span>
+            </div>
+            <div class="option-body">
+              <h3>Harbor Inspector</h3>
+              <p>A native master/detail shell with one primary table, a compact health strip, and a persistent contextual inspector.</p>
+              <div class="tags"><span class="tag">Recommended</span><span class="tag">Master/detail</span><span class="tag">Native desktop</span></div>
+              <dl class="option-meta"><div><dt>Strength</dt><dd>Stable and efficient</dd></div><div><dt>Trade-off</dt><dd>Topology is secondary</dd></div></dl>
+              <div class="option-actions">
+                <button class="button" type="button" data-open-image="05-harbor-inspector-system.png" data-title="05 · Harbor Inspector system">System board</button>
+                <button class="button" type="button" data-inspect="05">Inspect</button>
+                <button class="button primary choose" type="button">Choose 05</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="option-card" data-option="06" data-name="Command Deck">
+            <div class="option-preview">
+              <img src="06-command-deck-overview.png" alt="Command Deck Goldfish workspace">
+              <span class="option-number">06</span>
+            </div>
+            <div class="option-body">
+              <h3>Command Deck</h3>
+              <p>A keyboard-centered shell with a global command surface, compact source navigation, inline attention, and aligned lists.</p>
+              <div class="tags"><span class="tag">Keyboard first</span><span class="tag">Fast navigation</span><span class="tag">Compact lists</span></div>
+              <dl class="option-meta"><div><dt>Strength</dt><dd>Fastest navigation</dd></div><div><dt>Trade-off</dt><dd>Shortcut learning curve</dd></div></dl>
+              <div class="option-actions">
+                <button class="button" type="button" data-open-image="06-command-deck-system.png" data-title="06 · Command Deck system">System board</button>
+                <button class="button" type="button" data-inspect="06">Inspect</button>
+                <button class="button primary choose" type="button">Choose 06</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="option-card" data-option="07" data-name="Topology Map">
+            <div class="option-preview">
+              <img src="07-topology-map-overview.png" alt="Topology Map Goldfish workspace">
+              <span class="option-number">07</span>
+            </div>
+            <div class="option-body">
+              <h3>Topology Map</h3>
+              <p>A resource explorer and graph that makes Route 53, AWS load balancing, Kubernetes routing, Pods, Nodes, and VPC relationships visible.</p>
+              <div class="tags"><span class="tag">Unique product value</span><span class="tag">Topology</span><span class="tag">Persistent inspector</span></div>
+              <dl class="option-meta"><div><dt>Strength</dt><dd>Best infrastructure context</dd></div><div><dt>Trade-off</dt><dd>Must retain table fallback</dd></div></dl>
+              <div class="option-actions">
+                <button class="button" type="button" data-open-image="07-topology-map-system.png" data-title="07 · Topology Map system">System board</button>
+                <button class="button" type="button" data-inspect="07">Inspect</button>
+                <button class="button primary choose" type="button">Choose 07</button>
+              </div>
+            </div>
+          </article>
+
+          <div class="round-heading"><div><h3>Earlier exploratory round</h3><p>Kept for comparison. These rely more heavily on dashboard and card composition.</p></div><button class="button ghost" type="button" data-open-image="00-all-directions.png" data-title="Earlier Goldfish design directions">Compare 01–04</button></div>
+
           <article class="option-card" data-option="01" data-name="Sonar Native">
             <div class="option-preview">
               <img src="01-sonar-native-overview.png" alt="Sonar Native Goldfish overview">
@@ -670,7 +740,10 @@
         </div>
         <div class="detail-viewer">
           <div class="viewer-toolbar">
-            <button class="viewer-option active" type="button" data-view-option="01">01 Sonar</button>
+            <button class="viewer-option active" type="button" data-view-option="05">05 Harbor</button>
+            <button class="viewer-option" type="button" data-view-option="06">06 Command</button>
+            <button class="viewer-option" type="button" data-view-option="07">07 Topology</button>
+            <button class="viewer-option" type="button" data-view-option="01">01 Sonar</button>
             <button class="viewer-option" type="button" data-view-option="02">02 Reef</button>
             <button class="viewer-option" type="button" data-view-option="03">03 Abyss</button>
             <button class="viewer-option" type="button" data-view-option="04">04 Tide</button>
@@ -680,7 +753,7 @@
             <label class="zoom-control">Zoom <input id="zoom" type="range" min="50" max="140" value="100" step="5"><span id="zoomValue">100%</span></label>
           </div>
           <div class="viewer-canvas">
-            <img id="viewerImage" src="01-sonar-native-overview.png" alt="Selected Goldfish design artifact">
+            <img id="viewerImage" src="05-harbor-inspector-overview.png" alt="Selected Goldfish design artifact">
           </div>
         </div>
       </div>
@@ -696,12 +769,15 @@
         </div>
         <div class="matrix-wrap">
           <table>
-            <thead><tr><th>Direction</th><th>Density</th><th>Learnability</th><th>Goldfish identity</th><th>Incident response</th><th>Native macOS feel</th><th>Token file</th></tr></thead>
+            <thead><tr><th>Direction</th><th>Data efficiency</th><th>Learnability</th><th>Distinctive value</th><th>Incident response</th><th>Desktop structure</th><th>Token file</th></tr></thead>
             <tbody>
-              <tr><td>01 Sonar Native</td><td class="score">4/5</td><td class="score">4/5</td><td class="score">3/5</td><td class="score">4/5</td><td class="score">5/5</td><td><a href="tokens/01-sonar-native.json">JSON</a></td></tr>
-              <tr><td>02 Reef Cards</td><td class="score">3/5</td><td class="score">5/5</td><td class="score">5/5</td><td class="score">3/5</td><td class="score">4/5</td><td><a href="tokens/02-reef-cards.json">JSON</a></td></tr>
+              <tr><td><strong>05 Harbor Inspector</strong></td><td class="score">5/5</td><td class="score">5/5</td><td class="score">4/5</td><td class="score">4/5</td><td class="score">5/5</td><td><a href="tokens/05-harbor-inspector.json">JSON</a></td></tr>
+              <tr><td>06 Command Deck</td><td class="score">5/5</td><td class="score">3/5</td><td class="score">4/5</td><td class="score">5/5</td><td class="score">4/5</td><td><a href="tokens/06-command-deck.json">JSON</a></td></tr>
+              <tr><td>07 Topology Map</td><td class="score">3/5</td><td class="score">4/5</td><td class="score">5/5</td><td class="score">4/5</td><td class="score">4/5</td><td><a href="tokens/07-topology-map.json">JSON</a></td></tr>
+              <tr><td>01 Sonar Native</td><td class="score">4/5</td><td class="score">4/5</td><td class="score">3/5</td><td class="score">4/5</td><td class="score">4/5</td><td><a href="tokens/01-sonar-native.json">JSON</a></td></tr>
+              <tr><td>02 Reef Cards</td><td class="score">3/5</td><td class="score">5/5</td><td class="score">4/5</td><td class="score">3/5</td><td class="score">3/5</td><td><a href="tokens/02-reef-cards.json">JSON</a></td></tr>
               <tr><td>03 Abyss Ops</td><td class="score">5/5</td><td class="score">2/5</td><td class="score">3/5</td><td class="score">5/5</td><td class="score">3/5</td><td><a href="tokens/03-abyss-ops.json">JSON</a></td></tr>
-              <tr><td>04 Tide Light</td><td class="score">3/5</td><td class="score">5/5</td><td class="score">3/5</td><td class="score">2/5</td><td class="score">5/5</td><td><a href="tokens/04-tide-light.json">JSON</a></td></tr>
+              <tr><td>04 Tide Light</td><td class="score">3/5</td><td class="score">5/5</td><td class="score">3/5</td><td class="score">2/5</td><td class="score">4/5</td><td><a href="tokens/04-tide-light.json">JSON</a></td></tr>
             </tbody>
           </table>
         </div>
@@ -742,6 +818,9 @@
   <script>
     (() => {
       const options = {
+        '05': { slug: 'harbor-inspector', name: 'Harbor Inspector' },
+        '06': { slug: 'command-deck', name: 'Command Deck' },
+        '07': { slug: 'topology-map', name: 'Topology Map' },
         '01': { slug: 'sonar-native', name: 'Sonar Native' },
         '02': { slug: 'reef-cards', name: 'Reef Cards' },
         '03': { slug: 'abyss-ops', name: 'Abyss Ops' },
@@ -754,7 +833,7 @@
       const viewerImage = document.getElementById('viewerImage');
       const zoom = document.getElementById('zoom');
       const zoomValue = document.getElementById('zoomValue');
-      let viewOption = '01';
+      let viewOption = '05';
       let viewMode = 'overview';
 
       function applySelection(id) {

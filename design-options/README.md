@@ -8,102 +8,111 @@ Open [`index.html`](index.html) directly in a browser. It works without a server
 open design-options/index.html
 ```
 
-The page provides full-size comparison, option selection stored in the browser, an Overview/system-board viewer, zoom controls, token links, and the functional acceptance summary.
+The page provides full-size comparison, browser-local selection, Overview/system-board inspection, zoom controls, token links, and the functional acceptance summary.
 
-These artifacts redesign the same Goldfish product and data model in four distinct ways. They are selection artifacts only. The production UI is not switched to any option until one direction is approved.
+These are selection artifacts only. The production UI is not switched until one direction is approved.
 
-## Start here
+## Optimized round
 
-![All directions](00-all-directions.png)
+The second round deliberately removes generic dashboard-card patterns. It uses desktop application structures: master/detail panes, compact status strips, aligned tables, command navigation, resource explorers, and persistent inspectors.
 
-Each direction includes:
+![Optimized directions](00-optimized-directions.png)
 
-- a full Overview screen showing layout, density, navigation, cards, tables, alerts, and terminal treatment;
-- a design-system board showing principles, semantic colors, typography, spacing, shape, controls, status pills, and a representative resource row;
-- machine-readable design tokens under [`tokens/`](tokens/).
+### 05 · Harbor Inspector — recommended
 
-## Options
+A native master/detail shell with one primary table, compact status summary, persistent inspector, and a subordinate terminal drawer.
 
-### 01 · Sonar Native
+- Best for: reliable daily Kubernetes and AWS operations
+- Why it is optimized: stable geometry, minimal page jumping, high usable density
+- Navigation: conventional sidebar and toolbar
+- Details: persistent inspector driven by row selection
+- Terminal: collapsed status strip plus resizable drawer
+- Trade-off: topology is a secondary view rather than the home screen
 
-**Best default for Goldfish.** A calm, medium-density macOS operations workspace. It keeps the interface native and readable while fitting useful operational context above the fold.
+[Full screen](05-harbor-inspector-overview.png) · [System board](05-harbor-inspector-system.png) · [Tokens](tokens/05-harbor-inspector.json)
 
-- Best for: daily Kubernetes and AWS operations
-- Density: medium
-- Navigation: stable sidebar and compact toolbar
-- Details: progressive disclosure
-- Trade-off: less visually distinctive than Reef Cards
+![Harbor Inspector](05-harbor-inspector-overview.png)
 
-[Full Overview](01-sonar-native-overview.png) · [Design system](01-sonar-native-system.png) · [Tokens](tokens/01-sonar-native.json)
+### 06 · Command Deck
 
-![Sonar Native Overview](01-sonar-native-overview.png)
+A keyboard-centered shell with a global command bar, domain rail, contextual source list, inline attention queue, and compact resource tables.
 
-### 02 · Reef Cards
+- Best for: operators who navigate by search and keyboard
+- Why it is optimized: every resource and action is reachable through one command surface
+- Navigation: icon rail, contextual list, and `⌘K`
+- Details: on demand rather than permanently visible
+- Trade-off: keyboard model needs deliberate shortcut and focus design
 
-A branded, approachable interface that explains infrastructure as connected stories. It uses larger cards, friendlier language, and more prominent Goldfish identity.
+[Full screen](06-command-deck-overview.png) · [System board](06-command-deck-system.png) · [Tokens](tokens/06-command-deck.json)
 
-- Best for: mixed-experience teams and demos
-- Density: medium-low
-- Navigation: branded sidebar and friendly hero
-- Details: explanatory cards and guided actions
-- Trade-off: fewer rows visible at once
+![Command Deck](06-command-deck-overview.png)
 
-[Full Overview](02-reef-cards-overview.png) · [Design system](02-reef-cards-system.png) · [Tokens](tokens/02-reef-cards.json)
+### 07 · Topology Map
 
-![Reef Cards Overview](02-reef-cards-overview.png)
+A relationship-first explorer linking Route 53, load balancers, Ingresses, Services, Pods, target groups, Nodes, subnets, and VPCs.
 
-### 03 · Abyss Ops
+- Best for: understanding deployment paths and AWS/Kubernetes relationships
+- Why it is optimized: Goldfish’s unique infrastructure context becomes visible directly
+- Navigation: resource explorer, graph canvas, persistent inspector
+- Details: selection-driven inspector with table fallback
+- Trade-off: graph layout cannot replace high-density inventory tables
 
-A dense, terminal-first operations console. It prioritizes keyboard control, event streams, tables, and maximum information density.
+[Full screen](07-topology-map-overview.png) · [System board](07-topology-map-system.png) · [Tokens](tokens/07-topology-map.json)
 
-- Best for: expert operators and incident response
-- Density: high
-- Navigation: compact sidebar and command bar
-- Details: inline, table-first, event-driven
-- Trade-off: highest learning curve and least forgiving layout
-
-[Full Overview](03-abyss-ops-overview.png) · [Design system](03-abyss-ops-system.png) · [Tokens](tokens/03-abyss-ops.json)
-
-![Abyss Ops Overview](03-abyss-ops-overview.png)
-
-### 04 · Tide Light
-
-A spacious light appearance with strong scanability and low visual noise. It is suited to reports, reviews, and users who prefer a conventional native-light desktop product.
-
-- Best for: executive review, accessibility, and daylight environments
-- Density: low-medium
-- Navigation: light sidebar and conventional toolbar
-- Details: spacious cards and trend views
-- Trade-off: terminal and incident workflows feel less integrated
-
-[Full Overview](04-tide-light-overview.png) · [Design system](04-tide-light-system.png) · [Tokens](tokens/04-tide-light.json)
-
-![Tide Light Overview](04-tide-light-overview.png)
-
-## Decision matrix
-
-| Direction | Operational density | Learnability | Goldfish identity | Incident response | Native macOS feel |
-|---|---:|---:|---:|---:|---:|
-| 01 Sonar Native | 4/5 | 4/5 | 3/5 | 4/5 | 5/5 |
-| 02 Reef Cards | 3/5 | 5/5 | 5/5 | 3/5 | 4/5 |
-| 03 Abyss Ops | 5/5 | 2/5 | 3/5 | 5/5 | 3/5 |
-| 04 Tide Light | 3/5 | 5/5 | 3/5 | 2/5 | 5/5 |
+![Topology Map](07-topology-map-overview.png)
 
 ## Recommendation
 
-Choose **01 Sonar Native** unless Goldfish must optimize for one of these narrower goals:
+Choose **05 Harbor Inspector** as the application shell. Add **07 Topology Map** later as one view inside Harbor. This combination gives Goldfish:
 
-- choose **02 Reef Cards** when onboarding and brand personality matter most;
-- choose **03 Abyss Ops** when experienced operators and incidents dominate usage;
-- choose **04 Tide Light** when light appearance and executive scanability matter most.
+- a stable, non-generic desktop structure;
+- efficient inventory scanning;
+- persistent contextual details;
+- native table and keyboard behavior;
+- a distinctive Kubernetes-to-AWS topology capability;
+- a terminal that remains available without dominating every page.
+
+## Earlier exploratory round
+
+The first four concepts remain available for comparison, but they rely more heavily on dashboard composition.
+
+![Earlier directions](00-all-directions.png)
+
+| Direction | Primary quality | Main limitation |
+|---|---|---|
+| 01 Sonar Native | Calm medium-density dashboard | Still metric-card led |
+| 02 Reef Cards | Strong Goldfish brand and guidance | Low information density |
+| 03 Abyss Ops | Maximum incident density | Visually severe and difficult to learn |
+| 04 Tide Light | Clear native-light review mode | Weak terminal and incident integration |
+
+- [01 Sonar Overview](01-sonar-native-overview.png) · [System](01-sonar-native-system.png) · [Tokens](tokens/01-sonar-native.json)
+- [02 Reef Overview](02-reef-cards-overview.png) · [System](02-reef-cards-system.png) · [Tokens](tokens/02-reef-cards.json)
+- [03 Abyss Overview](03-abyss-ops-overview.png) · [System](03-abyss-ops-system.png) · [Tokens](tokens/03-abyss-ops.json)
+- [04 Tide Overview](04-tide-light-overview.png) · [System](04-tide-light-system.png) · [Tokens](tokens/04-tide-light.json)
+
+## Decision matrix
+
+| Direction | Data efficiency | Learnability | Distinctive value | Incident work | Native desktop structure |
+|---|---:|---:|---:|---:|---:|
+| 05 Harbor Inspector | 5/5 | 5/5 | 4/5 | 4/5 | 5/5 |
+| 06 Command Deck | 5/5 | 3/5 | 4/5 | 5/5 | 4/5 |
+| 07 Topology Map | 3/5 | 4/5 | 5/5 | 4/5 | 4/5 |
+| 01 Sonar Native | 4/5 | 4/5 | 3/5 | 4/5 | 4/5 |
+| 02 Reef Cards | 3/5 | 5/5 | 4/5 | 3/5 | 3/5 |
+| 03 Abyss Ops | 5/5 | 2/5 | 3/5 | 5/5 | 3/5 |
+| 04 Tide Light | 3/5 | 5/5 | 3/5 | 2/5 | 4/5 |
+
+## Required functional proof
+
+The selected direction must pass [`FUNCTIONAL-ACCEPTANCE.md`](FUNCTIONAL-ACCEPTANCE.md). A visual redesign is not considered complete while navigation, filtering, row details, context switching, Kubernetes/AWS loading, terminal tabs, resize behavior, or packaging are broken.
 
 ## Selection format
 
 Reply with one option number:
 
-- `01 Sonar Native`
-- `02 Reef Cards`
-- `03 Abyss Ops`
-- `04 Tide Light`
+- `05 Harbor Inspector` — recommended
+- `06 Command Deck`
+- `07 Topology Map`
+- or one of the earlier `01`–`04` directions
 
-After selection, implementation should first land shared tokens and shell layout, then Overview, Kubernetes tables/details, AWS tables/details, Resource Usage, terminal, empty/loading/error states, and finally screenshot parity checks.
+After selection, implementation should land shared tokens and shell geometry first, then one vertical functional slice before the remaining pages. Screenshot parity and interaction checks should gate each stage.

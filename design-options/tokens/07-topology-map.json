@@ -1,0 +1,56 @@
+{
+  "$schema": "https://design-tokens.github.io/community-group/format/",
+  "name": "Goldfish Topology Map",
+  "intent": "Relationship-first Kubernetes and AWS infrastructure exploration",
+  "principles": ["graph supplements tables", "every edge is labeled", "one request path by default", "selection drives inspector"],
+  "color": {
+    "canvas": "#07101A",
+    "navigation": "#0A1625",
+    "toolbar": "#0D1A2A",
+    "surface": "#0C1A29",
+    "explorer": "#0A1522",
+    "graphCanvas": "#07121E",
+    "inspector": "#0B1725",
+    "field": "#102238",
+    "selection": "#173A5D",
+    "node": "#10243A",
+    "nodeSelected": "#183A59",
+    "border": "#244361",
+    "graphGrid": "#18314A",
+    "edge": "#426B91",
+    "text": "#F3F7FB",
+    "textMuted": "#8FA5BA",
+    "brand": "#F97316",
+    "brandText": "#07111F",
+    "aws": "#5C8DFF",
+    "kubernetes": "#2DD4BF",
+    "healthy": "#3CCB91",
+    "warning": "#F4BC52",
+    "critical": "#F05D67"
+  },
+  "type": {
+    "family": "SF Pro",
+    "monoFamily": "SF Mono",
+    "pageTitle": { "size": 17, "weight": 650, "lineHeight": 22 },
+    "nodeTitle": { "size": 12, "weight": 650, "lineHeight": 16 },
+    "body": { "size": 12, "weight": 400, "lineHeight": 17 },
+    "label": { "size": 9, "weight": 650, "lineHeight": 13 },
+    "mono": { "size": 10, "weight": 400, "lineHeight": 14 }
+  },
+  "space": { "1": 4, "2": 8, "3": 12, "4": 16, "5": 20, "6": 24 },
+  "shape": { "controlRadius": 7, "nodeRadius": 9, "panelRadius": 0, "borderWidth": 1 },
+  "layout": {
+    "sidebarWidth": 224,
+    "explorerWidth": 250,
+    "inspectorWidth": 400,
+    "toolbarHeight": 62,
+    "graphGridStep": 24,
+    "minimumNodeGap": 32
+  },
+  "behavior": {
+    "explorer": "filters and reveals graph nodes",
+    "canvas": "pan, zoom, and select",
+    "details": "persistent right inspector",
+    "fallback": "every graph resource remains accessible in tables"
+  }
+}

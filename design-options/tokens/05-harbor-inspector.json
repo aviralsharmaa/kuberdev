@@ -1,0 +1,53 @@
+{
+  "$schema": "https://design-tokens.github.io/community-group/format/",
+  "name": "Goldfish Harbor Inspector",
+  "status": "recommended",
+  "intent": "Optimized native master/detail workspace for reliable daily operations",
+  "principles": ["one primary data surface", "persistent contextual inspector", "compact health summary", "terminal available but subordinate"],
+  "color": {
+    "canvas": "#0B1018",
+    "navigation": "#111821",
+    "toolbar": "#161E29",
+    "surface": "#111821",
+    "inspector": "#0E151F",
+    "header": "#17202C",
+    "field": "#182332",
+    "selection": "#1F314B",
+    "hover": "#172638",
+    "border": "#2A394B",
+    "text": "#F4F7FA",
+    "textMuted": "#8E9CAD",
+    "brand": "#F97316",
+    "brandText": "#07111F",
+    "info": "#5B8DEF",
+    "healthy": "#3CCB91",
+    "warning": "#F2B84B",
+    "critical": "#F05D64"
+  },
+  "type": {
+    "family": "SF Pro",
+    "monoFamily": "SF Mono",
+    "pageTitle": { "size": 17, "weight": 650, "lineHeight": 22 },
+    "inspectorTitle": { "size": 18, "weight": 650, "lineHeight": 24 },
+    "body": { "size": 13, "weight": 400, "lineHeight": 18 },
+    "table": { "size": 12, "weight": 400, "lineHeight": 17 },
+    "label": { "size": 10, "weight": 650, "lineHeight": 14 }
+  },
+  "space": { "1": 4, "2": 8, "3": 12, "4": 16, "5": 20, "6": 24 },
+  "shape": { "controlRadius": 7, "panelRadius": 8, "borderWidth": 1 },
+  "layout": {
+    "sidebarWidth": 220,
+    "toolbarHeight": 62,
+    "summaryHeight": 84,
+    "inspectorWidth": 404,
+    "tableRowHeight": 42,
+    "contentGap": 12,
+    "terminalCollapsedHeight": 28
+  },
+  "behavior": {
+    "selection": "table row drives inspector",
+    "details": "persistent right pane",
+    "terminal": "resizable drawer with collapsed status bar",
+    "keyboard": "native table navigation and global shortcuts"
+  }
+}
