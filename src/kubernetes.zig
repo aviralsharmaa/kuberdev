@@ -30,6 +30,11 @@ pub const Snapshot = struct {
     storage_items: []const model.Storage = &.{},
     autoscaler_items: []const model.Autoscaler = &.{},
     workload_items: []const model.Workload = &.{},
+    ingress_items: []const model.Ingress = &.{},
+    endpoint_slice_items: []const model.EndpointSlice = &.{},
+    target_group_binding_items: []const model.TargetGroupBinding = &.{},
+    /// Milliseconds the last load took from first request to parsed snapshot.
+    load_ms: i64 = 0,
     pod_metrics: []const model.PodMetric = &.{},
     node_metrics: []const model.NodeMetric = &.{},
     alerts: []const model.Alert = &.{},

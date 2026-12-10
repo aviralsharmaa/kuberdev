@@ -61,6 +61,15 @@ pub fn build(b: *std.Build) void {
     const core_tests = b.addTest(.{ .root_module = goldfish_core_module });
     b.step("test-core", "Run Kubernetes and AWS core tests").dependOn(&b.addRunArtifact(core_tests).step);
 
+    const topology_module = b.createModule(.{
+        .root_source_file = b.path("src/topology_tests.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    const topology_tests = b.addTest(.{ .root_module = topology_module });
+    b.step("test-topology", "Run the topology chain builder tests").dependOn(&b.addRunArtifact(topology_tests).step);
+
     const terminal_tests = b.addTest(.{ .root_module = terminal });
     const run_terminal_tests = b.addRunArtifact(terminal_tests);
     run_terminal_tests.setEnvironmentVariable("MYZIG_GHOSTTY_VT", "resources/libghostty-vt.dylib");
