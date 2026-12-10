@@ -52,11 +52,15 @@ otool -L "$EXECUTABLE" | grep -q '/Metal.framework/'
 
 SMOKE_OUTPUT="$("$EXECUTABLE" --kuberdev-smoke-test)"
 [[ "$SMOKE_OUTPUT" == "Kuberdev native Zig macOS application $EXPECTED_VERSION" ]] || { echo "Native smoke test failed: $SMOKE_OUTPUT" >&2; exit 1; }
-TOOL_OUTPUT="$(env PATH='/usr/bin:/bin' "$EXECUTABLE" --kuberdev-tool-diagnostics)"
-if grep -q '=missing' <<<"$TOOL_OUTPUT"; then
-  echo "Finder-safe tool discovery failed: $TOOL_OUTPUT" >&2
-  exit 1
-fi
+# With Finder's short PATH the app must still find each tool this machine has.
+# A build machine without kubectl or aws (CI) has nothing to find.
+TOOL_OUTPUT="$(env PATH='/usr/bin:/bin' "$EXECUTABLE" --kuberdev-tool-diagnostics || true)"
+for tool in kubectl aws; do
+  if command -v "$tool" >/dev/null && grep -q "^$tool=missing" <<<"$TOOL_OUTPUT"; then
+    echo "Finder-safe tool discovery failed: $TOOL_OUTPUT" >&2
+    exit 1
+  fi
+done
 codesign --verify --deep --strict "$APP"
 SIGNATURE="$(codesign -dvv "$APP" 2>&1 || true)"
 if [[ "$REQUIRE_RELEASE" == "1" ]]; then
