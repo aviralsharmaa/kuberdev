@@ -370,7 +370,10 @@ fn keys(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
             n.y += step;
             moved = true;
         }
-        if (moved) savePos(s, n);
+        if (moved) {
+            savePos(s, n);
+            saveLayout(s);
+        }
     }
 }
 
@@ -529,7 +532,10 @@ fn pad(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
             }
             c.wants_moves = true;
         } else {
-            if (v.drag_moved and i < g.nodes.len) savePos(s, &g.nodes[i]);
+            if (v.drag_moved and i < g.nodes.len) {
+                savePos(s, &g.nodes[i]);
+                saveLayout(s);
+            }
             v.drag_node = null;
         }
     }
@@ -750,7 +756,10 @@ fn nodeBox(s: *app.State, c: *ui.Context, g: *topology.Graph, i: u32, iss: ?*con
         if (v.sel == null or v.sel.? != i or v.edge != null) select(v, i);
         c.wants_moves = true;
     }
-    if (it.double_clicked and !v.drag_moved) v.setSmall(s.gpa, n.id, !small);
+    if (it.double_clicked and !v.drag_moved) {
+        v.setSmall(s.gpa, n.id, !small);
+        saveLayout(s);
+    }
     // State edge on the left.
     {
         var edge = ui.div(c).absolute().offset(-1, -1).size(2, H).bg(if (n.sev == .ok) th.bone4 else scol);
@@ -830,7 +839,10 @@ fn tile(s: *app.State, c: *ui.Context, n: *const topology.Node, small: bool) voi
 fn toggleButton(s: *app.State, c: *ui.Context, n: *const topology.Node, small: bool) void {
     var t = ui.div(c).size(16, 16).center().control().hover(th.ink0);
     defer t.end();
-    if (t.clicked()) s.topo.setSmall(s.gpa, n.id, !small);
+    if (t.clicked()) {
+        s.topo.setSmall(s.gpa, n.id, !small);
+        saveLayout(s);
+    }
     ui.text(c, if (small) "+" else "−", .{ .size = 12, .weight = .semibold, .mono = true, .color = th.bone4 });
 }
 
@@ -1160,6 +1172,7 @@ fn toolbar(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     if (tbtn(c, "Fit", false)) viewFor(v, g, null, min_k, 1.05);
     if (tbtn(c, "Re-chain", false)) {
         clearPositions(s, g);
+        saveLayout(s);
         viewFor(v, g, null, min_k, 1.05);
     }
     var all_small = true;
@@ -1171,6 +1184,7 @@ fn toolbar(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     all_small = all_small and any;
     if (tbtn(c, if (all_small) "Expand all" else "Shrink all", false)) {
         for (g.nodes) |*n| if (vis(v, n)) v.setSmall(s.gpa, n.id, !all_small);
+        saveLayout(s);
     }
     sep(c);
     if (th.toggle(c, "K8s config", v.layer_cfg)) v.layer_cfg = !v.layer_cfg;
@@ -1262,4 +1276,52 @@ fn minimap(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
         }
         c.wants_moves = true;
     } else v.mini_drag = false;
+}
+
+// ---------------------------------------------------------------- layout file
+
+/// ~/Library/Application Support/Goldfish/layout.tsv: moved positions ("p", x, y, key) and
+/// shrunk nodes ("s", id), one per line. Small, written when a drag or toggle ends.
+fn layoutPath(buf: []u8) ?[]const u8 {
+    const home = std.c.getenv("HOME") orelse return null;
+    return std.fmt.bufPrint(buf, "{s}/Library/Application Support/Goldfish/layout.tsv", .{std.mem.span(home)}) catch null;
+}
+
+pub fn loadLayout(s: *app.State) void {
+    var pbuf: [1024]u8 = undefined;
+    const path = layoutPath(&pbuf) orelse return;
+    const bytes = std.Io.Dir.cwd().readFileAlloc(s.io, path, s.gpa, .limited(8 << 20)) catch return;
+    defer s.gpa.free(bytes);
+    var lines = std.mem.splitScalar(u8, bytes, '\n');
+    while (lines.next()) |line| {
+        var f = std.mem.splitScalar(u8, line, '\t');
+        const tag = f.next() orelse continue;
+        if (std.mem.eql(u8, tag, "s")) {
+            const id = f.next() orelse continue;
+            if (id.len > 0) s.topo.setSmall(s.gpa, id, true);
+        } else if (std.mem.eql(u8, tag, "p")) {
+            const x = std.fmt.parseFloat(f32, f.next() orelse continue) catch continue;
+            const y = std.fmt.parseFloat(f32, f.next() orelse continue) catch continue;
+            const key = f.rest();
+            if (key.len == 0 or s.topo.pos.contains(key)) continue;
+            const owned = s.gpa.dupe(u8, key) catch continue;
+            s.topo.pos.put(s.gpa, owned, .{ x, y }) catch s.gpa.free(owned);
+        }
+    }
+}
+
+pub fn saveLayout(s: *app.State) void {
+    var pbuf: [1024]u8 = undefined;
+    const path = layoutPath(&pbuf) orelse return;
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(s.gpa);
+    var it = s.topo.pos.iterator();
+    while (it.next()) |e| out.print(s.gpa, "p\t{d:.1}\t{d:.1}\t{s}\n", .{ e.value_ptr[0], e.value_ptr[1], e.key_ptr.* }) catch return;
+    var sit = s.topo.small.keyIterator();
+    while (sit.next()) |k| out.print(s.gpa, "s\t{s}\n", .{k.*}) catch return;
+    const dir = std.fs.path.dirname(path) orelse return;
+    std.Io.Dir.cwd().createDirPath(s.io, dir) catch return;
+    var file = std.Io.Dir.cwd().createFile(s.io, path, .{}) catch return;
+    defer file.close(s.io);
+    file.writeStreamingAll(s.io, out.items) catch {};
 }

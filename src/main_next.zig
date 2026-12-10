@@ -6,6 +6,7 @@ const app = @import("app_state.zig");
 const shell = @import("ui_shell.zig");
 const gf_icons = @import("gf_icons.zig");
 const process = @import("process.zig");
+const ui_topology = @import("ui_topology.zig");
 
 const version = "0.8.0";
 
@@ -70,6 +71,7 @@ pub fn main(init: std.process.Init) !void {
     state.window = window;
     state.terminals.setWindow(window);
     applyStartRoute(state);
+    ui_topology.loadLayout(state);
     if (getenv("GOLDFISH_CONTEXT")) |ctx| {
         state.startKube(ctx);
         state.startCloud("", "");
@@ -102,8 +104,8 @@ fn applyStartRoute(s: *app.State) void {
         if (std.mem.eql(u8, sub, "compare")) s.topo_tab = .compare;
     } else if (std.mem.eql(u8, head, "aws")) {
         s.route = .aws;
-        inline for (@typeInfo(app.AwsTab).@"enum".fields) |f| if (std.mem.eql(u8, f.name, sub)) {
-            s.aws_tab = @enumFromInt(f.value);
+        for (std.meta.tags(app.AwsTab)) |t| if (std.mem.eql(u8, @tagName(t), sub)) {
+            s.aws_tab = t;
         };
     } else if (std.mem.eql(u8, head, "clusters")) {
         s.route = .clusters;
