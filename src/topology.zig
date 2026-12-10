@@ -11,6 +11,7 @@ const std = @import("std");
 const kubernetes = @import("kubernetes.zig");
 const aws = @import("aws.zig");
 const km = @import("kube_model.zig");
+const explain = @import("explain.zig");
 const am = @import("aws_model.zig");
 
 /// State, ordered by rank: `worst` keeps the higher one.
@@ -186,6 +187,11 @@ pub const Node = struct {
     /// The Kubernetes kind when `kind` cannot name it exactly: a CronJob, Job, bare ReplicaSet or
     /// custom controller (Rollout, ...) is drawn as a `.deployment`. "" means `kind.label()`.
     kind_name: []const u8 = "",
+    /// What Kubernetes or AWS says about its state, one finding per line: the reason with the
+    /// container, the message, the exit code, the latest warning events, unhealthy targets.
+    detail: []const u8 = "",
+    /// Why the chain has no next hop after this card, when one could be expected.
+    end: []const u8 = "",
 
     /// The kind to print in a card header or inspector ("CronJob", "Pod", "Target group", ...).
     pub fn kindLabel(n: *const Node) []const u8 {
@@ -214,6 +220,8 @@ pub const Issue = struct {
     impact: []const u8,
     next: []const u8,
     cmds: []const []const u8 = &.{},
+    /// What Kubernetes or AWS says, as the root card's `detail`: exact reasons, codes and messages.
+    detail: []const u8 = "",
 };
 
 /// World-space layout constants shared with the UI.
@@ -319,6 +327,7 @@ pub fn buildAt(gpa: std.mem.Allocator, kube: *const kubernetes.Snapshot, cloud: 
     g.edges_in = edges_in;
     g.edges_out = edges_out;
 
+    try explainEnds(&bld);
     g.issues = try buildIssues(&bld);
     return g;
 }
@@ -359,6 +368,18 @@ const PodFail = struct {
     oom: bool,
     node_name: []const u8,
     node_hot: ?f64,
+    /// Pending rather than failing: reported as a warning of its own.
+    pending: bool = false,
+};
+
+/// A workload with no ready pod and no failing or pending pod to blame.
+const WlDown = struct {
+    wl_idx: u32,
+    ns: []const u8,
+    kind: []const u8,
+    name: []const u8,
+    desired: i64,
+    pods: usize,
 };
 
 const Builder = struct {
@@ -375,6 +396,9 @@ const Builder = struct {
     index: std.StringHashMapUnmanaged(u32) = .empty,
     seen: std.AutoHashMapUnmanaged(u64, void) = .empty,
     pod_fail: std.ArrayList(PodFail) = .empty,
+    wl_down: std.ArrayList(WlDown) = .empty,
+    /// Warning events by "Kind\x00namespace\x00name", newest first.
+    warn_events: MapU32 = .empty,
     top: f32 = 0,
     bot: f32 = 0,
     out_adj: [][]u32 = &.{},
@@ -451,6 +475,62 @@ fn podSev(p: *const km.Pod) Sev {
         return .warn;
     }
     return .warn;
+}
+
+/// Up to `max` warning events about one object, newest first, as "Event BackOff ×12: message" lines.
+fn eventLines(b: *Builder, out: *std.ArrayList(u8), kind: []const u8, ns: []const u8, name: []const u8, max: usize) !usize {
+    const list = getList(&b.warn_events, try b.skey("{s}\x00{s}\x00{s}", .{ kind, ns, name }));
+    for (list[0..@min(list.len, max)]) |ei| try eventLine(b, out, &b.kube.event_items[ei]);
+    return @min(list.len, max);
+}
+
+fn eventLine(b: *Builder, out: *std.ArrayList(u8), ev: *const km.Event) !void {
+    if (out.items.len > 0) try out.append(b.a, '\n');
+    if (ev.count > 1)
+        try out.print(b.a, "Event {s} ×{d}: ", .{ ev.reason, ev.count })
+    else
+        try out.print(b.a, "Event {s}: ", .{ev.reason});
+    try appendOneLine(b, out, ev.message);
+}
+
+/// Kubernetes messages may span lines; the detail keeps one finding per line.
+fn appendOneLine(b: *Builder, out: *std.ArrayList(u8), text: []const u8) !void {
+    const t = std.mem.trim(u8, text, " \t\r\n");
+    for (t) |c| try out.append(b.a, if (c == '\n' or c == '\r' or c == '\t') ' ' else c);
+}
+
+fn line(b: *Builder, out: *std.ArrayList(u8), comptime f: []const u8, args: anytype) !void {
+    if (out.items.len > 0) try out.append(b.a, '\n');
+    try out.print(b.a, f, args);
+}
+
+/// What Kubernetes says about a pod that is not running well: its reason with the container and
+/// meaning, the message, the last exit, and the latest warning events.
+fn podDetail(b: *Builder, p: *const km.Pod) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    if (p.status_reason.len > 0) {
+        const meaning = explain.reason(p.status_reason);
+        if (p.status_container.len > 0)
+            try line(b, &out, "{s} in container {s}", .{ p.status_reason, p.status_container })
+        else
+            try line(b, &out, "{s}", .{p.status_reason});
+        if (meaning.len > 0) try out.print(b.a, ": {s}.", .{meaning});
+    }
+    if (p.status_message.len > 0) {
+        try line(b, &out, "Message: ", .{});
+        try appendOneLine(b, &out, p.status_message);
+    }
+    if (p.exit_code) |code| if (code != 0 or p.exit_reason.len > 0) {
+        try line(b, &out, "Last exit: code {d}, {s}", .{ code, explain.exitCode(code) });
+        if (p.exit_reason.len > 0 and !std.mem.eql(u8, p.exit_reason, "Error")) try out.print(b.a, " · {s}", .{p.exit_reason});
+        if (p.exit_container.len > 0) try out.print(b.a, " · container {s}", .{p.exit_container});
+    };
+    if (p.exit_message.len > 0) {
+        try line(b, &out, "Its last output: ", .{});
+        try appendOneLine(b, &out, p.exit_message);
+    }
+    _ = try eventLines(b, &out, "Pod", p.namespace, p.name, 3);
+    return out.items;
 }
 
 fn podOk(p: *const km.Pod) bool {
@@ -609,6 +689,8 @@ fn buildChain(b: *Builder) !void {
     for (kube.node_metrics, 0..) |*nm, i| try node_metric_by.put(b.s, nm.name, @intCast(i));
     var pod_metric_by: std.StringHashMapUnmanaged(u32) = .empty;
     for (kube.pod_metrics, 0..) |*pm, i| try pod_metric_by.put(b.s, try b.skey("{s}\x00{s}", .{ pm.namespace, pm.name }), @intCast(i));
+    for (kube.event_items, 0..) |*ev, i| if (std.mem.eql(u8, ev.event_type, "Warning"))
+        try pushMap(b, &b.warn_events, try b.skey("{s}\x00{s}\x00{s}", .{ ev.object_kind, ev.object_namespace, ev.object_name }), @intCast(i));
 
     // ---- AWS indices --------------------------------------------------------
     var lb_by_arn: std.StringHashMapUnmanaged(u32) = .empty;
@@ -772,6 +854,7 @@ fn processNamespace(b: *Builder, ctx: *const Ctx, ns: []const u8, render_list: [
         std.mem.sort(u32, pods, PodSortCtx{ .pods = kube.pod_items }, PodSortCtx.lt);
         var ready_pods: i64 = 0;
         var first_pod_idx: ?u32 = null;
+        const fails_before = b.pod_fail.items.len;
         for (pods) |pi| {
             const p = &kube.pod_items[pi];
             const pidx = try renderPod(b, ctx, p, wl_id);
@@ -787,6 +870,10 @@ fn processNamespace(b: *Builder, ctx: *const Ctx, ns: []const u8, render_list: [
         // Workload state.
         const wl_sev: Sev = if (desired <= 0) .ok else if (ready_pods >= desired) .ok else if (ready_pods == 0) .crit else .warn;
         b.nodes.items[wl_idx].sev = wl_sev;
+        if (wl_sev == .crit and b.pod_fail.items.len == fails_before)
+            try b.wl_down.append(b.a, .{ .wl_idx = wl_idx, .ns = ns, .kind = wr.kind, .name = wr.name, .desired = desired, .pods = pods.len });
+        if (pods.len == 0 and desired > 0)
+            b.nodes.items[wl_idx].end = try b.fmt("It wants {d} pods but none exist. The warning events of the {s} and its ReplicaSets say why they were not created.", .{ desired, wr.kind });
         b.nodes.items[wl_idx].sub = try b.fmt("{d}/{d} ready · {s}", .{ ready_pods, desired, imageTag(image) });
         b.nodes.items[wl_idx].facts = try b.mkFacts(&.{
             .{ .k = "Image", .v = if (image.len > 0) image else "—" },
@@ -857,11 +944,30 @@ fn renderPod(b: *Builder, ctx: *const Ctx, p: *const km.Pod, grp: []const u8) !u
         } else sub = try b.fmt("{s}", .{p.phase});
     } else {
         const reason = if (p.status_reason.len > 0) p.status_reason else p.phase;
-        if (p.last_termination_reason.len > 0 and !std.mem.eql(u8, p.last_termination_reason, reason))
+        if (p.exit_code) |code| if (code != 0) {
+            sub = if (p.oom_killed and !std.mem.eql(u8, reason, "OOMKilled"))
+                try b.fmt("{s} · OOMKilled · exit {d}", .{ reason, code })
+            else
+                try b.fmt("{s} · exit {d}", .{ reason, code });
+        } else {
+            sub = try b.fmt("{s}", .{reason});
+        } else if (p.last_termination_reason.len > 0 and !std.mem.eql(u8, p.last_termination_reason, reason))
             sub = try b.fmt("{s} · {s}", .{ reason, p.last_termination_reason })
         else
             sub = try b.fmt("{s}", .{reason});
     }
+    var facts: std.ArrayList(Fact) = .empty;
+    try facts.appendSlice(b.a, &.{
+        .{ .k = "Phase", .v = p.phase },
+        .{ .k = "Restarts", .v = try b.fmt("{d}", .{p.restarts}) },
+    });
+    if (p.status_reason.len > 0) try facts.append(b.a, .{ .k = "Reason", .v = p.status_reason });
+    if (p.status_container.len > 0) try facts.append(b.a, .{ .k = "Container", .v = p.status_container });
+    if (p.exit_code) |code| if (code != 0) try facts.append(b.a, .{ .k = "Exit code", .v = try b.fmt("{d} · {s}", .{ code, explain.exitCode(code) }) });
+    try facts.appendSlice(b.a, &.{
+        .{ .k = "Node", .v = p.node_name },
+        .{ .k = "Owner", .v = try b.fmt("{s}/{s}", .{ p.owner_kind, p.owner_name }) },
+    });
     const idx = try b.add(.{
         .id = id,
         .kind = .pod,
@@ -873,12 +979,8 @@ fn renderPod(b: *Builder, ctx: *const Ctx, p: *const km.Pod, grp: []const u8) !u
         .tag = p.namespace,
         .namespace = p.namespace,
         .sev = sev,
-        .facts = try b.mkFacts(&.{
-            .{ .k = "Phase", .v = p.phase },
-            .{ .k = "Restarts", .v = try b.fmt("{d}", .{p.restarts}) },
-            .{ .k = "Node", .v = p.node_name },
-            .{ .k = "Owner", .v = try b.fmt("{s}/{s}", .{ p.owner_kind, p.owner_name }) },
-        }),
+        .facts = facts.items,
+        .detail = if (sev == .ok) "" else try podDetail(b, p),
         .cmds = try b.mkCmds(&.{
             try b.fmt("kubectl -n {s} logs {s}{s} --tail=200", .{ p.namespace, p.name, if (p.restarts > 0) " --previous" else "" }),
             try b.fmt("kubectl -n {s} describe pod {s}", .{ p.namespace, p.name }),
@@ -894,7 +996,27 @@ fn renderPod(b: *Builder, ctx: *const Ctx, p: *const km.Pod, grp: []const u8) !u
 }
 
 fn maybeFail(b: *Builder, ctx: *const Ctx, p: *const km.Pod, wl_idx: u32, pod_idx: u32) !void {
-    if (podSev(p) != .crit) return;
+    const sev = podSev(p);
+    if (sev == .warn and std.mem.eql(u8, p.phase, "Pending")) {
+        // Starting up is normal; waiting with a reason or a warning event is not.
+        const starting = p.status_reason.len == 0 or std.mem.eql(u8, p.status_reason, "ContainerCreating") or std.mem.eql(u8, p.status_reason, "PodInitializing");
+        const warned = getList(&b.warn_events, try b.skey("Pod\x00{s}\x00{s}", .{ p.namespace, p.name })).len > 0;
+        if (starting and !warned) return;
+        try b.pod_fail.append(b.a, .{
+            .wl_idx = wl_idx,
+            .pod_idx = pod_idx,
+            .pod_name = p.name,
+            .ns = p.namespace,
+            .wl_name = b.nodes.items[wl_idx].title,
+            .reason = if (p.status_reason.len > 0) p.status_reason else "Pending",
+            .oom = false,
+            .node_name = p.node_name,
+            .node_hot = null,
+            .pending = true,
+        });
+        return;
+    }
+    if (sev != .crit) return;
     const reason = if (p.status_reason.len > 0) p.status_reason else if (std.mem.eql(u8, p.phase, "Failed")) "Failed" else if (p.oom_killed) "OOMKilled" else "Failing";
     var node_hot: ?f64 = null;
     if (p.node_name.len > 0) if (ctx.node_metric_by.get(p.node_name)) |mi| {
@@ -1170,6 +1292,8 @@ fn processIngress(b: *Builder, ctx: *const Ctx, ing: *const km.Ingress) !void {
         .cmds = try b.mkCmds(&.{try b.fmt("kubectl -n {s} describe ingress {s}", .{ ns, ing.name })}),
     }, "");
 
+    var linked = false;
+    var why_not: []const u8 = "";
     for (ing.paths) |pth| {
         if (pth.service.len == 0) continue;
         const exists = ctx.svc_exists.contains(try b.skey("{s}\x00{s}", .{ ns, pth.service }));
@@ -1202,18 +1326,39 @@ fn processIngress(b: *Builder, ctx: *const Ctx, ing: *const km.Ingress) !void {
             try b.link(ph_idx, ing_idx, try b.fmt("backend {s}:{s} for {s}. The service does not exist, so there is no endpoint evidence.", .{ pth.service, pth.port, pth.path }), .unk);
         }
 
-        try processTargetGroup(b, ctx, ing, pth, ing_idx);
+        if (try processTargetGroup(b, ctx, ing, pth, ing_idx)) |why| {
+            if (why_not.len == 0) why_not = why;
+        } else linked = true;
     }
+    if (!linked) b.nodes.items[ing_idx].end = if (why_not.len > 0) why_not else "This Ingress has no path with a backend Service, so there is nothing to follow to AWS.";
 }
 
-fn processTargetGroup(b: *Builder, ctx: *const Ctx, ing: *const km.Ingress, pth: km.IngressPath, ing_idx: u32) !void {
+/// Links the target group behind one Ingress path, or says why it cannot.
+fn processTargetGroup(b: *Builder, ctx: *const Ctx, ing: *const km.Ingress, pth: km.IngressPath, ing_idx: u32) !?[]const u8 {
     const ns = ing.namespace;
+    const lb_note: []const u8 = if (ing.load_balancer_hostname.len > 0) try b.fmt(" The Ingress reports load balancer {s}.", .{ing.load_balancer_hostname}) else "";
+    if (b.inv.load_balancers.len == 0 and b.inv.target_groups.len == 0)
+        return try b.fmt("AWS data is not loaded (no AWS profile, or the AWS load failed), so the chain cannot follow this Ingress to its target group and load balancer.{s}", .{lb_note});
     const bindings = getList(ctx.tgb_by_svc, try b.skey("{s}\x00{s}", .{ ns, pth.service }));
+    if (bindings.len == 0) {
+        if (b.kube.target_group_binding_items.len == 0)
+            return try b.fmt("The cluster has no TargetGroupBindings. Kuberdev follows an Ingress to AWS through the ones the AWS Load Balancer Controller creates; with another ingress controller there is no such evidence.{s}", .{lb_note});
+        return try b.fmt("No TargetGroupBinding names Service {s} in {s}, so its AWS target group is unknown.{s}", .{ pth.service, ns, lb_note });
+    }
+    var why: ?[]const u8 = null;
+    var linked = false;
     for (bindings) |bi| {
         const tb = &b.kube.target_group_binding_items[bi];
         const port_ok = pth.port.len == 0 or tb.service_port.len == 0 or std.mem.eql(u8, tb.service_port, pth.port);
-        if (!port_ok) continue;
-        const tgi = ctx.tg_by_arn.get(tb.target_group_arn) orelse continue;
+        if (!port_ok) {
+            if (why == null) why = try b.fmt("TargetGroupBinding {s} is for port {s} of Service {s}; this path uses port {s}.", .{ tb.name, tb.service_port, pth.service, pth.port });
+            continue;
+        }
+        const tgi = ctx.tg_by_arn.get(tb.target_group_arn) orelse {
+            if (why == null) why = try b.fmt("Target group {s} (from TargetGroupBinding {s}) is not in the AWS data: it may be in another account or region than the loaded profile.", .{ tail(tb.target_group_arn, ':'), tb.name });
+            continue;
+        };
+        linked = true;
         const tg = &b.inv.target_groups[tgi];
         const tg_name = if (tg.name.len > 0) tg.name else tail(tg.arn, '/');
 
@@ -1221,11 +1366,29 @@ fn processTargetGroup(b: *Builder, ctx: *const Ctx, ing: *const km.Ingress, pth:
         const hlist = getList(ctx.health_by_tg, tg.arn);
         var healthy: usize = 0;
         var total: usize = 0;
+        var detail: std.ArrayList(u8) = .empty;
+        var listed: usize = 0;
         for (hlist) |hi| {
             const th = &b.inv.target_health[hi];
             total += 1;
-            if (std.ascii.eqlIgnoreCase(th.state, "healthy")) healthy += 1;
+            if (std.ascii.eqlIgnoreCase(th.state, "healthy")) {
+                healthy += 1;
+                continue;
+            }
+            if (listed == 6) continue;
+            listed += 1;
+            if (th.target_port) |port|
+                try line(b, &detail, "Target {s}:{d} {s}", .{ th.target_id, port, th.state })
+            else
+                try line(b, &detail, "Target {s} {s}", .{ th.target_id, th.state });
+            if (th.reason.len > 0) try detail.print(b.a, " · {s}", .{th.reason});
+            if (th.description.len > 0) {
+                try detail.appendSlice(b.a, ": ");
+                try appendOneLine(b, &detail, th.description);
+            }
         }
+        if (total == 0) try line(b, &detail, "No targets are registered. The AWS Load Balancer Controller registers the Service's ready pods; check that it runs and that the Service has ready endpoints.", .{});
+        if (total - healthy > listed) try line(b, &detail, "…and {d} more unhealthy targets.", .{total - healthy - listed});
         const tg_sev: Sev = if (total == 0) .warn else if (healthy == total) .ok else if (healthy == 0) .crit else .warn;
 
         const port_num: u16 = tg.port orelse 0;
@@ -1237,6 +1400,7 @@ fn processTargetGroup(b: *Builder, ctx: *const Ctx, ing: *const km.Ingress, pth:
             .col = 6,
             .title = tg_name,
             .sub = try b.fmt("{d}/{d} healthy · {s}:{d}", .{ healthy, total, tg.target_type, port_num }),
+            .detail = detail.items,
             .tag = "aws",
             .aws = true,
             .sev = tg_sev,
@@ -1302,6 +1466,7 @@ fn processTargetGroup(b: *Builder, ctx: *const Ctx, ing: *const km.Ingress, pth:
             }
         }
     }
+    return if (linked) null else why;
 }
 
 fn chooseRule(b: *Builder, ctx: *const Ctx, rules: []const u32, have_path: bool, pth: km.IngressPath) ?u32 {
@@ -1493,6 +1658,20 @@ fn nodeOf(b: *Builder, ctx: *const Ctx, name: []const u8) !?u32 {
         sev = pctSev(cpu_pct).worst(pctSev(mem_pct));
     }
     if (nd.pressure.len > 0) sev = sev.worst(.crit);
+    if (!nd.ready) sev = .crit;
+    var detail: std.ArrayList(u8) = .empty;
+    if (!nd.ready) {
+        const reason = if (nd.ready_reason.len > 0) nd.ready_reason else "no Ready condition";
+        try line(b, &detail, "NotReady · {s}", .{reason});
+        const meaning = explain.reason(nd.ready_reason);
+        if (meaning.len > 0) try detail.print(b.a, ": {s}.", .{meaning});
+        if (nd.ready_message.len > 0) {
+            try line(b, &detail, "Message: ", .{});
+            try appendOneLine(b, &detail, nd.ready_message);
+        }
+    }
+    if (nd.pressure.len > 0) try line(b, &detail, "Under pressure: {s}", .{nd.pressure});
+    if (sev != .ok) _ = try eventLines(b, &detail, "Node", "", name, 3);
 
     const idx = try b.add(.{
         .id = id,
@@ -1501,7 +1680,11 @@ fn nodeOf(b: *Builder, ctx: *const Ctx, name: []const u8) !?u32 {
         .lane = .infra,
         .col = 2,
         .title = name,
-        .sub = try b.fmt("cpu {d:.0}% · mem {d:.0}%", .{ cpu_pct, mem_pct }),
+        .sub = if (!nd.ready)
+            try b.fmt("NotReady · {s}", .{if (nd.ready_reason.len > 0) nd.ready_reason else "Unknown"})
+        else
+            try b.fmt("cpu {d:.0}% · mem {d:.0}%", .{ cpu_pct, mem_pct }),
+        .detail = detail.items,
         .tag = nd.zone,
         .sev = sev,
         .facts = try b.mkFacts(&.{
@@ -1509,7 +1692,7 @@ fn nodeOf(b: *Builder, ctx: *const Ctx, name: []const u8) !?u32 {
             .{ .k = "Zone", .v = nd.zone },
             .{ .k = "CPU", .v = try b.fmt("{d:.0}%", .{cpu_pct}) },
             .{ .k = "Memory", .v = try b.fmt("{d:.0}%", .{mem_pct}) },
-            .{ .k = "Condition", .v = if (nd.pressure.len > 0) nd.pressure else "Ready" },
+            .{ .k = "Condition", .v = if (!nd.ready) "NotReady" else if (nd.pressure.len > 0) nd.pressure else "Ready" },
         }),
         .cmds = try b.mkCmds(&.{
             try b.fmt("kubectl top node {s}", .{name}),
@@ -1862,31 +2045,83 @@ fn firstPredStage(b: *Builder, i: u32, stage: Stage) ?u32 {
     return null;
 }
 
+/// The next step for a failing or pending pod, from its reason.
+fn nextStep(b: *Builder, head: PodFail) ![]const u8 {
+    const r = head.reason;
+    const eql = std.mem.eql;
+    if (eql(u8, r, "ImagePullBackOff") or eql(u8, r, "ErrImagePull") or eql(u8, r, "InvalidImageName"))
+        return "Check the image name and tag in the message, and that the node's role may pull from that registry.";
+    if (eql(u8, r, "CreateContainerConfigError"))
+        return "Create the ConfigMap, Secret or key the message names, or fix the reference in the pod spec.";
+    if (eql(u8, r, "Unschedulable"))
+        return "The message says what no node has: free that capacity, add nodes, or relax the pod's requests, node selector, affinity or tolerations.";
+    if (eql(u8, r, "Evicted"))
+        return "The node ran short; the message says of what. Set requests that match real use so the scheduler places it well.";
+    if (head.oom or eql(u8, r, "OOMKilled"))
+        return try b.fmt("Raise {s}'s memory limit, or find what grows: the last exit shows when it was killed.", .{head.wl_name});
+    if (head.pending) return "The events above say what the pod is waiting for.";
+    return try b.fmt("Read the previous container's logs for {s}; the exit code above says how it ended.", .{head.pod_name});
+}
+
+/// Says why the chain stops at a main-lane card with nothing after it, where something could be
+/// expected. Cards that already know (an Ingress, an empty workload) keep their own reason.
+fn explainEnds(b: *Builder) !void {
+    const aws_loaded = b.inv.load_balancers.len > 0 or b.inv.target_groups.len > 0;
+    for (b.nodes.items, 0..) |*n, i| {
+        if (n.lane != .main or n.end.len > 0) continue;
+        var has_next = false;
+        for (b.out_adj[i]) |j| if (b.nodes.items[j].lane == .main) {
+            has_next = true;
+            break;
+        };
+        if (has_next) continue;
+        n.end = switch (n.stage) {
+            .ns => "Nothing runs in this namespace: no workloads and no pods.",
+            .wl => "It has no pods right now.",
+            .pod => "No Service selects this pod, so no Service sends it traffic. Placement shows its node.",
+            .svc => if (n.unresolved)
+                "This Service does not exist: an Ingress names it, but the API has no Service by that name."
+            else
+                "No Ingress sends traffic to this Service, so the chain ends inside the cluster. Kuberdev follows Ingress → target group → load balancer; a Service of type LoadBalancer or NodePort is not followed.",
+            .eps => "No Ingress sends traffic to this Service, so the chain ends inside the cluster.",
+            .tg => "No listener rule forwards to this target group, and it is attached to no load balancer in the AWS data.",
+            .rule => "This rule's listener or load balancer is not in the AWS data, so the chain stops at the rule.",
+            .alb => if (aws_loaded) "No Route 53 record in the hosted zones this profile can read points at this load balancer. The domain may be hosted elsewhere." else "",
+            else => "",
+        };
+    }
+}
+
 fn buildIssues(b: *Builder) ![]const Issue {
     var issues: std.ArrayList(Issue) = .empty;
 
     // --- failing pods, grouped per workload --------------------------------
-    var wl_order: std.ArrayList(u32) = .empty;
-    var wl_groups: std.AutoHashMapUnmanaged(u32, U32List) = .empty;
+    // Keyed by workload and by failing/pending: a workload can have both.
+    var wl_order: std.ArrayList(u64) = .empty;
+    var wl_groups: std.AutoHashMapUnmanaged(u64, U32List) = .empty;
     for (b.pod_fail.items, 0..) |pf, k| {
-        const gop = try wl_groups.getOrPut(b.s, pf.wl_idx);
+        const key = (@as(u64, pf.wl_idx) << 1) | @intFromBool(pf.pending);
+        const gop = try wl_groups.getOrPut(b.s, key);
         if (!gop.found_existing) {
             gop.value_ptr.* = .empty;
-            try wl_order.append(b.s, pf.wl_idx);
+            try wl_order.append(b.s, key);
         }
         try gop.value_ptr.append(b.s, @intCast(k));
     }
-    for (wl_order.items) |wl_idx| {
-        const group = wl_groups.get(wl_idx).?.items;
+    for (wl_order.items) |key| {
+        const group = wl_groups.get(key).?.items;
         const head = b.pod_fail.items[group[0]];
         const count = group.len;
+        const verb: []const u8 = if (head.pending) "pending" else "failing";
         const title = if (count == 1)
             (if (head.oom and !std.mem.eql(u8, head.reason, "OOMKilled"))
                 try b.fmt("{s} {s} · OOMKilled", .{ head.pod_name, head.reason })
+            else if (head.pending and !std.mem.eql(u8, head.reason, "Pending"))
+                try b.fmt("{s} Pending · {s}", .{ head.pod_name, head.reason })
             else
                 try b.fmt("{s} {s}", .{ head.pod_name, head.reason }))
         else
-            try b.fmt("{d} pods of {s} failing · {s}", .{ count, head.wl_name, head.reason });
+            try b.fmt("{d} pods of {s} {s} · {s}", .{ count, head.wl_name, verb, head.reason });
 
         // Ordered path ns -> wl -> pod -> svc -> eps -> ing -> tg -> rule -> alb -> dns, plus node.
         var path: std.ArrayList(u32) = .empty;
@@ -1918,21 +2153,79 @@ fn buildIssues(b: *Builder) ![]const Issue {
         const next = if (head.node_hot) |hot|
             try b.fmt("The pod runs on {s}, at {d:.0}% memory. Raise the memory limit or reschedule it.", .{ head.node_name, hot })
         else
-            try b.fmt("Inspect the previous container logs and recent events for {s}.", .{head.pod_name});
+            try nextStep(b, head);
+
+        var detail: []const u8 = b.nodes.items[pod_idx].detail;
+        if (count > 1) detail = try b.fmt("{s}\nShown for {s}, one of {d}.", .{ detail, head.pod_name, count });
 
         try issues.append(b.a, .{
-            .id = try b.fmt("crash:{s}/{s}", .{ head.ns, head.wl_name }),
-            .sev = .crit,
+            .id = try b.fmt("{s}:{s}/{s}", .{ if (head.pending) "pending" else "crash", head.ns, head.wl_name }),
+            .sev = if (head.pending) .warn else .crit,
+            .detail = detail,
             .title = title,
             .namespace = head.ns,
             .root = pod_idx,
             .path = path.items,
-            .impact = if (count == 1)
+            .impact = if (head.pending)
+                (if (count == 1)
+                    try b.fmt("{s} has not started, so it serves no traffic.", .{head.pod_name})
+                else
+                    try b.fmt("{d} replicas of {s} have not started, so they serve no traffic.", .{ count, head.wl_name }))
+            else if (count == 1)
                 try b.fmt("{s} is on the request path for {s}; its endpoint and target are affected.", .{ head.pod_name, head.ns })
             else
                 try b.fmt("{d} replicas of {s} are down, reducing healthy endpoints and targets.", .{ count, head.wl_name }),
             .next = next,
             .cmds = cmds.items,
+        });
+    }
+
+    // --- workloads with nothing ready and no failing or pending pod to blame ---------------
+    for (b.wl_down.items) |wd| {
+        var path: std.ArrayList(u32) = .empty;
+        if (firstPredStage(b, wd.wl_idx, .ns)) |nsx| try path.append(b.a, nsx);
+        try path.append(b.a, wd.wl_idx);
+        var detail: std.ArrayList(u8) = .empty;
+        if (wd.pods == 0) try line(b, &detail, "No pods exist for it.", .{}) else try line(b, &detail, "{d} pods exist and none is ready.", .{wd.pods});
+        // What its first pod says: usually a failing readiness probe.
+        for (b.out_adj[wd.wl_idx]) |j| if (b.nodes.items[j].stage == .pod and b.nodes.items[j].detail.len > 0) {
+            try line(b, &detail, "{s}", .{b.nodes.items[j].detail});
+            if (wd.pods > 1) try detail.print(b.a, "\nShown for {s}, one of {d}.", .{ b.nodes.items[j].title, wd.pods });
+            try path.append(b.a, j);
+            break;
+        };
+        var found = try eventLines(b, &detail, wd.kind, wd.ns, wd.name, 3);
+        // A Deployment's pods are created by its ReplicaSets, whose events say why they could not be.
+        const prefix = try b.skey("{s}-", .{wd.name});
+        for (b.kube.event_items) |*ev| {
+            if (found >= 4) break;
+            if (!std.mem.eql(u8, ev.event_type, "Warning") or !std.mem.eql(u8, ev.object_kind, "ReplicaSet")) continue;
+            if (!std.mem.eql(u8, ev.object_namespace, wd.ns) or !std.mem.startsWith(u8, ev.object_name, prefix)) continue;
+            try eventLine(b, &detail, ev);
+            found += 1;
+        }
+        if (found == 0) try line(b, &detail, "No warning events were found for it or its ReplicaSets in the last {d} events.", .{kubernetes.max_events});
+        const kind_lower = asciiLower(b, wd.kind);
+        try issues.append(b.a, .{
+            .id = try b.fmt("down:{s}/{s}", .{ wd.ns, wd.name }),
+            .sev = .crit,
+            .title = if (wd.pods == 0)
+                try b.fmt("{s} {s} has no pods · 0/{d} ready", .{ wd.kind, wd.name, wd.desired })
+            else
+                try b.fmt("{s} {s} has 0 of {d} ready", .{ wd.kind, wd.name, wd.desired }),
+            .namespace = wd.ns,
+            .root = wd.wl_idx,
+            .path = path.items,
+            .detail = detail.items,
+            .impact = try b.fmt("Nothing serves {s}'s traffic.", .{wd.name}),
+            .next = if (wd.pods == 0)
+                "Read the events above: a quota, an admission webhook or a missing ServiceAccount stops pods from being created."
+            else
+                "Its pods run but fail their readiness probes; check the probe and the app's health endpoint.",
+            .cmds = try b.mkCmds(&.{
+                try b.fmt("kubectl -n {s} describe {s} {s}", .{ wd.ns, kind_lower, wd.name }),
+                try b.fmt("kubectl -n {s} get events --field-selector type=Warning --sort-by=.lastTimestamp", .{wd.ns}),
+            }),
         });
     }
 
@@ -1971,12 +2264,16 @@ fn buildIssues(b: *Builder) ![]const Issue {
         try issues.append(b.a, .{
             .id = try b.fmt("tgh:{s}", .{node.id}),
             .sev = node.sev,
-            .title = try b.fmt("Target group {s} has unhealthy targets", .{node.title}),
+            .title = if (std.mem.startsWith(u8, node.sub, "0/0 "))
+                try b.fmt("Target group {s} has no registered targets", .{node.title})
+            else
+                try b.fmt("Target group {s} has unhealthy targets", .{node.title}),
             .root = @intCast(i),
             .path = path.items,
+            .detail = node.detail,
             .impact = try b.fmt("{s} is not forwarding to a full set of healthy targets.", .{node.title}),
-            .next = "Inspect target health and the pods or instances behind this group.",
-            .cmds = try b.mkCmds(&.{try b.fmt("aws elbv2 describe-target-health --target-group-arn <arn of {s}>", .{node.title})}),
+            .next = "The reasons above come from the load balancer's health checks: compare the health check path and port with what the pods serve.",
+            .cmds = node.cmds,
         });
     }
 
@@ -2007,14 +2304,22 @@ fn buildIssues(b: *Builder) ![]const Issue {
         for (b.in_adj[@intCast(i)]) |j| if (b.nodes.items[j].stage == .pod) try path.append(b.a, j);
         try path.append(b.a, @intCast(i));
         if (firstSuccColLane(b, @intCast(i), 3, .infra)) |sn| try path.append(b.a, sn);
+        const not_ready = std.mem.startsWith(u8, node.sub, "NotReady");
         try issues.append(b.a, .{
             .id = try b.fmt("node:{s}", .{node.title}),
             .sev = node.sev,
             .title = try b.fmt("Node {s} {s}", .{ node.title, node.sub }),
             .root = @intCast(i),
             .path = path.items,
-            .impact = try b.fmt("{s} is above its resource threshold and hosts traced pods.", .{node.title}),
-            .next = "Cordon and drain to rebalance, or add capacity in this zone.",
+            .detail = node.detail,
+            .impact = if (not_ready)
+                try b.fmt("Pods on {s} get no new traffic, and Kubernetes moves them away after about five minutes.", .{node.title})
+            else
+                try b.fmt("{s} is above its resource threshold and hosts traced pods.", .{node.title}),
+            .next = if (not_ready)
+                "Check the instance in EC2 and the kubelet on it; the message above is the kubelet's last word."
+            else
+                "Cordon and drain to rebalance, or add capacity in this zone.",
             .cmds = try b.mkCmds(&.{
                 try b.fmt("kubectl top node {s}", .{node.title}),
                 try b.fmt("kubectl describe node {s}", .{node.title}),

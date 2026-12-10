@@ -268,7 +268,8 @@ fn pods(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *Maps) v
         const p = &s.kube.pod_items[rows[r]];
         const sev = cm.podSev(p);
         const metric: ?km.PodMetric = if (mp.pod_metric.get(c.print("{s}\x00{s}", .{ p.namespace, p.name }))) |mi| s.kube.pod_metrics[mi] else null;
-        if (tb.clicked()) cm.traceTo(s, c.print("pod:{s}/{s}", .{ p.namespace, p.name }));
+        const tid = c.print("pod:{s}/{s}", .{ p.namespace, p.name });
+        if (tb.clicked()) cm.traceTo(s, tid);
         while (tb.cell()) |col| switch (col) {
             0 => cm.name(c, p.name, sev),
             1 => cm.m(c, p.namespace),
@@ -283,7 +284,7 @@ fn pods(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *Maps) v
             } else cm.m(c, ""),
             6 => cm.m(c, p.node_name),
             7 => cm.m(c, cm.age(c, p.created_at, now)),
-            else => cm.traceCell(c, &tb),
+            else => cm.traceCell(s, c, &tb, tid),
         };
     }
     tb.end();
@@ -298,7 +299,8 @@ fn nodes(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *Maps) 
         const metric: ?km.NodeMetric = if (mp.node_metric.get(n.name)) |mi| s.kube.node_metrics[mi] else null;
         var sev: topology.Sev = if (!n.ready) .crit else if (n.pressure.len > 0) .warn else .ok;
         if (metric) |x| sev = sev.worst(th.pctSev(x.cpu_percent)).worst(th.pctSev(x.memory_percent));
-        if (tb.clicked()) cm.traceTo(s, c.print("node:{s}", .{n.name}));
+        const tid = c.print("node:{s}", .{n.name});
+        if (tb.clicked()) cm.traceTo(s, tid);
         while (tb.cell()) |col| switch (col) {
             0 => cm.name(c, n.name, sev),
             1 => cm.m(c, n.zone),
@@ -313,7 +315,7 @@ fn nodes(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *Maps) 
             5 => cm.m(c, if (n.pods_capacity > 0) c.print("{d} / {d}", .{ mp.pods_on_node.get(n.name) orelse 0, n.pods_capacity }) else c.print("{d}", .{mp.pods_on_node.get(n.name) orelse 0})),
             6 => th.status(c, sev, if (!n.ready) "NotReady" else if (n.pressure.len > 0) n.pressure else "Ready"),
             7 => cm.m(c, cm.age(c, n.created_at, now)),
-            else => cm.traceCell(c, &tb),
+            else => cm.traceCell(s, c, &tb, tid),
         };
     }
     tb.end();
@@ -328,7 +330,8 @@ fn namespaces(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *M
         const st = mp.ns_pods.get(n.name) orelse [3]usize{ 0, 0, 0 };
         const iss = mp.ns_issues.get(n.name) orelse 0;
         const sev: topology.Sev = if (st[2] > 0) .crit else if (st[1] > 0 or !std.mem.eql(u8, n.phase, "Active")) .warn else .ok;
-        if (tb.clicked()) cm.traceTo(s, c.print("ns:{s}", .{n.name}));
+        const tid = c.print("ns:{s}", .{n.name});
+        if (tb.clicked()) cm.traceTo(s, tid);
         while (tb.cell()) |col| switch (col) {
             0 => cm.name(c, n.name, sev),
             1 => th.status(c, sev, if (!std.mem.eql(u8, n.phase, "Active")) n.phase else if (st[1] > 0) c.print("{d} pod{s} not ready", .{ st[1], if (st[1] == 1) "" else "s" }) else "Active"),
@@ -336,7 +339,7 @@ fn namespaces(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *M
             3 => cm.m(c, c.print("{d}", .{st[0]})),
             4 => cm.m(c, if (iss > 0) c.print("{d}", .{iss}) else "—"),
             5 => cm.m(c, cm.age(c, n.created_at, now)),
-            else => cm.traceCell(c, &tb),
+            else => cm.traceCell(s, c, &tb, tid),
         };
     }
     tb.end();
@@ -357,7 +360,8 @@ fn services(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *Map
         const n = &s.kube.network_items[rows[r]];
         const eps = mp.eps.get(c.print("{s}\x00{s}", .{ n.namespace, n.name }));
         const sev: topology.Sev = if (eps) |e| (if (e[1] == 0) .warn else if (e[0] == e[1]) .ok else if (e[0] == 0) .crit else .warn) else .ok;
-        if (tb.clicked()) cm.traceTo(s, c.print("svc:{s}/{s}", .{ n.namespace, n.name }));
+        const tid = c.print("svc:{s}/{s}", .{ n.namespace, n.name });
+        if (tb.clicked()) cm.traceTo(s, tid);
         while (tb.cell()) |col| switch (col) {
             0 => cm.name(c, n.name, sev),
             1 => cm.m(c, n.namespace),
@@ -369,7 +373,7 @@ fn services(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *Map
                 const p = n.ports[0];
                 cm.copyCmd(s, c, c.print("kubectl -n {s} port-forward svc/{s} {d}:{d}", .{ n.namespace, n.name, if (p < 1024) @as(u32, p) + 8000 else p, p }));
             } else cm.faint(c, "—"),
-            else => cm.traceCell(c, &tb),
+            else => cm.traceCell(s, c, &tb, tid),
         };
     }
     tb.end();
@@ -389,7 +393,8 @@ fn ingresses(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *Ma
         }
         const lb = lbName(s, n.load_balancer_hostname);
         const sev: topology.Sev = if (missing.len > 0) .warn else if (n.load_balancer_hostname.len == 0) .warn else .ok;
-        if (tb.clicked()) cm.traceTo(s, c.print("ing:{s}/{s}", .{ n.namespace, n.name }));
+        const tid = c.print("ing:{s}/{s}", .{ n.namespace, n.name });
+        if (tb.clicked()) cm.traceTo(s, tid);
         while (tb.cell()) |col| switch (col) {
             0 => cm.name(c, n.name, sev),
             1 => cm.m(c, n.namespace),
@@ -397,7 +402,7 @@ fn ingresses(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *Ma
             3 => cm.m(c, paths),
             4 => cm.m(c, lb),
             5 => th.status(c, sev, if (missing.len > 0) c.print("{s} not found", .{missing}) else if (n.load_balancer_hostname.len == 0) "Not provisioned" else "Reconciled"),
-            else => cm.traceCell(c, &tb),
+            else => cm.traceCell(s, c, &tb, tid),
         };
     }
     tb.end();
@@ -415,13 +420,14 @@ fn configMaps(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
     var tb = cm.table(c, &s.res_table[4], &cols, rows.len, cm.tableHeight(rows.len, cap));
     while (tb.next()) |r| {
         const n = &s.kube.config_map_items[rows[r]];
-        if (tb.clicked()) cm.traceTo(s, c.print("cm:{s}/{s}", .{ n.namespace, n.name }));
+        const tid = c.print("cm:{s}/{s}", .{ n.namespace, n.name });
+        if (tb.clicked()) cm.traceTo(s, tid);
         while (tb.cell()) |col| switch (col) {
             0 => cm.name(c, n.name, .ok),
             1 => cm.m(c, n.namespace),
             2 => cm.m(c, if (n.key_count > 0) c.print("{d}", .{n.key_count}) else ""),
             3 => cm.m(c, usedBy(c, "cm", n.namespace, n.name)),
-            else => cm.traceCell(c, &tb),
+            else => cm.traceCell(s, c, &tb, tid),
         };
     }
     tb.end();
@@ -432,7 +438,8 @@ fn secrets(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
     var tb = cm.table(c, &s.res_table[5], &cols, rows.len, cm.tableHeight(rows.len, cap));
     while (tb.next()) |r| {
         const n = &s.kube.secret_items[rows[r]];
-        if (tb.clicked()) cm.traceTo(s, c.print("secret:{s}/{s}", .{ n.namespace, n.name }));
+        const tid = c.print("secret:{s}/{s}", .{ n.namespace, n.name });
+        if (tb.clicked()) cm.traceTo(s, tid);
         while (tb.cell()) |col| switch (col) {
             0 => cm.name(c, n.name, .ok),
             1 => cm.m(c, n.namespace),
@@ -440,7 +447,7 @@ fn secrets(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
             3 => cm.m(c, if (n.key_count > 0) c.print("{d}", .{n.key_count}) else ""),
             4 => cm.m(c, usedBy(c, "secret", n.namespace, n.name)),
             5 => cm.faint(c, "— not read"),
-            else => cm.traceCell(c, &tb),
+            else => cm.traceCell(s, c, &tb, tid),
         };
     }
     tb.end();
@@ -472,7 +479,9 @@ fn events(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
         const e = &s.kube.event_items[rows[r]];
         const sev: topology.Sev = if (std.mem.eql(u8, e.reason, "OOMKilled")) .crit else if (std.mem.eql(u8, e.event_type, "Warning")) .warn else .ok;
         const target = eventTarget(c, e);
-        if (tb.clicked() and target.len > 0) cm.traceTo(s, target);
+        if (tb.clicked()) {
+            if (target.len > 0) cm.traceTo(s, target) else s.toast(c.print("Not linked · The chain has no {s} hops. It draws namespaces, workloads, pods, Services, Ingresses, nodes, HPAs and claims.", .{e.object_kind}));
+        }
         while (tb.cell()) |col| switch (col) {
             0 => cm.m(c, cm.age(c, e.last_seen, now)),
             1 => th.status(c, sev, e.event_type),
@@ -480,7 +489,7 @@ fn events(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
             3 => cm.m(c, c.print("{s}/{s}", .{ std.ascii.lowerString(c.alloc().alloc(u8, e.object_kind.len) catch @constCast(e.object_kind), e.object_kind), e.object_name })),
             4 => cm.m(c, if (e.namespace.len > 0) e.namespace else "—"),
             5 => cm.body(c, e.message),
-            else => if (target.len > 0) cm.traceCell(c, &tb),
+            else => if (target.len > 0) cm.traceCell(s, c, &tb, target) else cm.m(c, ""),
         };
     }
     tb.end();
@@ -492,7 +501,8 @@ fn storage(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
     while (tb.next()) |r| {
         const n = &s.kube.storage_items[rows[r]];
         const sev: topology.Sev = if (std.mem.eql(u8, n.status, "Bound")) .ok else if (std.mem.eql(u8, n.status, "Lost")) .crit else .warn;
-        if (tb.clicked()) cm.traceTo(s, c.print("pvc:{s}/{s}", .{ n.namespace, n.name }));
+        const tid = c.print("pvc:{s}/{s}", .{ n.namespace, n.name });
+        if (tb.clicked()) cm.traceTo(s, tid);
         while (tb.cell()) |col| switch (col) {
             0 => cm.name(c, n.name, sev),
             1 => cm.m(c, n.namespace),
@@ -501,7 +511,7 @@ fn storage(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
             4 => cm.m(c, n.storage_class),
             5 => cm.m(c, n.claim),
             6 => cm.m(c, usedBy(c, "pvc", n.namespace, n.name)),
-            else => cm.traceCell(c, &tb),
+            else => cm.traceCell(s, c, &tb, tid),
         };
     }
     tb.end();
@@ -515,7 +525,8 @@ fn hpas(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
         const cur = std.fmt.parseInt(i64, n.current, 10) catch n.current_replicas;
         const at_max = n.max_replicas > 0 and cur >= n.max_replicas;
         const sev: topology.Sev = if (at_max) .warn else .ok;
-        if (tb.clicked()) cm.traceTo(s, c.print("hpa:{s}/{s}", .{ n.namespace, n.name }));
+        const tid = c.print("hpa:{s}/{s}", .{ n.namespace, n.name });
+        if (tb.clicked()) cm.traceTo(s, tid);
         while (tb.cell()) |col| switch (col) {
             0 => cm.name(c, n.name, sev),
             1 => cm.m(c, n.namespace),
@@ -533,7 +544,7 @@ fn hpas(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
                 cm.m(c, c.print("{s} {d:.0}% / {d:.0}%", .{ if (n.metric.len > 0) n.metric else "cpu", v, n.target_percent orelse 0 }));
             } else cm.m(c, ""),
             5 => th.status(c, sev, if (at_max) "At max replicas" else "Scaling"),
-            else => cm.traceCell(c, &tb),
+            else => cm.traceCell(s, c, &tb, tid),
         };
     }
     tb.end();
@@ -546,14 +557,15 @@ fn vpas(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
         const n = &s.kube.autoscaler_items[rows[r]];
         const slash = std.mem.indexOfScalar(u8, n.target, '/');
         const wl = if (slash) |i| n.target[i + 1 ..] else n.target;
-        if (tb.clicked()) cm.traceTo(s, c.print("wl:{s}/{s}", .{ n.namespace, wl }));
+        const tid = c.print("wl:{s}/{s}", .{ n.namespace, wl });
+        if (tb.clicked()) cm.traceTo(s, tid);
         while (tb.cell()) |col| switch (col) {
             0 => cm.name(c, n.name, .ok),
             1 => cm.m(c, n.namespace),
             2 => cm.m(c, n.target),
             3 => cm.m(c, n.mode),
             4 => cm.m(c, n.recommendation),
-            else => cm.traceCell(c, &tb),
+            else => cm.traceCell(s, c, &tb, tid),
         };
     }
     tb.end();
@@ -567,7 +579,8 @@ fn workloads(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
         const w = &s.kube.workload_items[rows[r]];
         const sev = cm.wlSev(w);
         const target = if (std.mem.eql(u8, w.kind, "Job") and w.owner_name.len > 0) w.owner_name else w.name;
-        if (tb.clicked()) cm.traceTo(s, c.print("wl:{s}/{s}", .{ w.namespace, target }));
+        const tid = c.print("wl:{s}/{s}", .{ w.namespace, target });
+        if (tb.clicked()) cm.traceTo(s, tid);
         while (tb.cell()) |col| switch (col) {
             0 => cm.name(c, w.name, sev),
             1 => cm.m(c, w.kind),
@@ -576,7 +589,7 @@ fn workloads(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
             4 => cm.m(c, w.image),
             5 => cm.m(c, w.strategy),
             6 => cm.m(c, cm.age(c, w.created_at, now)),
-            else => cm.traceCell(c, &tb),
+            else => cm.traceCell(s, c, &tb, tid),
         };
     }
     tb.end();

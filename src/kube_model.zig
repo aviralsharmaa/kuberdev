@@ -33,6 +33,9 @@ pub const Node = struct {
     memory_allocatable_bytes: f64 = 0,
     /// Names of pressure conditions that are True ("MemoryPressure, DiskPressure"), else "".
     pressure: []const u8 = "",
+    /// When Ready is not True: the condition's reason and message ("KubeletNotReady", "…").
+    ready_reason: []const u8 = "",
+    ready_message: []const u8 = "",
 };
 
 pub const Pod = struct {
@@ -56,8 +59,18 @@ pub const Pod = struct {
     created_at: []const u8,
     /// The first not-ready container's waiting reason (CrashLoopBackOff, ImagePullBackOff, ...) or "".
     status_reason: []const u8 = "",
+    /// The container that reason belongs to ("" for a pod-level reason such as Evicted).
+    status_container: []const u8 = "",
+    /// Kubernetes' message with that reason ("secret \"db\" not found", "0/3 nodes are available: …").
+    status_message: []const u8 = "",
     /// The most recent lastState.terminated.reason of any container (OOMKilled, Error, ...) or "".
     last_termination_reason: []const u8 = "",
+    /// The newest exit of any container, current or previous: code, signal, reason, message, container.
+    exit_code: ?i64 = null,
+    exit_signal: ?i64 = null,
+    exit_reason: []const u8 = "",
+    exit_message: []const u8 = "",
+    exit_container: []const u8 = "",
     /// The first container's image.
     image: []const u8 = "",
     /// Names of ConfigMaps, Secrets and PersistentVolumeClaims the pod spec references
@@ -110,9 +123,13 @@ pub const Event = struct {
     event_type: []const u8,
     reason: []const u8,
     object_kind: []const u8,
+    /// involvedObject.namespace ("" for cluster objects such as Nodes).
+    object_namespace: []const u8 = "",
     object_name: []const u8,
     message: []const u8,
     last_seen: []const u8,
+    /// How many times it happened (count, or series.count).
+    count: i64 = 1,
 };
 
 pub const Storage = struct {

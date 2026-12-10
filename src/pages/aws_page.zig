@@ -51,14 +51,13 @@ pub fn draw(s: *app.State, c: *ui.Context) void {
     }
 }
 
-/// The id when the chain has the object, else "".
-fn inChain(s: *app.State, id: []const u8) []const u8 {
-    const g = s.fullGraph() orelse return "";
-    return if (g.find(id) != null) id else "";
+/// The object's chain id; rows not on the chain say NOT LINKED, and a click says why.
+fn inChain(_: *app.State, id: []const u8) []const u8 {
+    return id;
 }
 
 fn traceIf(s: *app.State, tb: *cm.Table, id: []const u8) void {
-    if (id.len > 0 and tb.clicked()) s.trace(id);
+    if (tb.clicked()) cm.traceTo(s, id);
 }
 
 fn loadBalancers(s: *app.State, c: *ui.Context, room: f32) void {
@@ -96,7 +95,7 @@ fn loadBalancers(s: *app.State, c: *ui.Context, room: f32) void {
             5 => cm.m(c, waf),
             6 => cm.m(c, if (lb.security_group_ids.len > 0) lb.security_group_ids[0] else ""),
             7 => cm.m(c, group),
-            else => if (id.len > 0) cm.traceCell(c, &tb),
+            else => cm.traceCell(s, c, &tb, id),
         };
     }
     tb.end();
@@ -136,7 +135,7 @@ fn targetGroups(s: *app.State, c: *ui.Context, room: f32) void {
             2 => cm.m(c, tg.target_type),
             3 => cm.m(c, if (tg.port) |p| c.print("{d}", .{p}) else ""),
             4 => th.status(c, sev, c.print("{d}/{d} healthy", .{ h[0], h[1] })),
-            else => if (id.len > 0) cm.traceCell(c, &tb),
+            else => cm.traceCell(s, c, &tb, id),
         };
     }
     tb.end();
@@ -166,7 +165,7 @@ fn certificates(s: *app.State, c: *ui.Context, room: f32) void {
             2 => if (days) |d| th.status(c, sev, c.print("in {d} days", .{d})) else cm.m(c, ""),
             3 => cm.m(c, ct.renewal_eligibility),
             4 => cm.m(c, if (used.len > 0) used else if (ct.in_use) "in use" else "—"),
-            else => if (id.len > 0) cm.traceCell(c, &tb),
+            else => cm.traceCell(s, c, &tb, id),
         };
     }
     tb.end();
@@ -208,7 +207,7 @@ fn network(s: *app.State, c: *ui.Context, room: f32) void {
                     th.bar(c, v);
                     cm.m(c, c.print("{d:.0}% · {d} free", .{ v, free }));
                 },
-                else => if (id.len > 0) cm.traceCell(c, &tb),
+                else => cm.traceCell(s, c, &tb, id),
             };
         }
         tb.end();
@@ -253,7 +252,7 @@ fn records(s: *app.State, c: *ui.Context, room: f32) void {
             1 => cm.m(c, rec.record_type),
             2 => cm.m(c, rec.zone_name),
             3 => cm.m(c, target),
-            else => if (id.len > 0) cm.traceCell(c, &tb),
+            else => cm.traceCell(s, c, &tb, id),
         };
     }
     tb.end();

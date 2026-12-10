@@ -49,6 +49,41 @@ test "pods: status reasons, terminations, image and config, secret and claim ref
     try expectEqualStrings("Unschedulable", pods[2].status_reason);
 }
 
+test "pods: the exact reason, container, message and last exit are kept" {
+    var arena = testArena();
+    defer arena.deinit();
+    const pods = try kube.pods(arena.allocator(), @embedFile("testdata/pods.json"));
+    const api = pods[0];
+    try expectEqualStrings("api", api.status_container);
+    try expectEqualStrings("back-off", api.status_message);
+    // The newest exit of any container: api's OOMKill at 05:00, not the sidecar's error at 04:00.
+    try expectEqual(@as(?i64, 137), api.exit_code);
+    try expectEqualStrings("OOMKilled", api.exit_reason);
+    try expectEqualStrings("api", api.exit_container);
+    // A pod-level reason carries the pod's message; Unschedulable carries the scheduler's.
+    try expectEqualStrings("", pods[1].status_container);
+    try expectEqualStrings("The node was low on resource: memory.", pods[1].status_message);
+    try expectEqualStrings("0/3 nodes are available: 3 Insufficient cpu.", pods[2].status_message);
+}
+
+test "events: namespace of the object and how often it happened" {
+    var arena = testArena();
+    defer arena.deinit();
+    const list =
+        \\{"kind":"EventList","items":[
+        \\{"metadata":{"name":"a.1","namespace":"web"},"type":"Warning","reason":"BackOff","message":"Back-off restarting failed container","count":12,
+        \\ "involvedObject":{"kind":"Pod","namespace":"web","name":"api-1"},"lastTimestamp":"2026-01-02T05:00:00Z"},
+        \\{"metadata":{"name":"n.1","namespace":"default"},"type":"Warning","reason":"NodeNotReady","message":"Node is not ready",
+        \\ "involvedObject":{"kind":"Node","name":"ip-10-0-0-1"},"series":{"count":3,"lastObservedTime":"2026-01-02T04:00:00Z"}}]}
+    ;
+    const events = try kube.events(arena.allocator(), list);
+    try expectEqual(@as(usize, 2), events.len);
+    try expectEqualStrings("web", events[0].object_namespace);
+    try expectEqual(@as(i64, 12), events[0].count);
+    try expectEqualStrings("", events[1].object_namespace);
+    try expectEqual(@as(i64, 3), events[1].count);
+}
+
 test "pods: plain env values are never kept" {
     var arena = testArena();
     defer arena.deinit();

@@ -180,7 +180,11 @@ def volumes(w, pod=None):
 def pod_json(p):
     w = p["w"]
     owner = {"Deployment": ("ReplicaSet", w["rs"]), "StatefulSet": ("StatefulSet", w["name"]), "DaemonSet": ("DaemonSet", w["name"])}[w["kind"]]
-    state = {"waiting": {"reason": p["waiting"]}} if p["waiting"] else {"running": {"startedAt": ts(p["age"])}}
+    messages = {
+        "CrashLoopBackOff": f"back-off 5m0s restarting failed container={w['name']} pod={p['name']}_{p['ns']}",
+        "ImagePullBackOff": f"Back-off pulling image \"registry.{DOMAIN}/{w['ns']}/{w['name']}:{w['tag']}\"",
+    }
+    state = {"waiting": {"reason": p["waiting"], "message": messages.get(p["waiting"], "")}} if p["waiting"] else {"running": {"startedAt": ts(p["age"])}}
     cs = {"name": w["name"], "ready": p["ready"], "restartCount": p["restarts"], "state": state}
     if p["last"]:
         cs["lastState"] = {"terminated": {"reason": p["last"], "exitCode": 137 if p["last"] == "OOMKilled" else 1, "finishedAt": ts(minutes=R.randrange(4, 50))}}
@@ -193,7 +197,8 @@ def pod_json(p):
         out["status"]["podIP"] = p["ip"]
         out["status"]["containerStatuses"] = [cs]
     else:
-        out["status"]["conditions"].append({"type": "PodScheduled", "status": "False", "reason": "Unschedulable"})
+        out["status"]["conditions"].append({"type": "PodScheduled", "status": "False", "reason": "Unschedulable",
+                                            "message": "0/12 nodes are available: 12 Insufficient cpu. preemption: 0/12 nodes are available"})
     return out
 
 

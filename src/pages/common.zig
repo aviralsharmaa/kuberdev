@@ -155,8 +155,51 @@ pub fn body(c: *ui.Context, text: []const u8) void {
 }
 
 /// The "Trace →" affordance, shown while the row is hovered.
-pub fn traceCell(c: *ui.Context, tb: *Table) void {
+/// The last cell of a row that opens in the chain: "TRACE →" on hover, or a dim "NOT LINKED"
+/// when the chain has no such hop (a click then says why).
+pub fn traceCell(s: *app.State, c: *ui.Context, tb: *Table, id: []const u8) void {
+    if (!onChain(s, id)) {
+        ui.text(c, "NOT LINKED", .{ .size = 9, .weight = .semibold, .mono = true, .color = if (tb.hovered()) th.bone2 else th.bone4 });
+        return;
+    }
     if (tb.hovered()) ui.text(c, "TRACE →", .{ .size = 9.5, .weight = .semibold, .mono = true, .color = th.sig });
+}
+
+fn onChain(s: *app.State, id: []const u8) bool {
+    const g = s.fullGraph() orelse return true;
+    return g.nodes.len == 0 or g.find(id) != null;
+}
+
+/// Why the chain has no hop for `id` ("cm:ns/name", "tg:name", ...), in one sentence.
+pub fn whyNotLinked(buf: []u8, id: []const u8) []const u8 {
+    const at = std.mem.indexOfScalar(u8, id, ':') orelse 0;
+    const kind = id[0..at];
+    const full = id[@min(at + 1, id.len)..];
+    const obj = if (std.mem.lastIndexOfScalar(u8, full, '/')) |i| full[i + 1 ..] else full;
+    const eql = std.mem.eql;
+    const r = if (eql(u8, kind, "cm"))
+        say(buf, "No pod in this scope uses ConfigMap {s}, so it is on no chain.", obj)
+    else if (eql(u8, kind, "secret"))
+        say(buf, "No pod in this scope uses Secret {s}, so it is on no chain.", obj)
+    else if (eql(u8, kind, "pvc"))
+        say(buf, "No pod in this scope mounts claim {s}, so it is on no chain.", obj)
+    else if (eql(u8, kind, "svc"))
+        say(buf, "Service {s} selects no pod, has no EndpointSlice and no Ingress points at it, so it is on no chain.", obj)
+    else if (eql(u8, kind, "wl"))
+        say(buf, "{s} has no pods in this scope, or is drawn under the Deployment or CronJob that owns it.", obj)
+    else if (eql(u8, kind, "node"))
+        say(buf, "No pod in this scope runs on node {s}.", obj)
+    else if (eql(u8, kind, "hpa"))
+        say(buf, "The workload HPA {s} scales is not drawn in this scope.", obj)
+    else if (eql(u8, kind, "alb") or eql(u8, kind, "tg") or eql(u8, kind, "cert") or eql(u8, kind, "dns") or eql(u8, kind, "subnet"))
+        say(buf, "Nothing in Kubernetes leads to {s}: no Ingress's TargetGroupBinding, rule or load balancer reaches it.", obj)
+    else
+        say(buf, "{s} is not in the loaded data. It may be new or just deleted: reload with ⌘R.", obj);
+    return r;
+}
+
+fn say(buf: []u8, comptime f: []const u8, obj: []const u8) []const u8 {
+    return std.fmt.bufPrint(buf, "Not linked · " ++ f, .{obj}) catch "Not linked";
 }
 
 /// A copyable command (`.copy` in the prototype).
@@ -187,9 +230,8 @@ pub fn actions(c: *ui.Context) ui.Div {
 /// Opens the object in the chain, or says it is not part of it.
 pub fn traceTo(s: *app.State, id: []const u8) void {
     if (s.fullGraph()) |g| if (g.nodes.len > 0 and g.find(id) == null) {
-        var buf: [256]u8 = undefined;
-        const at = std.mem.indexOfScalar(u8, id, ':') orelse 0;
-        s.toast(std.fmt.bufPrint(&buf, "Not part of the chain yet: {s}", .{id[@min(at + 1, id.len)..]}) catch "Not part of the chain yet");
+        var buf: [512]u8 = undefined;
+        s.toast(whyNotLinked(&buf, id));
         return;
     };
     s.trace(id);
@@ -240,7 +282,10 @@ pub fn podSev(p: *const km.Pod) topology.Sev {
 pub fn podStatus(c: *ui.Context, p: *const km.Pod) []const u8 {
     const st = if (p.status_reason.len > 0) p.status_reason else p.phase;
     const why = if (p.last_termination_reason.len > 0 and !std.mem.eql(u8, p.last_termination_reason, st)) p.last_termination_reason else if (p.oom_killed and !std.mem.eql(u8, st, "OOMKilled")) "OOMKilled" else "";
-    return if (why.len > 0) c.print("{s} · {s}", .{ st, why }) else st;
+    const base = if (why.len > 0) c.print("{s} · {s}", .{ st, why }) else st;
+    // The exit code of a pod that is not running well: "CrashLoopBackOff · OOMKilled · exit 137".
+    if (p.exit_code) |code| if (code != 0 and podSev(p) != .ok) return c.print("{s} · exit {d}", .{ base, code });
+    return base;
 }
 
 pub fn wlSev(w: *const km.Workload) topology.Sev {

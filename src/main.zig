@@ -318,6 +318,7 @@ test {
     _ = gf_icons;
     _ = logos;
     _ = @import("update.zig");
+    _ = @import("explain.zig");
     _ = log;
     _ = ui_theme;
 }

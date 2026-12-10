@@ -949,7 +949,10 @@ fn hopTab(s: *app.State, c: *ui.Context, g: *topology.Graph, i: u32, up: bool, i
     const n = &g.nodes[i];
     const is_open = (if (up) sh.open_up else sh.open).contains(n.id);
     const count = if (up) sh.info[i].prev_hidden else sh.info[i].next;
-    if (!is_open and count == 0) return;
+    if (!is_open and count == 0) {
+        if (!up and n.lane == .main and n.end.len > 0) endTab(s, c, g, i, iss);
+        return;
+    }
     const far = v.k < far_k;
     const below = if (up or is_open) topology.Sev.ok else sh.below[i];
     const color = if (below == .warn or below == .crit) th.sevColor(below) else if (is_open) th.bone3 else th.bone;
@@ -968,6 +971,22 @@ fn hopTab(s: *app.State, c: *ui.Context, g: *topology.Graph, i: u32, up: bool, i
         log.info("topo", "{s} {s}{s}", .{ if (is_open) "closed" else "opened", n.id, if (up) " · routes into it" else "" });
     }
     ui.text(c, text, style);
+}
+
+/// Where the next-hop tab would be on a card the chain cannot continue from: a dim "END" that
+/// selects the card, so the inspector says why.
+fn endTab(s: *app.State, c: *ui.Context, g: *topology.Graph, i: u32, iss: ?*const topology.Issue) void {
+    const v = &s.topo;
+    const n = &g.nodes[i];
+    const far = v.k < far_k;
+    const style: ui.TextStyle = .{ .size = if (far) 11 else 8.5, .weight = .semibold, .mono = true, .color = th.bone4 };
+    const h: f32 = if (far) 22 else 18;
+    const w = @ceil(c.text.width("END", style)) + 10;
+    c.keyed(c.print("{s}|end", .{n.id}));
+    var t = scaled(ui.div(c).absolute().offset(v.cx + (n.x + W - 8) * v.k, v.cy + (n.y + (H - h) / 2) * v.k).size(w, h).center().control().bg(th.ink1).border(th.rule2).hover(th.ink2).opacity(if (iss != null and !onPath(iss, i)) 0.2 else 1), v.k);
+    defer t.end();
+    if (t.clicked()) select(v, i);
+    ui.text(c, "END", style);
 }
 
 /// The rest of an opened hop: a click shows `hop_step` more of it.
@@ -1224,6 +1243,7 @@ fn nodeView(s: *app.State, c: *ui.Context, g: *topology.Graph, i: u32) void {
         .infra => "Placement lane",
     };
     inspHead(s, c, n.kind, n.kind.label(), n.sev, n.title, pos);
+    if (n.detail.len > 0) says(c, if (n.aws) "What AWS says" else "What Kubernetes says", n.sev, n.detail);
     if (n.facts.len > 0) {
         var kv = ui.div(c).column().wFull().px(16).py(12).gap(7).border(th.rule);
         defer kv.end();
@@ -1237,6 +1257,11 @@ fn nodeView(s: *app.State, c: *ui.Context, g: *topology.Graph, i: u32) void {
             ui.text(c, f.v, .{ .size = 11, .mono = true, .color = th.bone2, .wrap = true });
             val.end();
         }
+    }
+    if (n.end.len > 0 and !hasNextOnScreen(s, g, i)) {
+        var sec = section(c, "Why the chain stops here");
+        defer sec.end();
+        ui.text(c, n.end, .{ .size = 12, .color = th.bone2, .wrap = true });
     }
     var any_issue = false;
     for (g.issues) |*iss| if (std.mem.indexOfScalar(u32, iss.path, i) != null) {
@@ -1278,6 +1303,26 @@ fn nodeView(s: *app.State, c: *ui.Context, g: *topology.Graph, i: u32) void {
     cmdBlock(s, c, n.cmds);
 }
 
+/// The exact findings, one per line, in the state's color: reasons, codes, messages, events.
+fn says(c: *ui.Context, title: []const u8, sev: topology.Sev, detail: []const u8) void {
+    var sec = section(c, title);
+    defer sec.end();
+    var box = ui.div(c).column().wFull().gap(6).px(10).py(8).bg(th.ink0).border(if (sev == .ok or sev == .unk) th.rule3 else th.sevColor(sev));
+    defer box.end();
+    var lines = std.mem.splitScalar(u8, detail, '\n');
+    while (lines.next()) |text| ui.text(c, text, .{ .size = 11, .mono = true, .color = th.bone2, .wrap = true });
+}
+
+/// Whether any main-lane hop after card `i` exists in the graph, so "END" would be wrong.
+fn hasNextOnScreen(s: *app.State, g: *topology.Graph, i: u32) bool {
+    const outs = if (i < g.edges_out.len) g.edges_out[i] else return false;
+    for (outs) |ei| {
+        const b = &g.nodes[g.edges[ei].b];
+        if (b.lane == .main and layerOn(&s.topo, b)) return true;
+    }
+    return false;
+}
+
 fn edgeView(s: *app.State, c: *ui.Context, g: *topology.Graph, e: *const topology.Edge) void {
     const a = &g.nodes[e.a];
     const b = &g.nodes[e.b];
@@ -1296,6 +1341,7 @@ fn edgeView(s: *app.State, c: *ui.Context, g: *topology.Graph, e: *const topolog
 
 fn issueView(s: *app.State, c: *ui.Context, g: *topology.Graph, iss: *const topology.Issue) void {
     inspHead(s, c, null, "Issue path", iss.sev, iss.title, c.print("Breaks at {s} · {d} hops traced", .{ stageName(g, iss), iss.path.len }));
+    if (iss.detail.len > 0) says(c, if (iss.root < g.nodes.len and g.nodes[iss.root].aws) "What AWS says" else "What Kubernetes says", iss.sev, iss.detail);
     {
         var sec = section(c, "Sequence");
         defer sec.end();
