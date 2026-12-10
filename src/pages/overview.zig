@@ -200,14 +200,24 @@ fn kpi(c: *ui.Context, w: f32, label: []const u8, value: []const u8, small: []co
     dd.end();
 }
 
-const Ring = struct { on: usize, color: ui.Color };
-
-fn paintRing(r: *const Ring, p: *ui.Painter) void {
+/// The 60 ticks of a ring gauge, each a thin box turned to its angle (no picture to upload).
+/// The tick at 45 (75%) is the lime alert line.
+fn ticks(c: *ui.Context, on: usize, color: ui.Color) void {
     for (0..60) |i| {
         const a = @as(f32, @floatFromInt(i)) / 60 * std.math.tau - std.math.pi / 2.0;
         const r0: f32 = if (i == 45) 34 else 41;
-        const color = if (i == 45) th.sig else if (i < r.on) r.color else th.ink4;
-        p.line(56 + @cos(a) * r0, 56 + @sin(a) * r0, 56 + @cos(a) * 52, 56 + @sin(a) * 52, if (i == 45) 1.5 else 2.4, color);
+        const w: f32 = if (i == 45) 1.5 else 2.4;
+        const col = if (i == 45) th.sig else if (i < on) color else th.ink4;
+        ui.column(c, .{
+            .absolute = true,
+            .offset = .{ .x = 56 + @cos(a) * r0, .y = 56 + @sin(a) * r0 - w / 2 },
+            .width = .{ .px = 52 - r0 },
+            .height = .{ .px = w },
+            .background = col,
+            .transform = ui.Affine.rotation(a * 180 / std.math.pi),
+            .transform_origin = .{ .x = 0, .y = 0.5 },
+        });
+        ui.end(c);
     }
 }
 
@@ -218,9 +228,8 @@ fn ring(c: *ui.Context, w: f32, i: usize, g: Gauge) void {
     {
         var box = ui.div(c).size(112, 112);
         defer box.end();
-        const rc = c.alloc().create(Ring) catch return;
-        rc.* = .{ .on = if (g.v) |v| @intFromFloat(@round(std.math.clamp(v, 0, 100) / 100 * 60)) else 0, .color = if (sev == .ok) th.bone else th.sevColor(sev) };
-        _ = ui.canvas(c, .{ .w = 112, .h = 112 }, .{ .key = c.print("ring{d}", .{i}) }, @as(*const Ring, rc), paintRing);
+        _ = i;
+        ticks(c, if (g.v) |v| @intFromFloat(@round(std.math.clamp(v, 0, 100) / 100 * 60)) else 0, if (sev == .ok) th.bone else th.sevColor(sev));
         var mid = ui.div(c).absolute().size(112, 112).column().gap(2).center();
         defer mid.end();
         ui.text(c, if (g.v) |v| c.print("{d:.0}", .{v}) else "—", .{ .size = 30, .weight = .bold, .family = th.num_family, .color = th.bone });

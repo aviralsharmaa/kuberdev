@@ -235,6 +235,10 @@ fn rail(s: *app.State, c: *ui.Context) void {
         const aws_text = if (s.cloud.aws_found) (if (s.cloud.inventory.load_balancers.len > 0 or s.cloud.region.len > 0) c.print("aws · {s}", .{if (s.cloud.region.len > 0) s.cloud.region else "found"}) else "aws · found") else if (s.cloud_loading) "aws · loading" else "aws · not found";
         th.mono(c, aws_text, 10.5, if (s.cloud.aws_found or s.cloud_loading) th.bone3 else th.warn);
         th.mono(c, "read-only unless you confirm", 10.5, th.bone4);
+        var logs = ui.div(c).row().gap(6).py(2).itemsCenter().control();
+        if (logs.clicked()) s.openLogs();
+        th.mono(c, "logs · open in Finder", 10.5, th.sig);
+        logs.end();
     }
     var col = ui.div(c).px(0).py(6).control();
     defer col.end();

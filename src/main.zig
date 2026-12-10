@@ -7,14 +7,97 @@ const shell = @import("ui_shell.zig");
 const gf_icons = @import("gf_icons.zig");
 const process = @import("process.zig");
 const ui_topology = @import("ui_topology.zig");
+const log = @import("log.zig");
 
-const version = "0.8.0";
+const version = "0.8.1";
+
+/// Crashes write their stack traces into the session log: the segfault handler runs in release
+/// builds too, and std.log and panics go to the log.
+pub const std_options: std.Options = .{
+    .enable_segfault_handler = true,
+    .log_level = .info,
+    .logFn = log.stdLog,
+};
+pub const panic = std.debug.FullPanic(log.panicked);
+
+/// What the log last saw, so each change of page, scope or context is logged once.
+const Seen = struct {
+    route: app.Route = .overview,
+    res_tab: app.ResTab = .pods,
+    aws_tab: app.AwsTab = .lb,
+    topo_tab: app.TopoTab = .chain,
+    ns_buf: [253]u8 = undefined,
+    ns_len: usize = 0,
+    term_open: bool = false,
+    search_open: bool = false,
+    add_open: bool = false,
+    frames: u64 = 0,
+    slow_logged_ms: i64 = 0,
+    scale: f32 = 0,
+};
+var seen: Seen = .{};
 
 fn view(s: *app.State, c: *myzig.ui.Context) void {
+    seen.frames += 1;
+    if (seen.frames == 1) log.info("ui", "first frame after {d} ms · window {d:.0}×{d:.0} pt at {d:.0}x", .{ log.uptimeMs(), c.size.w, c.size.h, c.scale });
+    if (seen.scale != c.scale) {
+        if (seen.scale != 0) log.info("ui", "display scale changed {d:.0}x → {d:.0}x", .{ seen.scale, c.scale });
+        seen.scale = c.scale;
+    }
+    // The last frame's cost: slow frames are logged with what was on screen.
+    const st = c.stats;
+    const total = st.build_ms + st.layout_ms + st.paint_ms;
+    if (total > 150 and log.nowMs() - seen.slow_logged_ms > 5000) {
+        seen.slow_logged_ms = log.nowMs();
+        log.warn("ui", "slow frame {d:.0} ms (build {d:.0}, layout {d:.0}, paint {d:.0}) · {d} boxes · page {s}", .{ total, st.build_ms, st.layout_ms, st.paint_ms, st.nodes, pageName(s) });
+    }
+    logChanges(s);
     shell.view(s, c);
 }
 
+fn pageName(s: *const app.State) []const u8 {
+    return switch (s.route) {
+        .overview => "overview",
+        .resources => switch (s.res_tab) {
+            inline else => |t| "resources/" ++ @tagName(t),
+        },
+        .topology => if (s.topo_tab == .chain) "topology/chain" else "topology/compare",
+        .aws => switch (s.aws_tab) {
+            inline else => |t| "aws/" ++ @tagName(t),
+        },
+        .clusters => "clusters",
+    };
+}
+
+fn logChanges(s: *app.State) void {
+    const ns = s.namespace();
+    const ns_changed = !std.mem.eql(u8, ns, seen.ns_buf[0..seen.ns_len]);
+    if (s.route != seen.route or s.res_tab != seen.res_tab or s.aws_tab != seen.aws_tab or s.topo_tab != seen.topo_tab or ns_changed) {
+        log.info("nav", "page {s} · ns {s}", .{ pageName(s), if (ns.len == 0) "all" else ns });
+        seen.route = s.route;
+        seen.res_tab = s.res_tab;
+        seen.aws_tab = s.aws_tab;
+        seen.topo_tab = s.topo_tab;
+        const n = @min(ns.len, seen.ns_buf.len);
+        @memcpy(seen.ns_buf[0..n], ns[0..n]);
+        seen.ns_len = n;
+    }
+    if (s.term_open != seen.term_open) {
+        log.info("nav", "terminal {s}", .{if (s.term_open) "opened" else "closed"});
+        seen.term_open = s.term_open;
+    }
+    if (s.search_open != seen.search_open) {
+        log.info("nav", "search {s}", .{if (s.search_open) "opened" else "closed"});
+        seen.search_open = s.search_open;
+    }
+    if (s.add.open != seen.add_open) {
+        log.info("nav", "add cluster dialog {s}", .{if (s.add.open) "opened" else "closed"});
+        seen.add_open = s.add.open;
+    }
+}
+
 fn onWindowEvent(s: *app.State, _: *myzig.Window, event: myzig.WindowEvent) void {
+    log.info("ui", "window event {s}", .{@tagName(event)});
     switch (event) {
         .focus => if (!s.loading() and (!s.kube.kubectl_found or !s.cloud.aws_found) and s.synced_at_ms == 0) s.startAll(),
         else => {},
@@ -32,6 +115,13 @@ pub fn main(init: std.process.Init) !void {
             try std.Io.File.stdout().writeStreamingAll(init.io, "Goldfish native Zig macOS application " ++ version ++ "\n");
             return;
         }
+        if (std.mem.eql(u8, argument, "--goldfish-log-path")) {
+            const home = getenv("HOME") orelse "~";
+            const out = try std.fmt.allocPrint(init.gpa, "{s}/Library/Logs/Goldfish/goldfish.log\n", .{home});
+            defer init.gpa.free(out);
+            try std.Io.File.stdout().writeStreamingAll(init.io, out);
+            return;
+        }
         if (std.mem.eql(u8, argument, "--goldfish-open-terminal") or std.mem.eql(u8, argument, "--cluster-open-terminal")) open_terminal = true;
         if (std.mem.eql(u8, argument, "--goldfish-tool-diagnostics") or std.mem.eql(u8, argument, "--cluster-tool-diagnostics")) tool_diagnostics = true;
     }
@@ -47,8 +137,20 @@ pub fn main(init: std.process.Init) !void {
         if (kubectl == null or aws_cli == null) std.process.exit(2);
         return;
     }
+    log.start(init.io, version);
+    var end_reason: []const u8 = "quit";
+    defer log.finish(end_reason);
+    {
+        const kubectl = process.locate(init.io, .kubectl);
+        const aws_cli = process.locate(init.io, .aws);
+        log.info("tools", "kubectl {s} · aws {s}", .{ if (kubectl) |*l| l.path() else "NOT FOUND", if (aws_cli) |*l| l.path() else "NOT FOUND" });
+    }
     gf_icons.install();
-    const application = try myzig.App.create(init, .{ .name = "Goldfish" });
+    const application = myzig.App.create(init, .{ .name = "Goldfish" }) catch |e| {
+        log.err("app", "could not start the application: {s}", .{@errorName(e)});
+        end_reason = "failed to start";
+        return e;
+    };
     defer application.destroy();
     const state = try init.gpa.create(app.State);
     state.* = app.State.init(init.gpa, init.io);
@@ -58,7 +160,7 @@ pub fn main(init: std.process.Init) !void {
         init.gpa.destroy(state);
     }
     try mainthread.init();
-    const window = try application.newWindow(.{
+    const window = application.newWindow(.{
         .title = "Goldfish",
         .width = 1480,
         .height = 920,
@@ -67,7 +169,12 @@ pub fn main(init: std.process.Init) !void {
         .title_bar = .hidden,
         .on_event = .of(state, onWindowEvent),
         .content = .{ .view = .init(state, view) },
-    });
+    }) catch |e| {
+        log.err("ui", "could not open the window: {s}", .{@errorName(e)});
+        end_reason = "failed to open the window";
+        return e;
+    };
+    log.info("ui", "window opened 1480×920", .{});
     state.window = window;
     state.terminals.setWindow(window);
     applyStartRoute(state);
@@ -77,7 +184,10 @@ pub fn main(init: std.process.Init) !void {
         state.startCloud("", "");
     } else state.startAll();
     state.startTicker();
-    try application.run();
+    application.run() catch |e| {
+        log.err("app", "event loop ended with {s}", .{@errorName(e)});
+        end_reason = "event loop error";
+    };
 }
 
 fn getenv(name: [*:0]const u8) ?[]const u8 {
@@ -115,4 +225,5 @@ fn applyStartRoute(s: *app.State) void {
 test {
     _ = app;
     _ = gf_icons;
+    _ = log;
 }

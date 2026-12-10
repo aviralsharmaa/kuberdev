@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 OUT_DIR="${GOLDFISH_OUT_DIR:-${CLUSTER_OUT_DIR:-$ROOT_DIR/dist/macos-aarch64}}"
-DMG_FILE="$OUT_DIR/Goldfish-0.8.0-arm64.dmg"
+DMG_FILE="$OUT_DIR/Goldfish-0.8.1-arm64.dmg"
 REQUIRE_RELEASE="${REQUIRE_RELEASE:-0}"
 MOUNT_POINT="$(mktemp -d -t goldfish-zig-dmg-mount)"
 MOUNTED=0
@@ -31,7 +31,7 @@ BUNDLE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$PLIST")"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
 [[ "$BUNDLE_ID" == "com.aviral.goldfish" ]] || { echo "Unexpected bundle ID: $BUNDLE_ID" >&2; exit 1; }
 [[ "$BUNDLE_NAME" == "Goldfish" ]] || { echo "Unexpected bundle name: $BUNDLE_NAME" >&2; exit 1; }
-[[ "$VERSION" == "0.8.0" ]] || { echo "Unexpected version: $VERSION" >&2; exit 1; }
+[[ "$VERSION" == "0.8.1" ]] || { echo "Unexpected version: $VERSION" >&2; exit 1; }
 [[ " $(lipo -archs "$EXECUTABLE") " == *" arm64 "* ]] || { echo "Goldfish is not arm64." >&2; exit 1; }
 [[ " $(lipo -archs "$GHOSTTY") " == *" arm64 "* ]] || { echo "Ghostty runtime is not arm64." >&2; exit 1; }
 codesign --verify --strict "$GHOSTTY"
@@ -48,7 +48,7 @@ otool -L "$EXECUTABLE" | grep -q '/AppKit.framework/'
 otool -L "$EXECUTABLE" | grep -q '/Metal.framework/'
 
 SMOKE_OUTPUT="$("$EXECUTABLE" --goldfish-smoke-test)"
-[[ "$SMOKE_OUTPUT" == "Goldfish native Zig macOS application 0.8.0" ]] || { echo "Native smoke test failed: $SMOKE_OUTPUT" >&2; exit 1; }
+[[ "$SMOKE_OUTPUT" == "Goldfish native Zig macOS application 0.8.1" ]] || { echo "Native smoke test failed: $SMOKE_OUTPUT" >&2; exit 1; }
 TOOL_OUTPUT="$(env PATH='/usr/bin:/bin' "$EXECUTABLE" --goldfish-tool-diagnostics)"
 if grep -q '=missing' <<<"$TOOL_OUTPUT"; then
   echo "Finder-safe tool discovery failed: $TOOL_OUTPUT" >&2

@@ -10,6 +10,7 @@ const ui = myzig.ui;
 const th = @import("ui_theme.zig");
 const topology = @import("topology.zig");
 const app = @import("app_state.zig");
+const log = @import("log.zig");
 
 const W = topology.node_w;
 const H = topology.node_h;
@@ -223,6 +224,7 @@ fn adopt(s: *app.State, g: *topology.Graph) void {
     v.graph_gen = s.gen;
     v.graph_nodes = g.nodes.len;
     initialView(v, g);
+    log.info("topo", "chain on screen · {d} objects · {d} links · zoom {d:.0}%", .{ g.nodes.len, g.edges.len, v.k * 100 });
 }
 
 fn savePos(s: *app.State, n: *const topology.Node) void {
@@ -308,6 +310,7 @@ fn consumePending(s: *app.State, g: *topology.Graph) void {
             tracePath(v, g, iss);
         };
     }
+    if (s.pending.focus) |id| if (g.find(id) == null) log.warn("topo", "{s} is not in this chain", .{id});
     if (s.pending.focus) |id| if (g.find(id)) |i| {
         v.sel = i;
         v.edge = null;
@@ -511,6 +514,7 @@ fn pad(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
             if (v.drag_moved and i < g.nodes.len) {
                 savePos(s, &g.nodes[i]);
                 saveLayout(s);
+                log.info("topo", "moved {s} to {d:.0},{d:.0}", .{ g.nodes[i].id, g.nodes[i].x, g.nodes[i].y });
             }
             v.drag_node = null;
         }
@@ -979,8 +983,10 @@ fn stageName(g: *const topology.Graph, iss: *const topology.Issue) []const u8 {
 fn setIssue(v: *View, g: *const topology.Graph, i: u32) void {
     if (v.issue != null and v.issue.? == i) {
         v.issue = null;
+        log.info("topo", "trace cleared", .{});
         return;
     }
+    log.info("topo", "trace issue {s}", .{g.issues[i].id});
     v.issue = i;
     v.sel = null;
     v.edge = null;
@@ -1194,8 +1200,12 @@ fn toolbar(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
         z.end();
     }
     if (tbtn(c, "+", false)) zoomAt(v, v.pad.w / 2, v.pad.h / 2, 1.2);
-    if (tbtn(c, "Fit", false)) viewFor(v, g, null, min_k, 1.05);
+    if (tbtn(c, "Fit", false)) {
+        viewFor(v, g, null, min_k, 1.05);
+        log.info("topo", "fit · zoom {d:.0}%", .{v.k * 100});
+    }
     if (tbtn(c, "Re-chain", false)) {
+        log.info("topo", "re-chain", .{});
         clearPositions(s, g);
         saveLayout(s);
         initialView(v, g);
@@ -1210,11 +1220,21 @@ fn toolbar(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     if (tbtn(c, if (all_small) "Expand all" else "Shrink all", false)) {
         for (g.nodes) |*n| if (vis(v, n)) v.setSmall(s.gpa, n.id, !all_small);
         saveLayout(s);
+        log.info("topo", "{s} all", .{if (all_small) "expand" else "shrink"});
     }
     sep(c);
-    if (th.toggle(c, "K8s config", v.layer_cfg)) v.layer_cfg = !v.layer_cfg;
-    if (th.toggle(c, "Placement", v.layer_infra)) v.layer_infra = !v.layer_infra;
-    if (th.toggle(c, "AWS edge", v.layer_aws)) v.layer_aws = !v.layer_aws;
+    if (th.toggle(c, "K8s config", v.layer_cfg)) {
+        v.layer_cfg = !v.layer_cfg;
+        log.info("topo", "k8s config lane {s}", .{if (v.layer_cfg) "on" else "off"});
+    }
+    if (th.toggle(c, "Placement", v.layer_infra)) {
+        v.layer_infra = !v.layer_infra;
+        log.info("topo", "placement lane {s}", .{if (v.layer_infra) "on" else "off"});
+    }
+    if (th.toggle(c, "AWS edge", v.layer_aws)) {
+        v.layer_aws = !v.layer_aws;
+        log.info("topo", "aws edge lane {s}", .{if (v.layer_aws) "on" else "off"});
+    }
     sep(c);
     if (th.toggle(c, "Map", v.mini)) v.mini = !v.mini;
 }
@@ -1231,19 +1251,15 @@ fn sep(c: *ui.Context) void {
     d.end();
 }
 
-const Mini = struct {
-    rects: []const [4]f32,
-    colors: []const ui.Color,
-};
-
-fn paintMini(m: *const Mini, p: *ui.Painter) void {
-    for (m.rects, m.colors) |r, col| p.fillRect(.{ .x = r[0], .y = r[1], .w = r[2], .h = r[3] }, col);
-}
-
+/// The minimap as a grid of 4 pt cells, each in the worst state of the nodes under it: at most
+/// 48 × 30 boxes whatever the size of the chain, and no picture to upload.
 fn minimap(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     const v = &s.topo;
     const mw: f32 = 192;
     const mh: f32 = 120;
+    const cell: f32 = 4;
+    const cols = 48;
+    const rows = 30;
     var x0: f32 = std.math.inf(f32);
     var y0: f32 = std.math.inf(f32);
     var x1: f32 = -std.math.inf(f32);
@@ -1265,27 +1281,40 @@ fn minimap(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     const ox = (mw - (x1 - x0) * sc) / 2;
     const oy = (mh - (y1 - y0) * sc) / 2;
     const iss = curIssue(v, g);
-    const rects = c.alloc().alloc([4]f32, count) catch return;
-    const colors = c.alloc().alloc(ui.Color, count) catch return;
-    var j: usize = 0;
+    // 0 empty · 1 nominal · 2 on the traced path · 3 degraded · 4 failing · 5 selected
+    var cells: [rows * cols]u8 = @splat(0);
     for (g.nodes, 0..) |*n, i| if (vis(v, n)) {
         const b = boxOf(v, n);
-        rects[j] = .{ ox + (b.x - x0) * sc, oy + (b.y - y0) * sc, @max(2, b.w * sc), @max(1.5, H * sc) };
-        colors[j] = if (v.sel != null and v.sel.? == i) th.sig else switch (n.sev) {
-            .crit => th.crit,
-            .warn => th.warn,
-            else => if (onPath(iss, @intCast(i))) th.bone2 else th.rule3,
+        const cx: i32 = @intFromFloat(@floor((ox + (b.x + b.w / 2 - x0) * sc) / cell));
+        const cy: i32 = @intFromFloat(@floor((oy + (b.y + H / 2 - y0) * sc) / cell));
+        if (cx < 0 or cy < 0 or cx >= cols or cy >= rows) continue;
+        const code: u8 = if (v.sel != null and v.sel.? == i) 5 else switch (n.sev) {
+            .crit => 4,
+            .warn => 3,
+            else => if (onPath(iss, @intCast(i))) 2 else 1,
         };
-        j += 1;
+        const at: usize = @as(usize, @intCast(cy)) * cols + @as(usize, @intCast(cx));
+        cells[at] = @max(cells[at], code);
     };
-    const mini = c.alloc().create(Mini) catch return;
-    mini.* = .{ .rects = rects, .colors = colors };
     var panel = ui.div(c).absolute().offset(14, v.pad.h - mh - 14).size(mw, mh).bg(th.ink1.alpha(0.97)).border(th.rule2).clip();
     defer panel.end();
     const it = panel.interaction();
     v.huds[3] = it.rect orelse .{ .x = 0, .y = 0, .w = 0, .h = 0 };
-    _ = ui.canvas(c, .{ .w = mw, .h = mh }, .{ .key = "minimap" }, @as(*const Mini, mini), paintMini);
-    // The viewport, drawn as a box over the picture so panning never redraws the picture.
+    for (cells, 0..) |code, at| {
+        if (code == 0) continue;
+        const color = switch (code) {
+            5 => th.sig,
+            4 => th.crit,
+            3 => th.warn,
+            2 => th.bone2,
+            else => th.rule3,
+        };
+        const gx: f32 = @floatFromInt(at % cols);
+        const gy: f32 = @floatFromInt(at / cols);
+        var d = ui.div(c).absolute().offset(gx * cell, gy * cell).size(cell - 1, cell - 1).bg(color);
+        d.end();
+    }
+    // The viewport.
     const vx = ox + (-v.cx / v.k - x0) * sc;
     const vy = oy + (-v.cy / v.k - y0) * sc;
     const vw = v.pad.w / v.k * sc;

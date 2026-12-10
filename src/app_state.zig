@@ -11,6 +11,8 @@ const topology = @import("topology.zig");
 const terminal_workspace = @import("terminal_workspace.zig");
 const command_parser = @import("command.zig");
 const ui_topology = @import("ui_topology.zig");
+const log = @import("log.zig");
+const process = @import("process.zig");
 
 pub const Route = enum { overview, resources, topology, aws, clusters };
 pub const ResTab = enum { pods, nodes, namespaces, network, configmaps, secrets, events, storage, autoscaling, workloads };
@@ -52,6 +54,7 @@ pub const State = struct {
     cloud_worker: ?std.Thread = null,
     ticker: ?std.Thread = null,
     synced_at_ms: i64 = 0,
+    ticks: u64 = 0,
 
     // Navigation.
     route: Route = .overview,
@@ -113,6 +116,7 @@ pub const State = struct {
     }
 
     pub fn deinit(s: *State) void {
+        log.info("app", "shutting down", .{});
         s.closing.store(true, .release);
         if (s.ticker) |t| t.join();
         s.ticker = null;
@@ -167,7 +171,12 @@ pub const State = struct {
     pub fn fullGraph(s: *State) ?*topology.Graph {
         if (s.full == null or s.full_gen != s.gen) {
             if (s.full) |*g| g.deinit();
-            s.full = topology.build(s.gpa, &s.kube, &s.cloud, "") catch null;
+            const t0 = log.nowMs();
+            s.full = topology.build(s.gpa, &s.kube, &s.cloud, "") catch |e| blk: {
+                log.err("topo", "building the all-namespaces chain failed: {s}", .{@errorName(e)});
+                break :blk null;
+            };
+            if (s.full) |*g| log.info("topo", "chain built · all namespaces · {d} objects · {d} links · {d} issues · {d} ms", .{ g.nodes.len, g.edges.len, g.issues.len, log.nowMs() - t0 });
             s.full_gen = s.gen;
         }
         return if (s.full) |*g| g else null;
@@ -179,7 +188,12 @@ pub const State = struct {
         const same_scope = std.mem.eql(u8, s.chain_scope_buf[0..s.chain_scope_len], s.namespace());
         if (s.chain == null or s.chain_gen != s.gen or !same_scope) {
             if (s.chain) |*g| g.deinit();
-            s.chain = topology.build(s.gpa, &s.kube, &s.cloud, s.namespace()) catch null;
+            const t0 = log.nowMs();
+            s.chain = topology.build(s.gpa, &s.kube, &s.cloud, s.namespace()) catch |e| blk: {
+                log.err("topo", "building the chain for ns/{s} failed: {s}", .{ s.namespace(), @errorName(e) });
+                break :blk null;
+            };
+            if (s.chain) |*g| log.info("topo", "chain built · ns/{s} · {d} objects · {d} links · {d} issues · {d} ms", .{ s.namespace(), g.nodes.len, g.edges.len, g.issues.len, log.nowMs() - t0 });
             s.chain_gen = s.gen;
             @memcpy(s.chain_scope_buf[0..s.ns_len], s.namespace());
             s.chain_scope_len = s.ns_len;
@@ -203,6 +217,7 @@ pub const State = struct {
     /// Opens an object in the chain. Widens the scope to all namespaces when the object is
     /// outside the current one.
     pub fn trace(s: *State, id: []const u8) void {
+        log.info("nav", "trace {s} in the chain", .{id});
         s.freePending();
         s.pending.focus = s.gpa.dupe(u8, id) catch null;
         if (s.ns_len != 0) if (s.chainGraph()) |g| if (g.find(id) == null) {
@@ -215,6 +230,7 @@ pub const State = struct {
 
     /// Traces an issue path in the chain.
     pub fn traceIssue(s: *State, issue_id: []const u8) void {
+        log.info("nav", "trace issue {s}", .{issue_id});
         s.freePending();
         s.pending.issue = s.gpa.dupe(u8, issue_id) catch null;
         if (s.ns_len != 0) if (s.chainGraph()) |g| {
@@ -232,6 +248,7 @@ pub const State = struct {
     }
 
     pub fn traceStage(s: *State, stage: topology.Stage) void {
+        log.info("nav", "open the chain at hop {s}", .{@tagName(stage)});
         s.freePending();
         s.pending.stage = stage;
         s.route = .topology;
@@ -263,10 +280,12 @@ pub const State = struct {
     pub fn runInTerminal(s: *State, cmd: []const u8) void {
         if (command_parser.parse(cmd)) |parsed| {
             if (parsed.requires_confirmation) {
+                log.warn("term", "refused to run a mutating command from a button: {s}", .{cmd});
                 s.toast("This command changes something. Type it in the terminal yourself.");
                 return;
             }
         } else |_| {}
+        log.info("term", "run {s}", .{cmd});
         s.term_open = true;
         s.terminals.ensureTab();
         s.terminals.feed(cmd);
@@ -325,6 +344,8 @@ pub const State = struct {
                 s.cloud_worker = null;
             }
             if (s.closing.load(.acquire)) return job.discard();
+            if (job.kube) |*k| logKube(k);
+            if (job.cloud) |*a| logCloud(a);
             if (job.kube) |snapshot| {
                 s.dropGraphs();
                 s.kube.deinit();
@@ -367,7 +388,11 @@ pub const State = struct {
 
     /// Loads the current (or the given) Kubernetes context in the background.
     pub fn startKube(s: *State, context: ?[]const u8) void {
-        if (!s.kube_done.load(.acquire)) return;
+        if (!s.kube_done.load(.acquire)) {
+            log.info("kube", "a cluster load is already running", .{});
+            return;
+        }
+        log.info("kube", "loading {s}", .{context orelse "the current context"});
         if (s.kube_worker) |t| t.join();
         s.kube_worker = null;
         const job = s.gpa.create(Job) catch return;
@@ -384,7 +409,11 @@ pub const State = struct {
 
     /// Loads the AWS inventory in the background (profile and region "" = defaults).
     pub fn startCloud(s: *State, profile: []const u8, region: []const u8) void {
-        if (!s.cloud_done.load(.acquire)) return;
+        if (!s.cloud_done.load(.acquire)) {
+            log.info("aws", "an AWS load is already running", .{});
+            return;
+        }
+        log.info("aws", "loading profile {s} · region {s}", .{ if (profile.len > 0) profile else "default", if (region.len > 0) region else "default" });
         if (s.cloud_worker) |t| t.join();
         s.cloud_worker = null;
         const job = s.gpa.create(Job) catch return;
@@ -409,11 +438,27 @@ pub const State = struct {
     }
 
     pub fn switchContext(s: *State, context: []const u8) void {
+        log.info("kube", "switch context to {s}", .{context});
         s.ctx_menu_open = false;
         s.setNamespace("");
         s.startKube(context);
         var buf: [256]u8 = undefined;
         s.toast(std.fmt.bufPrint(&buf, "Context → {s}", .{context}) catch "Switching context");
+    }
+
+    /// Shows the log folder in Finder (on a thread: `open` must never hold up a frame).
+    pub fn openLogs(s: *State) void {
+        log.info("app", "user opened the log folder", .{});
+        const t = std.Thread.spawn(.{}, openLogsThread, .{s}) catch return;
+        t.detach();
+    }
+
+    fn openLogsThread(s: *State) void {
+        var r = process.runWithTimeout(s.gpa, s.io, "/usr/bin/open", &.{ "-R", log.path() }, 10) catch |e| {
+            log.warn("app", "could not open the log folder: {s}", .{@errorName(e)});
+            return;
+        };
+        r.deinit(s.gpa);
     }
 
     pub fn loading(s: *const State) bool {
@@ -435,7 +480,10 @@ pub const State = struct {
 
     fn tickMain(raw: ?*anyopaque) callconv(.c) void {
         const s: *State = @ptrCast(@alignCast(raw));
-        if (!s.closing.load(.acquire)) s.redraw();
+        if (s.closing.load(.acquire)) return;
+        s.ticks += 1;
+        if (s.ticks % 60 == 0) log.info("app", "alive · {d} min · context {s} · page {s} · peak memory {d} MB", .{ s.ticks / 60, s.kube.context(), @tagName(s.route), log.peakMemoryMb() });
+        s.redraw();
     }
 };
 
@@ -452,4 +500,33 @@ pub fn eksRegion(server: []const u8) ?[]const u8 {
 test "eks region from the API server URL" {
     try std.testing.expectEqualStrings("ap-south-1", eksRegion("https://A295EB.gr7.ap-south-1.eks.amazonaws.com").?);
     try std.testing.expect(eksRegion("https://127.0.0.1:6443") == null);
+}
+
+fn logKube(k: *const kubernetes.Snapshot) void {
+    if (k.issueText().len > 0) log.err("kube", "{s}", .{k.issueText()});
+    log.info("kube", "loaded {s} in {d} ms · {d} nodes · {d} pods · {d} namespaces · {d} services+ingresses · {d} workloads · {d} events · kubectl {s}", .{
+        if (k.context().len > 0) k.context() else "(no context)", k.load_ms, k.node_items.len, k.pod_items.len, k.namespace_items.len, k.network_items.len, k.workload_items.len, k.event_items.len, k.toolPath(),
+    });
+    // The three slowest requests, for speed work.
+    var top: [3]?kubernetes.Timing = .{ null, null, null };
+    for (k.timings) |t| {
+        var i: usize = 0;
+        while (i < top.len) : (i += 1) if (top[i] == null or t.ms > top[i].?.ms) {
+            var j: usize = top.len - 1;
+            while (j > i) : (j -= 1) top[j] = top[j - 1];
+            top[i] = t;
+            break;
+        };
+    }
+    for (top) |t| if (t) |x| log.info("kube", "  slow request {s}: {d} ms, {d} KB{s}", .{ x.label, x.ms, x.bytes / 1024, if (x.ok) "" else " · FAILED" });
+    for (k.issues()) |i| log.warn("kube", "{s}", .{i});
+}
+
+fn logCloud(a: *const aws.Snapshot) void {
+    if (a.issueText().len > 0) log.err("aws", "{s}", .{a.issueText()});
+    const inv = &a.inventory;
+    log.info("aws", "loaded profile {s} · region {s} in {d} ms · {d} CLI calls · {d} load balancers · {d} target groups · {d} certificates · {d} subnets · {d} records · aws {s}", .{
+        if (a.selected_profile.len > 0) a.selected_profile else "default", if (a.region.len > 0) a.region else "?", a.load_ms, a.calls, inv.load_balancers.len, inv.target_groups.len, inv.certificates.len, inv.subnets.len, inv.records.len, if (a.aws_found) a.toolPath() else "NOT FOUND",
+    });
+    for (a.issues()) |i| log.warn("aws", "{s}", .{i});
 }

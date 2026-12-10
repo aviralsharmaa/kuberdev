@@ -1,6 +1,6 @@
 .{
     .name = .goldfish,
-    .version = "0.8.0",
+    .version = "0.8.1",
     .fingerprint = 0xcf46cf44797fbc81,
     .minimum_zig_version = "0.17.0",
     .dependencies = .{

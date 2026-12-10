@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 OUT_DIR="${GOLDFISH_OUT_DIR:-${CLUSTER_OUT_DIR:-$ROOT_DIR/dist/macos-aarch64}}"
-DMG_FILE="$OUT_DIR/Goldfish-0.8.0-arm64.dmg"
+DMG_FILE="$OUT_DIR/Goldfish-0.8.1-arm64.dmg"
 RELEASE_BUILD="${GOLDFISH_RELEASE:-${CLUSTER_RELEASE:-0}}"
 TEMP_DIR="$(mktemp -d -t goldfish-zig-dmg)"
 cleanup() { rm -rf "$TEMP_DIR"; }
@@ -24,7 +24,7 @@ STAGING="$TEMP_DIR/Goldfish"
 mkdir -p "$STAGING"
 ditto "$OUT_DIR/Goldfish.app" "$STAGING/Goldfish.app"
 ln -s /Applications "$STAGING/Applications"
-TEMP_DMG="$TEMP_DIR/Goldfish-0.8.0-arm64.dmg"
+TEMP_DMG="$TEMP_DIR/Goldfish-0.8.1-arm64.dmg"
 hdiutil create -volname "Goldfish" -srcfolder "$STAGING" -format UDZO -imagekey zlib-level=9 -ov "$TEMP_DMG" >/dev/null
 
 mkdir -p "$OUT_DIR"
