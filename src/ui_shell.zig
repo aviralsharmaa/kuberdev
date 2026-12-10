@@ -230,8 +230,10 @@ fn rail(s: *app.State, c: *ui.Context) void {
     var foot = ui.div(c).column().wFull().px(16).pt(12).gap(4);
     defer foot.end();
     if (!s.rail_min) {
-        th.mono(c, if (s.kube.kubectl_found) c.print("kubectl · found", .{}) else "kubectl · missing", 10.5, if (s.kube.kubectl_found) th.bone3 else th.crit);
-        th.mono(c, if (s.cloud.aws_found) "aws · found" else "aws · missing", 10.5, if (s.cloud.aws_found) th.bone3 else th.warn);
+        const kube_text = if (s.kube.kubectl_found) "kubectl · found" else if (s.kube_loading or s.synced_at_ms == 0) "kubectl · checking" else "kubectl · not found";
+        th.mono(c, kube_text, 10.5, if (s.kube.kubectl_found or s.kube_loading) th.bone3 else th.crit);
+        const aws_text = if (s.cloud.aws_found) (if (s.cloud.inventory.load_balancers.len > 0 or s.cloud.region.len > 0) c.print("aws · {s}", .{if (s.cloud.region.len > 0) s.cloud.region else "found"}) else "aws · found") else if (s.cloud_loading) "aws · loading" else "aws · not found";
+        th.mono(c, aws_text, 10.5, if (s.cloud.aws_found or s.cloud_loading) th.bone3 else th.warn);
         th.mono(c, "read-only unless you confirm", 10.5, th.bone4);
     }
     var col = ui.div(c).px(0).py(6).control();
