@@ -60,6 +60,11 @@ pub const Pod = struct {
     last_termination_reason: []const u8 = "",
     /// The first container's image.
     image: []const u8 = "",
+    /// Names of ConfigMaps, Secrets and PersistentVolumeClaims the pod spec references
+    /// (volumes, envFrom, env valueFrom). Names only.
+    config_refs: []const []const u8 = &.{},
+    secret_refs: []const []const u8 = &.{},
+    claim_refs: []const []const u8 = &.{},
 
     pub fn readiness(p: Pod, buffer: []u8) []const u8 {
         return std.fmt.bufPrint(buffer, "{d}/{d}", .{ p.ready_containers, p.containers }) catch "—";

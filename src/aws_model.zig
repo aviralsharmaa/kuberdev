@@ -350,6 +350,20 @@ pub const WebAcl = struct {
     cloudwatch_metrics_enabled: bool = false,
     metric_name: []const u8 = "",
     tags: []const Tag = &.{},
+    /// ARNs of the load balancers this web ACL protects (wafv2 list-resources-for-web-acl).
+    resource_arns: []const []const u8 = &.{},
+};
+
+/// A Route 53 record, kept only when it is an alias (A/AAAA) or a CNAME: the evidence that a
+/// hostname points at a load balancer.
+pub const ResourceRecord = struct {
+    zone_id: []const u8 = "",
+    zone_name: []const u8 = "",
+    name: []const u8 = "",
+    record_type: []const u8 = "",
+    /// AliasTarget.DNSName, or the CNAME value, without a trailing dot.
+    target: []const u8 = "",
+    alias: bool = false,
 };
 
 pub const HostedZone = struct {
@@ -378,6 +392,7 @@ pub const Inventory = struct {
     security_groups: []const SecurityGroup = &.{},
     web_acls: []const WebAcl = &.{},
     hosted_zones: []const HostedZone = &.{},
+    records: []const ResourceRecord = &.{},
 };
 
 // Keep this import used and catch accidental non-slice model drift at compile time.
