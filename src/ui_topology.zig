@@ -423,9 +423,9 @@ fn stageBar(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     for (stats, 0..) |st, i| {
         const stage: topology.Stage = @enumFromInt(i);
         const is_root = root_stage != null and root_stage.? == stage;
-        var seg = ui.div(c).column().grow().minW(90).px(10).pt(8).pb(9).gap(6).bg(if (st.hit) th.ink2 else th.ink0).hover(th.ink1).opacity(if (st.count == 0) 0.35 else 1);
-        defer seg.end();
-        if (seg.clicked()) fitStage(v, g, stage);
+        var cell = ui.div(c).column().grow().minW(90).px(10).pt(8).pb(9).gap(6).bg(if (st.hit) th.ink2 else th.ink0).hover(th.ink1).opacity(if (st.count == 0) 0.35 else 1);
+        defer cell.end();
+        if (cell.clicked()) fitStage(v, g, stage);
         {
             var top = ui.div(c).absolute().offset(0, -8).h(2).wFull().bg(if (st.sev == .crit) th.crit else if (st.sev == .warn) th.warn else th.ink4);
             top.end();
@@ -488,38 +488,6 @@ fn bez(p: [4][2]f32, t: f32) [2]f32 {
     const d = t * t * t;
     return .{ a * p[0][0] + b * p[1][0] + cc * p[2][0] + d * p[3][0], a * p[0][1] + b * p[1][1] + cc * p[2][1] + d * p[3][1] };
 }
-
-const Wire = struct {
-    p: [4][2]f32,
-    color: ui.Color,
-    width: f32,
-    dash: []const f32,
-};
-
-fn paintWire(w: *const Wire, p: *ui.Painter) void {
-    var line = p.path();
-    line.moveTo(w.p[0][0], w.p[0][1]);
-    line.cubicTo(w.p[1][0], w.p[1][1], w.p[2][0], w.p[2][1], w.p[3][0], w.p[3][1]);
-    p.stroke(&line, .color(w.color), .{ .width = w.width, .cap = .round, .join = .round, .dash = w.dash });
-    var dx = w.p[3][0] - w.p[2][0];
-    var dy = w.p[3][1] - w.p[2][1];
-    const len = @sqrt(dx * dx + dy * dy);
-    if (len < 0.01) return;
-    dx /= len;
-    dy /= len;
-    const sz: f32 = 3 + w.width;
-    const ax = w.p[3][0];
-    const ay = w.p[3][1];
-    var tri = p.path();
-    tri.moveTo(ax, ay);
-    tri.lineTo(ax - dx * sz * 1.7 - dy * sz, ay - dy * sz * 1.7 + dx * sz);
-    tri.lineTo(ax - dx * sz * 1.7 + dy * sz, ay - dy * sz * 1.7 - dx * sz);
-    tri.close();
-    p.fill(&tri, .color(w.color));
-}
-
-const dash_fail = [_]f32{ 6, 5 };
-const dash_none = [_]f32{ 2, 5 };
 
 fn edgeVisible(v: *const View, g: *const topology.Graph, e: *const topology.Edge) bool {
     return vis(v, &g.nodes[e.a]) and vis(v, &g.nodes[e.b]);
@@ -630,13 +598,38 @@ fn grid(v: *const View, c: *ui.Context) void {
     }
 }
 
+/// One straight piece of a link: a thin GPU box turned to the segment's angle. Links are built
+/// from these instead of pictures, so no link ever needs a texture, however long it is.
+fn seg(c: *ui.Context, x0: f32, y0: f32, x1: f32, y1: f32, w: f32, color: ui.Color) void {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const len = @sqrt(dx * dx + dy * dy);
+    if (len < 0.3) return;
+    const ang = std.math.atan2(dy, dx) * 180 / std.math.pi;
+    ui.column(c, .{
+        .absolute = true,
+        .offset = .{ .x = x0, .y = y0 - w / 2 },
+        .width = .{ .px = len + 0.4 },
+        .height = .{ .px = w },
+        .background = color,
+        .transform = ui.Affine.rotation(ang),
+        .transform_origin = .{ .x = 0, .y = 0.5 },
+    });
+    ui.end(c);
+}
+
+fn dist(a: [2]f32, b: [2]f32) f32 {
+    return @sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]));
+}
+
 fn wires(s: *app.State, c: *ui.Context, g: *topology.Graph, iss: ?*const topology.Issue) void {
     const v = &s.topo;
+    const margin: f32 = 40;
+    const vw = v.pad.w + margin;
+    const vh = v.pad.h + margin;
     for (g.edges, 0..) |*e, ei| {
         if (!edgeVisible(v, g, e)) continue;
-        const a = &g.nodes[e.a];
-        const b = &g.nodes[e.b];
-        const gm = geo(v, a, b);
+        const gm = geo(v, &g.nodes[e.a], &g.nodes[e.b]);
         var sp: [4][2]f32 = undefined;
         var x0: f32 = std.math.inf(f32);
         var y0: f32 = std.math.inf(f32);
@@ -650,7 +643,7 @@ fn wires(s: *app.State, c: *ui.Context, g: *topology.Graph, iss: ?*const topolog
             y1 = @max(y1, sp[j][1]);
         }
         // Off screen: nothing to draw.
-        if (x1 < -20 or y1 < -20 or x0 > v.pad.w + 20 or y0 > v.pad.h + 20) continue;
+        if (x1 < -margin or y1 < -margin or x0 > vw or y0 > vh) continue;
         const on = if (iss) |x| onPath(x, e.a) and onPath(x, e.b) else if (v.sel) |sel| sel == e.a or sel == e.b else false;
         const chosen = v.edge != null and v.edge.? == ei;
         const dim = iss != null and !on;
@@ -661,21 +654,43 @@ fn wires(s: *app.State, c: *ui.Context, g: *topology.Graph, iss: ?*const topolog
             .crit => th.crit,
         };
         if (dim) color = color.alpha(0.14);
-        const pad_px: f32 = 10;
-        const bw = x1 - x0 + pad_px * 2;
-        const bh = y1 - y0 + pad_px * 2;
-        const wire = c.alloc().create(Wire) catch continue;
-        wire.* = .{
-            .p = undefined,
-            .color = color,
-            .width = (if (chosen) @as(f32, 3) else if (on) @as(f32, 2) else @as(f32, 1.2)) * @max(0.6, @min(v.k, 1.4)),
-            .dash = if (e.sev == .crit) &dash_fail else if (e.sev == .unk) &dash_none else &.{},
+        const w = (if (chosen) @as(f32, 3) else if (on) @as(f32, 2) else @as(f32, 1.2)) * @max(0.6, @min(v.k, 1.4));
+        // Enough pieces for a smooth curve on screen; dashes and dots need short ones.
+        const poly = dist(sp[0], sp[1]) + dist(sp[1], sp[2]) + dist(sp[2], sp[3]);
+        const step: f32 = switch (e.sev) {
+            .crit => 7,
+            .unk => 7,
+            else => 18,
         };
-        for (sp, 0..) |q, j| wire.p[j] = .{ q[0] - x0 + pad_px, q[1] - y0 + pad_px };
-        c.keyed(ei);
-        var holder = ui.div(c).absolute().offset(x0 - pad_px, y0 - pad_px);
-        _ = ui.canvas(c, .{ .w = bw, .h = bh }, .{ .key = c.print("w{d}", .{ei}) }, @as(*const Wire, wire), paintWire);
-        holder.end();
+        const n: usize = @intFromFloat(std.math.clamp(poly / step, 3, 96));
+        var prev = sp[0];
+        var i: usize = 1;
+        while (i <= n) : (i += 1) {
+            const q = bez(sp, @as(f32, @floatFromInt(i)) / @as(f32, @floatFromInt(n)));
+            defer prev = q;
+            const inside = !(@max(prev[0], q[0]) < -margin or @max(prev[1], q[1]) < -margin or @min(prev[0], q[0]) > vw or @min(prev[1], q[1]) > vh);
+            if (!inside) continue;
+            switch (e.sev) {
+                .crit => if (i % 2 == 1) seg(c, prev[0], prev[1], q[0], q[1], w, color),
+                .unk => {
+                    var dotb = ui.div(c).absolute().offset(q[0] - w, q[1] - w).size(w * 2, w * 2).bg(color);
+                    dotb.end();
+                },
+                else => seg(c, prev[0], prev[1], q[0], q[1], w, color),
+            }
+        }
+        // Arrowhead: two short strokes back from the end.
+        const end = sp[3];
+        if (end[0] >= -margin and end[1] >= -margin and end[0] <= vw and end[1] <= vh) {
+            const back = bez(sp, 0.94);
+            const a = std.math.atan2(end[1] - back[1], end[0] - back[0]);
+            const l: f32 = 4 + w * 2;
+            for ([_]f32{ 0.5, -0.5 }) |d| {
+                const ax = end[0] - l * @cos(a + d);
+                const ay = end[1] - l * @sin(a + d);
+                seg(c, ax, ay, end[0], end[1], w, color);
+            }
+        }
         if (e.sev == .unk and v.k >= 0.5) {
             const m = bez(gm.p, 0.5);
             var lbl = ui.div(c).absolute().offset(v.cx + m[0] * v.k - 34, v.cy + m[1] * v.k - 16);
@@ -1183,7 +1198,7 @@ fn toolbar(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     if (tbtn(c, "Re-chain", false)) {
         clearPositions(s, g);
         saveLayout(s);
-        viewFor(v, g, null, min_k, 1.05);
+        initialView(v, g);
     }
     var all_small = true;
     var any = false;

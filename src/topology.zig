@@ -559,10 +559,12 @@ fn buildChain(b: *Builder) !void {
             const k = entry.key_ptr.*;
             if (render_seen.contains(k)) continue;
             try render_seen.put(b.s, k, {});
+            // The key lives in the scratch arena, which is freed when build returns: the graph
+            // keeps copies.
             var parts = std.mem.splitScalar(u8, k, 0);
-            const ns = parts.next() orelse "";
-            const kind = parts.next() orelse "";
-            const name = parts.next() orelse "";
+            const ns = try b.a.dupe(u8, parts.next() orelse "");
+            const kind = try b.a.dupe(u8, parts.next() orelse "");
+            const name = try b.a.dupe(u8, parts.next() orelse "");
             try render_list.append(b.s, .{ .ns = ns, .kind = kind, .name = name, .wl = null });
         }
     }
