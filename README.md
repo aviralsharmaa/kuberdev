@@ -79,7 +79,7 @@ Every launch writes `~/Library/Logs/Kuberdev/kuberdev.log`, and the nine launche
 
 ## Requirements
 
-- Apple Silicon Mac running macOS 14 or newer
+- Apple Silicon Mac running macOS 13 (Ventura) or newer
 - Zig 0.17.1 for source builds
 - `kubectl` and a configured kubeconfig for Kubernetes inventory
 - Metrics Server for live CPU and memory values
@@ -117,7 +117,7 @@ make verify
 Outputs:
 
 - `dist/macos-aarch64/Kuberdev.app`
-- `dist/macos-aarch64/Kuberdev-0.9.0-arm64.dmg`
+- `dist/macos-aarch64/Kuberdev-0.9.1-arm64.dmg`
 
 The default package is ad-hoc signed for local use. Public distribution requires a Developer ID Application certificate and Apple notarization credentials:
 

@@ -35,6 +35,14 @@ pub fn build(b: *std.Build) void {
         },
     });
 
+    // The release script builds for an older macOS than the build machine's (-Dtarget=aarch64-macos.13.0).
+    // Zig then stops looking in the system SDK on its own, so the frameworks and libobjc are pointed out here.
+    if (!target.query.isNativeOs() and target.result.os.tag == .macos and b.graph.host.result.os.tag == .macos) {
+        const sdk = std.mem.trimEnd(u8, b.run(&.{ "xcrun", "--sdk", "macosx", "--show-sdk-path" }), "\n");
+        root.addSystemFrameworkPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "System/Library/Frameworks" }) });
+        root.addLibraryPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "usr/lib" }) });
+    }
+
     const exe = b.addExecutable(.{
         .name = "Kuberdev",
         .root_module = root,

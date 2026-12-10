@@ -6,8 +6,10 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 OUT_DIR="${KUBERDEV_OUT_DIR:-${CLUSTER_OUT_DIR:-$ROOT_DIR/dist/macos-aarch64}}"
 APP_DIR="$OUT_DIR/Kuberdev.app"
 CONTENTS_DIR="$APP_DIR/Contents"
-VERSION="0.9.0"
-BUILD_NUMBER="10"
+VERSION="0.9.1"
+BUILD_NUMBER="11"
+# The oldest macOS the app opens on. The bundled terminal library needs 13.0, so that is the floor.
+MIN_MACOS="13.0"
 EXPECTED_GHOSTTY_SHA="6f385d3221f8c776ba40530db9baf8c71478907897959849896eeb0ddbf16b41"
 RELEASE_BUILD="${KUBERDEV_RELEASE:-${CLUSTER_RELEASE:-0}}"
 TEMP_DIR="$(mktemp -d -t kuberdev-zig-app)"
@@ -18,7 +20,8 @@ trap cleanup EXIT INT TERM
 
 cd "$ROOT_DIR"
 # Symbols stay in the binary so crash stack traces in the session log name the code.
-zig build -Doptimize=ReleaseFast -Dstrip=false
+# Without the target, Zig stamps the binary with this machine's own macOS version and older Macs refuse to open it.
+zig build -Doptimize=ReleaseFast -Dstrip=false "-Dtarget=aarch64-macos.${MIN_MACOS}"
 BINARY="$ROOT_DIR/zig-out/bin/Kuberdev"
 GHOSTTY="$ROOT_DIR/resources/libghostty-vt.dylib"
 [[ -x "$BINARY" ]] || { echo "Release executable not found: $BINARY" >&2; exit 1; }
@@ -63,7 +66,7 @@ cat > "$STAGED_APP/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
   <key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
-  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSMinimumSystemVersion</key><string>${MIN_MACOS}</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Aviral. All rights reserved.</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
@@ -89,6 +92,8 @@ codesign "${SIGN_ARGS[@]}" "$STAGED_APP"
 codesign --verify --deep --strict "$STAGED_APP"
 
 [[ " $(lipo -archs "$STAGED_APP/Contents/MacOS/Kuberdev") " == *" arm64 "* ]] || { echo "Kuberdev executable is not arm64." >&2; exit 1; }
+BINARY_MIN_MACOS="$(otool -l "$STAGED_APP/Contents/MacOS/Kuberdev" | awk '/LC_BUILD_VERSION/ {found=1} found && $1 == "minos" {print $2; exit}')"
+[[ "$BINARY_MIN_MACOS" == "$MIN_MACOS" ]] || { echo "Kuberdev executable needs macOS $BINARY_MIN_MACOS, expected $MIN_MACOS." >&2; exit 1; }
 otool -L "$STAGED_APP/Contents/MacOS/Kuberdev" | grep -q '/AppKit.framework/'
 otool -L "$STAGED_APP/Contents/MacOS/Kuberdev" | grep -q '/Metal.framework/'
 if otool -L "$STAGED_APP/Contents/MacOS/Kuberdev" | grep -Eq '/(WebKit|JavaScriptCore|SwiftUI)\.framework/'; then
