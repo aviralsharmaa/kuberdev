@@ -80,4 +80,4 @@ Do not commit AWS access keys, kubeconfig contents, signing certificates, or not
 
 ## Design direction review
 
-Seven design-system directions are available in [`design-options/`](design-options/README.md), including a second optimized desktop round. The production UI should not be redesigned again until one direction is selected and its functional acceptance checklist is applied.
+Seven design-system directions and a remapped clickable product prototype are available in [`design-options/`](design-options/README.md). Open [`design-options/remapped-ui/index.html`](design-options/remapped-ui/index.html) to review the proposed sidebar, resource-to-topology routing, AWS flow, cluster management, and terminal behavior. The production UI should not be redesigned again until this flow is approved and its functional acceptance checklist is applied.

@@ -1,6 +1,19 @@
 # Goldfish design directions
 
-## Interactive review
+## Remapped interactive product flow
+
+Open the new clickable shell prototype:
+
+```bash
+open design-options/remapped-ui/index.html
+```
+
+The prototype demonstrates the complete sidebar, subsections, Overview, authoritative Resource Management, resource-to-Topology routing, sequence flow, AWS ownership, Cluster Manager, Add Cluster dialog, global search, context switching, and terminal drawer.
+
+- [Open remapped prototype](remapped-ui/index.html)
+- [Read information architecture](remapped-ui/INFORMATION-ARCHITECTURE.md)
+
+## Interactive direction review
 
 Open [`index.html`](index.html) directly in a browser. It works without a server or network connection:
 
