@@ -69,9 +69,45 @@ pub fn main(init: std.process.Init) !void {
     });
     state.window = window;
     state.terminals.setWindow(window);
-    state.startAll();
+    applyStartRoute(state);
+    if (getenv("GOLDFISH_CONTEXT")) |ctx| {
+        state.startKube(ctx);
+        state.startCloud("", "");
+    } else state.startAll();
     state.startTicker();
     try application.run();
+}
+
+fn getenv(name: [*:0]const u8) ?[]const u8 {
+    const v = std.c.getenv(name) orelse return null;
+    const out = std.mem.span(v);
+    return if (out.len > 0) out else null;
+}
+
+/// For snapshots and reviews: GOLDFISH_ROUTE=overview | resources/<tab> | topology[/compare] |
+/// aws/<tab> | clusters, GOLDFISH_NS=<namespace>, GOLDFISH_CONTEXT=<kube context>.
+fn applyStartRoute(s: *app.State) void {
+    if (getenv("GOLDFISH_NS")) |ns| s.setNamespace(ns);
+    const route = getenv("GOLDFISH_ROUTE") orelse return;
+    var parts = std.mem.splitScalar(u8, route, '/');
+    const head = parts.next() orelse return;
+    const sub = parts.next() orelse "";
+    if (std.mem.eql(u8, head, "resources")) {
+        s.route = .resources;
+        for (app.res_labels, 0..) |label, i| if (std.ascii.eqlIgnoreCase(label, sub)) {
+            s.res_tab = @enumFromInt(i);
+        };
+    } else if (std.mem.eql(u8, head, "topology")) {
+        s.route = .topology;
+        if (std.mem.eql(u8, sub, "compare")) s.topo_tab = .compare;
+    } else if (std.mem.eql(u8, head, "aws")) {
+        s.route = .aws;
+        inline for (std.meta.fields(app.AwsTab)) |f| if (std.mem.eql(u8, f.name, sub)) {
+            s.aws_tab = @enumFromInt(f.value);
+        };
+    } else if (std.mem.eql(u8, head, "clusters")) {
+        s.route = .clusters;
+    }
 }
 
 test {
