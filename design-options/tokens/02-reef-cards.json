@@ -1,0 +1,39 @@
+{
+  "$schema": "https://design-tokens.github.io/community-group/format/",
+  "name": "Goldfish Reef Cards",
+  "intent": "Brand-forward, approachable infrastructure stories",
+  "color": {
+    "canvas": "#07152B",
+    "navigation": "#091A35",
+    "toolbar": "#0A1D39",
+    "surface": "#0D2342",
+    "surfaceRaised": "#122C4F",
+    "field": "#132D4F",
+    "selection": "#173A67",
+    "border": "#244B78",
+    "text": "#F8FAFC",
+    "textMuted": "#9EB0C8",
+    "brand": "#FF7A1A",
+    "brandText": "#07152B",
+    "info": "#5B8CFF",
+    "aqua": "#27D3C2",
+    "healthy": "#39D39F",
+    "warning": "#FFC857",
+    "critical": "#FF5D69"
+  },
+  "type": {
+    "family": "SF Pro Rounded",
+    "monoFamily": "SF Mono",
+    "display": { "size": 32, "weight": 700, "lineHeight": 40 },
+    "heading": { "size": 20, "weight": 650, "lineHeight": 28 },
+    "body": { "size": 14, "weight": 400, "lineHeight": 21 },
+    "label": { "size": 12, "weight": 600, "lineHeight": 17 },
+    "mono": { "size": 12, "weight": 400, "lineHeight": 17 }
+  },
+  "space": { "1": 4, "2": 8, "3": 12, "4": 16, "6": 24, "8": 32 },
+  "shape": { "controlRadius": 12, "cardRadius": 20, "panelRadius": 22, "borderWidth": 1 },
+  "layout": { "sidebarWidth": 250, "contentPadding": 28, "cardGap": 18, "tableRowHeight": 44, "terminalDefaultPercent": 34 },
+  "motion": { "fastMs": 140, "standardMs": 220 },
+  "density": "medium-low",
+  "details": "explanatory-cards"
+}

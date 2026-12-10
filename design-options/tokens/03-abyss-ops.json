@@ -1,0 +1,40 @@
+{
+  "$schema": "https://design-tokens.github.io/community-group/format/",
+  "name": "Goldfish Abyss Ops",
+  "intent": "Dense, keyboard-first operations console",
+  "color": {
+    "canvas": "#05070C",
+    "navigation": "#080C12",
+    "toolbar": "#090E16",
+    "surface": "#0C111A",
+    "surfaceRaised": "#101722",
+    "field": "#111925",
+    "selection": "#172131",
+    "border": "#253142",
+    "grid": "#0A111B",
+    "text": "#EAF0F7",
+    "textMuted": "#75859A",
+    "brand": "#FF6B00",
+    "brandText": "#05070C",
+    "info": "#4D7CFE",
+    "aqua": "#00D6C9",
+    "healthy": "#36D399",
+    "warning": "#FFB020",
+    "critical": "#FF4D5E"
+  },
+  "type": {
+    "family": "SF Pro",
+    "monoFamily": "SF Mono",
+    "display": { "size": 26, "weight": 700, "lineHeight": 31 },
+    "heading": { "size": 16, "weight": 650, "lineHeight": 21 },
+    "body": { "size": 12, "weight": 400, "lineHeight": 17 },
+    "label": { "size": 10, "weight": 650, "lineHeight": 14 },
+    "mono": { "size": 10, "weight": 400, "lineHeight": 14 }
+  },
+  "space": { "1": 4, "2": 8, "3": 12, "4": 16, "6": 24, "8": 32 },
+  "shape": { "controlRadius": 3, "cardRadius": 4, "panelRadius": 4, "borderWidth": 1 },
+  "layout": { "sidebarWidth": 196, "contentPadding": 20, "cardGap": 8, "tableRowHeight": 28, "terminalDefaultPercent": 38 },
+  "motion": { "fastMs": 80, "standardMs": 120 },
+  "density": "high",
+  "details": "inline-and-event-driven"
+}

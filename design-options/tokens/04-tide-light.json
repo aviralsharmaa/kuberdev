@@ -1,0 +1,40 @@
+{
+  "$schema": "https://design-tokens.github.io/community-group/format/",
+  "name": "Goldfish Tide Light",
+  "intent": "Clean, spacious, native-light operational review",
+  "color": {
+    "canvas": "#F4F7FB",
+    "navigation": "#FFFFFF",
+    "toolbar": "#FFFFFF",
+    "surface": "#FFFFFF",
+    "surfaceRaised": "#F8FAFD",
+    "field": "#F4F7FB",
+    "selection": "#FFF0E6",
+    "border": "#D9E2EF",
+    "grid": "#E8EEF6",
+    "text": "#12213A",
+    "textMuted": "#6F8097",
+    "brand": "#F97316",
+    "brandText": "#FFFFFF",
+    "info": "#356AE6",
+    "aqua": "#0FAFA0",
+    "healthy": "#168A63",
+    "warning": "#C77908",
+    "critical": "#D63E4D"
+  },
+  "type": {
+    "family": "SF Pro",
+    "monoFamily": "SF Mono",
+    "display": { "size": 32, "weight": 700, "lineHeight": 40 },
+    "heading": { "size": 20, "weight": 650, "lineHeight": 27 },
+    "body": { "size": 14, "weight": 400, "lineHeight": 21 },
+    "label": { "size": 12, "weight": 600, "lineHeight": 17 },
+    "mono": { "size": 12, "weight": 400, "lineHeight": 17 }
+  },
+  "space": { "1": 4, "2": 8, "3": 12, "4": 16, "6": 24, "8": 32 },
+  "shape": { "controlRadius": 10, "cardRadius": 14, "panelRadius": 16, "borderWidth": 1 },
+  "layout": { "sidebarWidth": 228, "contentPadding": 32, "cardGap": 16, "tableRowHeight": 40, "terminalDefaultPercent": 30 },
+  "motion": { "fastMs": 140, "standardMs": 200 },
+  "density": "low-medium",
+  "details": "spacious-review-panels"
+}

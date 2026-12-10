@@ -1,0 +1,38 @@
+{
+  "$schema": "https://design-tokens.github.io/community-group/format/",
+  "name": "Goldfish Sonar Native",
+  "intent": "Calm, medium-density native operations workspace",
+  "color": {
+    "canvas": "#070B14",
+    "navigation": "#0D1424",
+    "toolbar": "#0F1728",
+    "surface": "#111A2C",
+    "surfaceRaised": "#172238",
+    "field": "#18243A",
+    "selection": "#1E2B49",
+    "border": "#263653",
+    "text": "#F5F7FA",
+    "textMuted": "#96A4B9",
+    "brand": "#FF7A1A",
+    "brandText": "#07111F",
+    "info": "#5C87FF",
+    "healthy": "#35C48D",
+    "warning": "#F8B84E",
+    "critical": "#F25F5C"
+  },
+  "type": {
+    "family": "SF Pro",
+    "monoFamily": "SF Mono",
+    "display": { "size": 32, "weight": 700, "lineHeight": 38 },
+    "heading": { "size": 20, "weight": 650, "lineHeight": 26 },
+    "body": { "size": 14, "weight": 400, "lineHeight": 20 },
+    "label": { "size": 12, "weight": 600, "lineHeight": 16 },
+    "mono": { "size": 12, "weight": 400, "lineHeight": 17 }
+  },
+  "space": { "1": 4, "2": 8, "3": 12, "4": 16, "6": 24, "8": 32 },
+  "shape": { "controlRadius": 8, "cardRadius": 12, "panelRadius": 12, "borderWidth": 1 },
+  "layout": { "sidebarWidth": 236, "contentPadding": 24, "cardGap": 16, "tableRowHeight": 36, "terminalDefaultPercent": 32 },
+  "motion": { "fastMs": 120, "standardMs": 180 },
+  "density": "medium",
+  "details": "progressive-disclosure"
+}

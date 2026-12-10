@@ -75,3 +75,7 @@ GOLDFISH_RELEASE=1 make dmg
 ```
 
 Do not commit AWS access keys, kubeconfig contents, signing certificates, or notarization passwords.
+
+## Design direction review
+
+Four complete design-system directions are available in [`design-options/`](design-options/README.md). The production UI should not be redesigned again until one direction is selected and its functional acceptance checklist is applied.
