@@ -102,7 +102,7 @@ fn applyStartRoute(s: *app.State) void {
         if (std.mem.eql(u8, sub, "compare")) s.topo_tab = .compare;
     } else if (std.mem.eql(u8, head, "aws")) {
         s.route = .aws;
-        inline for (std.meta.fields(app.AwsTab)) |f| if (std.mem.eql(u8, f.name, sub)) {
+        inline for (@typeInfo(app.AwsTab).@"enum".fields) |f| if (std.mem.eql(u8, f.name, sub)) {
             s.aws_tab = @enumFromInt(f.value);
         };
     } else if (std.mem.eql(u8, head, "clusters")) {

@@ -47,7 +47,7 @@ pub fn install() void {
 
 test "every topology kind has a registered icon" {
     const topology = @import("topology.zig");
-    inline for (std.meta.fields(topology.Kind)) |f| {
+    inline for (@typeInfo(topology.Kind).@"enum".fields) |f| {
         const k: topology.Kind = @enumFromInt(f.value);
         try std.testing.expect(lookup(k.icon()) != null);
     }
