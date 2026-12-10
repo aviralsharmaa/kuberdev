@@ -51,6 +51,8 @@ pub const View = struct {
     mini_drag: bool = false,
     /// The pad's rectangle in the window last frame.
     pad: ui.Rect = .{ .x = 0, .y = 0, .w = 1200, .h = 800 },
+    /// The floating panels' rectangles last frame: the wheel over them scrolls them, not the pad.
+    huds: [4]ui.Rect = @splat(.{ .x = 0, .y = 0, .w = 0, .h = 0 }),
 
     pub fn deinit(v: *View, gpa: std.mem.Allocator) void {
         var it = v.small.keyIterator();
@@ -185,6 +187,8 @@ fn zoomAt(v: *View, px: f32, py: f32, f: f32) void {
 
 /// Scroll pans; ⌘/Ctrl-scroll and pinch zoom about the pointer.
 fn onInput(v: *View, e: ui.InputEvent) bool {
+    const at: ui.Point = .{ .x = v.pad.x + e.x, .y = v.pad.y + e.y };
+    for (v.huds) |r| if (r.w > 0 and r.contains(at)) return false;
     switch (e.kind) {
         .zoom => zoomAt(v, e.x, e.y, e.scale),
         .scroll => if (e.cmd or e.ctrl) {
@@ -571,8 +575,10 @@ fn pad(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     wires(s, c, g, iss);
     world(s, c, g, iss);
     issuesHud(s, c, g);
+    v.huds[1] = .{ .x = 0, .y = 0, .w = 0, .h = 0 };
     if (inspOpen(v)) inspector(s, c, g);
     toolbar(s, c, g);
+    v.huds[3] = .{ .x = 0, .y = 0, .w = 0, .h = 0 };
     if (v.mini) minimap(s, c, g);
 }
 
@@ -662,6 +668,7 @@ fn wires(s: *app.State, c: *ui.Context, g: *topology.Graph, iss: ?*const topolog
             .dash = if (e.sev == .crit) &dash_fail else if (e.sev == .unk) &dash_none else &.{},
         };
         for (sp, 0..) |q, j| wire.p[j] = .{ q[0] - x0 + pad_px, q[1] - y0 + pad_px };
+        c.keyed(ei);
         var holder = ui.div(c).absolute().offset(x0 - pad_px, y0 - pad_px);
         _ = ui.canvas(c, .{ .w = bw, .h = bh }, .{ .key = c.print("w{d}", .{ei}) }, @as(*const Wire, wire), paintWire);
         holder.end();
@@ -865,15 +872,15 @@ fn brackets(c: *ui.Context, w: f32) void {
 // ---------------------------------------------------------------- HUDs
 
 /// A floating panel. It takes presses itself, so a press on it never pans the pad.
-fn hud(c: *ui.Context, x: f32, y: f32, w: f32) ui.Div {
+fn hud(c: *ui.Context, v: *View, slot: usize, x: f32, y: f32, w: f32) ui.Div {
     const d = ui.div(c).absolute().offset(x, y).w(w).column().bg(th.ink1.alpha(0.97)).border(th.rule2);
-    _ = d.interaction();
+    v.huds[slot] = d.interaction().rect orelse .{ .x = 0, .y = 0, .w = 0, .h = 0 };
     return d;
 }
 
 fn issuesHud(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     const v = &s.topo;
-    var panel = hud(c, 14, 14, iss_w);
+    var panel = hud(c, v, 0, 14, 14, iss_w);
     defer panel.end();
     var visible: usize = 0;
     var links: usize = 0;
@@ -965,7 +972,7 @@ fn setIssue(v: *View, g: *const topology.Graph, i: u32) void {
 
 fn inspector(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     const v = &s.topo;
-    var panel = hud(c, v.pad.w - insp_w - 14, 14, insp_w);
+    var panel = hud(c, v, 1, v.pad.w - insp_w - 14, 14, insp_w);
     defer panel.end();
     var body = ui.div(c).column().wFull().maxH(v.pad.h - 28).scrollY();
     defer body.end();
@@ -1158,7 +1165,7 @@ fn issueView(s: *app.State, c: *ui.Context, g: *topology.Graph, iss: *const topo
 fn toolbar(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     const v = &s.topo;
     const w: f32 = 640;
-    var bar = hud(c, @max(14, (v.pad.w - w) / 2), v.pad.h - 50, w);
+    var bar = hud(c, v, 2, @max(14, (v.pad.w - w) / 2), v.pad.h - 50, w);
     defer bar.end();
     var row = ui.div(c).row().wFull().gap(4).p(4).itemsCenter().justifyCenter();
     defer row.end();
@@ -1258,6 +1265,7 @@ fn minimap(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     var panel = ui.div(c).absolute().offset(14, v.pad.h - mh - 14).size(mw, mh).bg(th.ink1.alpha(0.97)).border(th.rule2).clip();
     defer panel.end();
     const it = panel.interaction();
+    v.huds[3] = it.rect orelse .{ .x = 0, .y = 0, .w = 0, .h = 0 };
     _ = ui.canvas(c, .{ .w = mw, .h = mh }, .{ .key = "minimap" }, @as(*const Mini, mini), paintMini);
     // The viewport, drawn as a box over the picture so panning never redraws the picture.
     const vx = ox + (-v.cx / v.k - x0) * sc;
