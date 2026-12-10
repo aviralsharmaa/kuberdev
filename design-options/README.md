@@ -72,6 +72,31 @@ Choose **05 Harbor Inspector** as the application shell. Add **07 Topology Map**
 - a distinctive Kubernetes-to-AWS topology capability;
 - a terminal that remains available without dominating every page.
 
+## Mandatory features in the selected shell
+
+Topology and adding clusters are fixed product requirements. They are not separate visual options.
+
+- [Mandatory feature contract](MANDATORY-FEATURES.md)
+- [Functional acceptance checklist](FUNCTIONAL-ACCEPTANCE.md)
+
+### Cluster Manager
+
+The selected shell includes a first-class Cluster Manager with reachability, auth state, source, context, API server, last check, and an **Add Cluster** action.
+
+![Multi-cluster manager](08-multi-cluster-manager.png)
+
+### Safe Add Cluster flow
+
+Goldfish imports kubeconfig sources through a native picker, validates and previews contexts, resolves duplicate names, and keeps the original source files unchanged. Goldfish stores source paths and display metadata only.
+
+![Add Cluster flow](09-add-cluster-flow.png)
+
+### Multi-cluster topology
+
+Topology is scoped to one cluster by default. Compare mode aligns the same request or deployment path across a bounded set of clusters and keeps auth failures visible.
+
+![Multi-cluster topology](10-multi-cluster-topology.png)
+
 ## Earlier exploratory round
 
 The first four concepts remain available for comparison, but they rely more heavily on dashboard composition.

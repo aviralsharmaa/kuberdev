@@ -58,6 +58,28 @@ The selected visual direction is not complete unless these behaviors work. This 
 - Mutating and unknown kubectl verbs require confirmation.
 - Protected `sudo` commands use the macOS administrator prompt.
 
+## Topology
+
+- Topology has a permanent navigation destination.
+- The graph links AWS and Kubernetes resources only when inventory provides evidence.
+- Every edge has a readable relationship label.
+- Selection drives a persistent inspector and table fallback.
+- Missing RBAC or IAM data appears as unresolved state rather than a fabricated edge.
+- Service nodes expose exact port-forward commands.
+- Fit, zoom, pan, reset, and keyboard navigation work.
+
+## Multi-cluster
+
+- Add Cluster imports one or more kubeconfig files through a native picker.
+- Default and `$KUBECONFIG` sources can be scanned.
+- Import preview shows contexts and duplicate-name conflicts before saving.
+- Source files remain unchanged and credential values are never copied into Goldfish storage.
+- Removing a source removes only Goldfish’s reference.
+- Each cluster refreshes independently; one failure does not hide other clusters.
+- Context-specific terminal tabs retain their original context.
+- The last active cluster and per-cluster UI state persist.
+- Multi-cluster topology compare mode keeps unreachable clusters visible and explicit.
+
 ## Packaging
 
 - The bundle is `Goldfish.app` with identifier `com.aviral.goldfish`.

@@ -454,6 +454,26 @@
     tbody tr:hover td { background: var(--surface-2); }
     .score { color: #ffbd8a; font-family: "SF Mono", Menlo, monospace; }
 
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 22px;
+    }
+
+    .feature-artifact {
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      background: var(--surface);
+    }
+
+    .feature-artifact.wide { grid-column: 1 / -1; }
+    .feature-artifact img { display: block; width: 100%; height: auto; border-bottom: 1px solid var(--border); }
+    .feature-artifact-body { padding: 20px; }
+    .feature-artifact h3 { margin: 0 0 7px; font-size: 21px; }
+    .feature-artifact p { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
+    .feature-links { display: flex; flex-wrap: wrap; gap: 9px; }
+
     .acceptance {
       display: grid;
       grid-template-columns: 360px minmax(0, 1fr);
@@ -510,6 +530,8 @@
       .hero { grid-template-columns: 1fr; }
       .wordmark-card { min-height: 280px; }
       .option-grid { grid-template-columns: 1fr; }
+      .feature-grid { grid-template-columns: 1fr; }
+      .feature-artifact.wide { grid-column: auto; }
       .acceptance { grid-template-columns: 1fr; }
       .decision { grid-template-columns: 1fr; }
       .decision-output { min-width: 0; text-align: left; }
@@ -548,6 +570,7 @@
         <a href="#compare">Compare</a>
         <a href="#directions">Directions</a>
         <a href="#inspect">Inspect</a>
+        <a href="#mandatory">Topology + clusters</a>
         <a href="#acceptance">Functionality</a>
       </nav>
       <div id="selectionChip" class="selection-chip" aria-live="polite">No direction selected</div>
@@ -780,6 +803,32 @@
               <tr><td>04 Tide Light</td><td class="score">3/5</td><td class="score">5/5</td><td class="score">3/5</td><td class="score">2/5</td><td class="score">4/5</td><td><a href="tokens/04-tide-light.json">JSON</a></td></tr>
             </tbody>
           </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="mandatory" class="section">
+      <div class="shell">
+        <div class="section-heading">
+          <div>
+            <h2>Mandatory feature layer</h2>
+            <p>Topology and adding clusters apply to every shell. They are product requirements, not optional design directions.</p>
+          </div>
+          <a class="button" href="MANDATORY-FEATURES.md">Read feature contract</a>
+        </div>
+        <div class="feature-grid">
+          <article class="feature-artifact">
+            <button class="comparison" type="button" data-open-image="08-multi-cluster-manager.png" data-title="Goldfish Multi-cluster Manager"><img src="08-multi-cluster-manager.png" alt="Goldfish multi-cluster manager"></button>
+            <div class="feature-artifact-body"><h3>Cluster Manager</h3><p>Reachability, auth state, display labels, context, API server, source, last check, active context, and Add Cluster in one table.</p><div class="feature-links"><button class="button" type="button" data-open-image="08-multi-cluster-manager.png" data-title="Goldfish Multi-cluster Manager">Open full size</button></div></div>
+          </article>
+          <article class="feature-artifact">
+            <button class="comparison" type="button" data-open-image="09-add-cluster-flow.png" data-title="Goldfish Add Cluster flow"><img src="09-add-cluster-flow.png" alt="Goldfish safe Add Cluster flow"></button>
+            <div class="feature-artifact-body"><h3>Safe Add Cluster</h3><p>Import or discover kubeconfig sources, preview contexts, resolve duplicate names, and keep credentials in unchanged source files.</p><div class="feature-links"><button class="button" type="button" data-open-image="09-add-cluster-flow.png" data-title="Goldfish Add Cluster flow">Open full size</button></div></div>
+          </article>
+          <article class="feature-artifact wide">
+            <button class="comparison" type="button" data-open-image="10-multi-cluster-topology.png" data-title="Goldfish Multi-cluster Topology"><img src="10-multi-cluster-topology.png" alt="Goldfish multi-cluster topology comparison"></button>
+            <div class="feature-artifact-body"><h3>Topology across configured clusters</h3><p>One-cluster scope remains the default. Compare mode aligns the same route across selected clusters and keeps unreachable or unauthenticated clusters explicit.</p><div class="feature-links"><button class="button" type="button" data-open-image="10-multi-cluster-topology.png" data-title="Goldfish Multi-cluster Topology">Open full size</button><a class="button ghost" href="FUNCTIONAL-ACCEPTANCE.md">Acceptance criteria</a></div></div>
+          </article>
         </div>
       </div>
     </section>

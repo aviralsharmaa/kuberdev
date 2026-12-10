@@ -28,6 +28,33 @@ Preserve:
 - Secret metadata-only projection. Never request or retain Secret `data` or `stringData`
 - Dashboard health donuts, degraded workload summary, deployment surface, and access issue banners
 
+## Topology baseline
+
+Topology is a mandatory Goldfish feature, not an optional design direction.
+
+Preserve:
+
+- Permanent Topology navigation destination
+- Evidence-backed Route 53 → load balancer → listener/rule → target group/health → Ingress → Service → Pod → workload → Node → VPC/Subnet paths
+- Resource explorer, graph canvas, persistent inspector, and table fallback
+- Labeled edges, explicit unresolved states, and no fabricated relationships
+- Service-to-Pod, Pod ownership, normalized hostname, AWS ARN, target-health, and provider-ID matching
+- Fit-to-view, pan, zoom, reset, keyboard traversal, and Service port-forward actions
+- One-cluster default scope and bounded multi-cluster compare mode
+
+## Multi-cluster baseline
+
+- Add one or more kubeconfig sources through a native file picker
+- Discover default and `$KUBECONFIG` sources
+- Preview contexts and duplicate-name conflicts before adding
+- Keep source files unchanged and persist source paths/display metadata only
+- Never request pasted bearer tokens, client keys, or cloud access keys
+- Cluster Manager shows reachability, auth state, display name, context, API server, source, and last check
+- Per-cluster inventory, filters, selections, and terminal context remain isolated
+- One cluster failure never blocks other configured clusters
+- Removing a source removes the Goldfish reference, not the source file
+- Remember the last active cluster and preserve context-specific terminal tabs
+
 ## AWS baseline
 
 Goldfish invokes the resolved AWS CLI with profile, region, and `--no-cli-pager` argument arrays. It uses existing profiles and IAM Identity Center sessions and never requests or stores access keys.
