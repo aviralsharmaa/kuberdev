@@ -45,7 +45,7 @@ pub fn draw(s: *app.State, c: *ui.Context) void {
     const pg = cm.page(c);
     if (cache.key.changed(s.gen, &.{})) rebuild(s);
     const ctxs = s.kube.context_items;
-    th.pageHeader(c, "03 / Topology / ", "Compare clusters", "Compare clusters", c.print("{d} registered clusters · same chain, side by side", .{ctxs.len}));
+    th.pageHeader(c, "03 / Topology / ", "Compare clusters", "Compare clusters", c.print("{d} registered clusters · same chain, side by side", .{ctxs.len}), pg.w);
     th.note(c, "Compare", "Each cell is the worst state of that hop in that cluster. Click a cell to open the cluster's chain at that hop.");
     var gap = ui.div(c).h(14);
     gap.end();

@@ -147,7 +147,7 @@ pub fn draw(s: *app.State, c: *ui.Context) void {
     {
         var hr = cm.headerRow(c);
         defer hr.end();
-        th.pageHeader(c, "01 / ", "Overview", ctx, c.print("{s} {s} · {s}{s} · {s}", .{ cm.provider(server, ctx), s.kube.kubernetes_version, region, account, cm.scopeText(c, s) }));
+        th.pageHeader(c, "01 / ", "Overview", ctx, c.print("{s} {s} · {s}{s} · {s}", .{ cm.provider(server, ctx), s.kube.kubernetes_version, region, account, cm.scopeText(c, s) }), pg.w - 130);
         var act = cm.actions(c);
         defer act.end();
         if (th.button(c, "Open chain →", false)) {
@@ -160,29 +160,52 @@ pub fn draw(s: *app.State, c: *ui.Context) void {
         cm.empty(c, s.kube.issueText());
         return;
     }
-    // KPIs.
+    // KPIs: five across, or in rows of three or two when the window is narrow, so that no
+    // card is too small for its numbers.
     {
-        var row = ui.div(c).row().wFull().gap(1).p(1).bg(th.rule).itemsStretch();
-        defer row.end();
-        const w = (pg.w - 2 - 4) / 5;
         const dash = "—";
-        kpi(c, w, "Nodes", if (loaded) c.print("{d}", .{sum.nodes}) else dash, "", if (sum.hot > 0) c.print("{d} above the 75% line", .{sum.hot}) else "all below 75%", if (sum.hot > 0) .warn else .ok);
-        kpi(c, w, "Pods ready", if (loaded) c.print("{d}", .{sum.ready}) else dash, if (loaded) c.print("/{d}", .{sum.pods}) else "", if (sum.pods > sum.ready) c.print("{d} not ready", .{sum.pods - sum.ready}) else "all ready", if (sum.pods > sum.ready) .crit else .ok);
-        kpi(c, w, "Restarts", if (loaded) c.print("{d}", .{sum.restarts}) else dash, "", if (sum.oom > 0) c.print("{d} OOMKilled container{s}", .{ sum.oom, if (sum.oom > 1) "s" else "" }) else "no OOMKilled", if (sum.oom > 0) .crit else .ok);
-        kpi(c, w, "Targets healthy", if (sum.tg_tot > 0) c.print("{d}", .{sum.tg_ok}) else dash, if (sum.tg_tot > 0) c.print("/{d}", .{sum.tg_tot}) else "", if (sum.tg_tot > 0) "ALB target groups" else "no load balancers", if (sum.tg_ok < sum.tg_tot) .warn else .ok);
-        kpi(c, w, "Issue paths", c.print("{d}", .{sum.crit + sum.warn}), "", c.print("{d} failing · {d} degraded", .{ sum.crit, sum.warn }), if (sum.crit > 0) .crit else if (sum.warn > 0) .warn else .ok);
+        const Kpi = struct { []const u8, []const u8, []const u8, []const u8, topology.Sev };
+        const items = [_]Kpi{
+            .{ "Nodes", if (loaded) c.print("{d}", .{sum.nodes}) else dash, "", if (sum.hot > 0) c.print("{d} above the 75% line", .{sum.hot}) else "all below 75%", if (sum.hot > 0) .warn else .ok },
+            .{ "Pods ready", if (loaded) c.print("{d}", .{sum.ready}) else dash, if (loaded) c.print("/{d}", .{sum.pods}) else "", if (sum.pods > sum.ready) c.print("{d} not ready", .{sum.pods - sum.ready}) else "all ready", if (sum.pods > sum.ready) .crit else .ok },
+            .{ "Restarts", if (loaded) c.print("{d}", .{sum.restarts}) else dash, "", if (sum.oom > 0) c.print("{d} OOMKilled container{s}", .{ sum.oom, if (sum.oom > 1) "s" else "" }) else "no OOMKilled", if (sum.oom > 0) .crit else .ok },
+            .{ "Targets healthy", if (sum.tg_tot > 0) c.print("{d}", .{sum.tg_ok}) else dash, if (sum.tg_tot > 0) c.print("/{d}", .{sum.tg_tot}) else "", if (sum.tg_tot > 0) "ALB target groups" else "no load balancers", if (sum.tg_ok < sum.tg_tot) .warn else .ok },
+            .{ "Issue paths", c.print("{d}", .{sum.crit + sum.warn}), "", c.print("{d} failing · {d} degraded", .{ sum.crit, sum.warn }), if (sum.crit > 0) .crit else if (sum.warn > 0) .warn else .ok },
+        };
+        const per: usize = if (pg.w >= 1000) 5 else if (pg.w >= 600) 3 else 2;
+        const w = (pg.w - 2 - @as(f32, @floatFromInt(per - 1))) / @as(f32, @floatFromInt(per));
+        var at: usize = 0;
+        while (at < items.len) : (at += per) {
+            var row = cardRow(c, at == 0);
+            defer row.end();
+            for (items[at..@min(at + per, items.len)]) |k| kpi(c, w, k[0], k[1], k[2], k[3], k[4]);
+            // A short last row is filled, so it does not show as a block of hairline color.
+            if (at + per > items.len) {
+                var fill = ui.div(c).grow().bg(th.ink0);
+                fill.end();
+            }
+        }
     }
     th.h2(c, "Capacity · alert line 75%");
     {
-        var row = ui.div(c).row().wFull().gap(1).p(1).bg(th.rule).itemsStretch();
-        defer row.end();
-        const w = (pg.w - 2 - 3) / 4;
-        for (sum.gauges, 0..) |g, i| ring(c, w, i, if (loaded) g else .{ .label = g.label, .sub = "loading" });
+        const per: usize = if (pg.w >= 1000) 4 else if (pg.w >= 520) 2 else 1;
+        const w = (pg.w - 2 - @as(f32, @floatFromInt(per - 1))) / @as(f32, @floatFromInt(per));
+        var at: usize = 0;
+        while (at < sum.gauges.len) : (at += per) {
+            var row = cardRow(c, at == 0);
+            defer row.end();
+            for (sum.gauges[at..@min(at + per, sum.gauges.len)], at..) |g, i| ring(c, w, i, if (loaded) g else .{ .label = g.label, .sub = "loading" });
+        }
     }
     th.h2(c, "Signals · each one traces into the chain");
     signals(s, c);
     th.h2(c, c.print("Clusters · {d} registered", .{s.kube.context_items.len}));
     strip(s, c, pg);
+}
+
+/// A row of cards separated by hairlines. Rows after the first share the hairline above.
+fn cardRow(c: *ui.Context, first: bool) ui.Div {
+    return ui.div(c).row().wFull().gap(1).px(1).pt(if (first) 1 else 0).pb(1).bg(th.rule).itemsStretch();
 }
 
 fn kpi(c: *ui.Context, w: f32, label: []const u8, value: []const u8, small: []const u8, d: []const u8, sev: topology.Sev) void {
@@ -195,8 +218,8 @@ fn kpi(c: *ui.Context, w: f32, label: []const u8, value: []const u8, small: []co
         ui.text(c, value, .{ .size = 46, .weight = .bold, .family = th.num_family, .color = if (sev == .ok) th.bone else th.sevColor(sev) });
         if (small.len > 0) ui.text(c, small, .{ .size = 22, .weight = .bold, .family = th.num_family, .color = th.bone4 });
     }
-    var dd = ui.div(c).pt(9);
-    th.mono(c, d, 11, th.bone3);
+    var dd = ui.div(c).pt(9).w(w - 32);
+    ui.text(c, d, .{ .size = 11, .mono = true, .color = th.bone3, .wrap = true });
     dd.end();
 }
 
@@ -235,10 +258,13 @@ fn ring(c: *ui.Context, w: f32, i: usize, g: Gauge) void {
         ui.text(c, if (g.v) |v| c.print("{d:.0}", .{v}) else "—", .{ .size = 30, .weight = .bold, .family = th.num_family, .color = th.bone });
         if (g.v != null) th.mono(c, "PERCENT", 10, th.bone4);
     }
-    ui.column(c, .{ .gap = 8, .grow = 1 });
-    th.label(c, g.label, th.bone2);
-    th.mono(c, g.sub, 11, th.bone3);
-    if (g.v == null) th.status(c, .unk, "no data") else if (sev == .ok) th.status(c, .ok, "below the 75% line") else th.status(c, sev, if (sev == .crit) "above 90%" else "above the 75% line");
+    // What the dial leaves of the card: the explanation wraps in it, the rest is cut to it.
+    const room = @max(40, w - 32 - 112 - 16);
+    ui.column(c, .{ .gap = 8, .width = .{ .px = room } });
+    const label_style: ui.TextStyle = .{ .size = 10, .weight = .semibold, .mono = true, .color = th.bone2 };
+    ui.text(c, th.fit(c, th.upper(c, g.label), label_style, room), label_style);
+    ui.text(c, g.sub, .{ .size = 11, .mono = true, .color = th.bone3, .wrap = true });
+    if (g.v == null) th.statusIn(c, .unk, "no data", room) else if (sev == .ok) th.statusIn(c, .ok, "below the 75% line", room) else th.statusIn(c, sev, if (sev == .crit) "above 90%" else "above the 75% line", room);
     ui.end(c);
 }
 

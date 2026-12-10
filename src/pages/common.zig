@@ -58,6 +58,8 @@ pub const Table = struct {
     c: *ui.Context,
     t: ui.Table,
     row_box: u32 = 0,
+    /// The room every column's cell has for text.
+    rooms: []const f32 = &.{},
 
     pub fn next(tb: *Table) ?usize {
         const i = tb.t.next() orelse return null;
@@ -67,7 +69,9 @@ pub const Table = struct {
     }
 
     pub fn cell(tb: *Table) ?usize {
-        return tb.t.cell();
+        const col = tb.t.cell();
+        room = if (col) |i| (if (i < tb.rooms.len) tb.rooms[i] else 0) else 0;
+        return col;
     }
 
     pub fn hovered(tb: *Table) bool {
@@ -81,19 +85,41 @@ pub const Table = struct {
     }
 
     pub fn end(tb: *Table) void {
+        room = 0;
         _ = tb.t.end();
     }
 };
 
+/// The room for text in the table cell being filled, 0 outside a table. The cell helpers
+/// below cut their text to it (`th.fit`), so a long value ends in "…" short of the next
+/// column instead of running up against it.
+var room: f32 = 0;
+
+fn fitted(c: *ui.Context, text: []const u8, style: ui.TextStyle) []const u8 {
+    return if (room > 0) th.fit(c, text, style, room) else text;
+}
+
 pub fn table(c: *ui.Context, state: *ui.TableState, cols: []const Col, count: usize, height: f32) Table {
+    const rooms = c.alloc().alloc(f32, cols.len) catch @panic("OOM");
     {
         var hr = ui.div(c).row().wFull().h(head_h).itemsCenter();
         defer hr.end();
+        // The columns without a width share what the others leave of the table's width (the
+        // header row's, as it was laid out last frame). Cells pad 8 pt on each side.
+        const total = if (c.rects.get(c.node(hr.index).id)) |r| r.w else c.size.w - 273;
+        var fixed: f32 = 0;
+        var shared: f32 = 0;
         for (cols) |col| {
+            fixed += col.w;
+            if (col.w == 0) shared += 1;
+        }
+        for (cols, rooms) |col, *r| r.* = @max(24, (if (col.w > 0) col.w else (total - fixed) / @max(1, shared)) - 18);
+        for (cols, rooms) |col, col_room| {
             var cell = if (col.w > 0) ui.div(c).w(col.w) else ui.div(c).wFull();
             cell = cell.row().px(8).hFull().itemsCenter().clip();
             if (col.right) cell = cell.justifyEnd();
-            ui.text(c, th.upper(c, col.title), .{ .size = 9.5, .weight = .semibold, .mono = true, .color = th.bone4 });
+            const style: ui.TextStyle = .{ .size = 9.5, .weight = .semibold, .mono = true, .color = th.bone4 };
+            ui.text(c, th.fit(c, th.upper(c, col.title), style, col_room), style);
             cell.end();
         }
     }
@@ -101,27 +127,31 @@ pub fn table(c: *ui.Context, state: *ui.TableState, cols: []const Col, count: us
     for (cols, ucols) |col, *u| u.* = .{ .title = "", .width = col.w, .alignment = if (col.right) .end else .start };
     // Keyboard selection must not leave a lit row behind: rows open on click.
     state.selected = null;
-    return .{ .c = c, .t = ui.table(c, state, ucols, count, .{ .height = .{ .px = height }, .row_height = row_h, .header_height = 0, .striped = false }) };
+    return .{ .c = c, .rooms = rooms, .t = ui.table(c, state, ucols, count, .{ .height = .{ .px = height }, .row_height = row_h, .header_height = 0, .striped = false }) };
 }
 
 // ---------------------------------------------------------------- cells
 
 /// The name cell: bone, or the row's state color when it is degraded or failing.
 pub fn name(c: *ui.Context, text: []const u8, sev: topology.Sev) void {
-    ui.text(c, text, .{ .size = 12.5, .weight = .medium, .color = if (sev == .warn or sev == .crit) th.sevColor(sev) else th.bone });
+    const style: ui.TextStyle = .{ .size = 12.5, .weight = .medium, .color = if (sev == .warn or sev == .crit) th.sevColor(sev) else th.bone };
+    ui.text(c, fitted(c, text, style), style);
 }
 
 /// A mono data cell.
 pub fn m(c: *ui.Context, text: []const u8) void {
-    ui.text(c, if (text.len == 0) "—" else text, .{ .size = 11.5, .mono = true, .color = if (text.len == 0) th.bone4 else th.bone2 });
+    const style: ui.TextStyle = .{ .size = 11.5, .mono = true, .color = if (text.len == 0) th.bone4 else th.bone2 };
+    ui.text(c, if (text.len == 0) "—" else fitted(c, text, style), style);
 }
 
 pub fn faint(c: *ui.Context, text: []const u8) void {
-    ui.text(c, text, .{ .size = 11.5, .mono = true, .color = th.bone4 });
+    const style: ui.TextStyle = .{ .size = 11.5, .mono = true, .color = th.bone4 };
+    ui.text(c, fitted(c, text, style), style);
 }
 
 pub fn body(c: *ui.Context, text: []const u8) void {
-    ui.text(c, text, .{ .size = 12.5, .color = th.bone2 });
+    const style: ui.TextStyle = .{ .size = 12.5, .color = th.bone2 };
+    ui.text(c, fitted(c, text, style), style);
 }
 
 /// The "Trace →" affordance, shown while the row is hovered.

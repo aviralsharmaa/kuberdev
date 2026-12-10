@@ -36,6 +36,7 @@ pub fn view(s: *app.State, c: *ui.Context) void {
         mainArea(s, c);
     }
     if (s.ctx_menu_open) contextMenu(s, c);
+    if (s.settings_open) settingsPanel(s, c);
     if (s.search_open) searchOverlay(s, c);
     if (s.add.open) clusters.addDialog(s, c);
     if (s.toastText()) |msg| toast(c, msg);
@@ -47,6 +48,7 @@ fn shortcuts(s: *app.State, c: *ui.Context) void {
         s.search.set("");
         s.search_sel = 0;
     }
+    if (c.shortcut(.{ .key = ',', .cmd = true })) s.settings_open = !s.settings_open;
     if (c.shortcut(.{ .key = 'j', .cmd = true }) or c.shortcut(.{ .key = '`', .ctrl = true })) s.term_open = !s.term_open;
     if (c.shortcut(.{ .key = 'r', .cmd = true }) and !s.kube_loading) s.startKube(if (s.kube.context().len > 0) s.kube.context() else null);
     if (c.shortcut(.{ .key = 'r', .cmd = true, .shift = true }) and !s.cloud_loading) s.startCloud(s.cloud.selected_profile, s.cloud.region);
@@ -54,7 +56,7 @@ fn shortcuts(s: *app.State, c: *ui.Context) void {
         if (i < s.kube.context_items.len) s.switchContext(s.kube.context_items[i].name);
     };
     if (c.shortcut(.{ .key = ui.Shortcut.escape })) {
-        if (s.search_open) s.search_open = false else if (s.ctx_menu_open) s.ctx_menu_open = false else if (s.add.open) s.add.open = false;
+        if (s.search_open) s.search_open = false else if (s.settings_open) s.settings_open = false else if (s.ctx_menu_open) s.ctx_menu_open = false else if (s.add.open) s.add.open = false;
     }
 }
 
@@ -69,6 +71,28 @@ fn topBar(s: *app.State, c: *ui.Context) void {
         _ = ui.image(c, .{ .key = "goldfish-brand", .bytes = brand_icon, .size = .{ .w = 22, .h = 22 }, .radius = 5, .label = "Goldfish" });
         if (!s.rail_min) ui.text(c, "GOLDFISH", .{ .size = 11, .weight = .bold, .mono = true, .color = th.bone });
     }
+    // The bar never runs past the window. As it narrows the search box shrinks, down to
+    // "Search", then the clock goes, then the context name is cut further.
+    const name_style: ui.TextStyle = .{ .size = 12, .weight = .semibold, .mono = true, .color = th.bone };
+    const small: ui.TextStyle = .{ .size = 10.5, .mono = true };
+    const version = c.print("{s}{s}{s}", .{ shortVersion(s.kube.kubernetes_version), if (regionText(s).len > 0) " · " else "", regionText(s) });
+    const live_age = if (s.synced_at_ms > 0) @divTrunc(s.nowMs() - s.synced_at_ms, 1000) else 0;
+    const live_text = if (s.kube_loading) "SYNCING" else if (s.synced_at_ms == 0) "NOT LOADED" else c.print("LIVE · synced {d}s ago", .{live_age});
+    const secs: u64 = @intCast(@divTrunc(@max(s.nowMs(), 0), 1000));
+    const clock = c.print("UTC {d:0>2}:{d:0>2}:{d:0>2}", .{ (secs / 3600) % 24, (secs / 60) % 60, secs % 60 });
+    var ctx_name = if (s.kube.context().len > 0) shorten(c, s.kube.context(), 30) else "no context";
+    // Brand, seven gaps, the right padding; the context box around its name; the namespace
+    // box; the live mark; the Terminal button.
+    var left = c.size.w - (if (s.rail_min) rail_min_w + lights_w else rail_w) - 7 * 10 - 12;
+    left -= 20 + 8 + 3 * 9 + c.text.width(version, small) + c.text.width("▾", small) + c.text.width(ctx_name, name_style);
+    left -= 10 + c.text.width("NS", .{ .size = 10, .weight = .semibold, .mono = true }) + 8 + 190 + 2;
+    left -= 6 + 7 + c.text.width(live_text, small);
+    left -= 22 + c.text.width("TERMINAL", .{ .size = 10, .weight = .semibold, .mono = true }) + 8 + 30;
+    const clock_w = c.text.width(clock, small) + 10;
+    const search_w: f32 = std.math.clamp(left - clock_w, 110, 300);
+    const show_clock = left - search_w >= clock_w;
+    left -= search_w + if (show_clock) clock_w else 0;
+    if (left < 0) ctx_name = th.fit(c, ctx_name, name_style, @max(60, c.text.width(ctx_name, name_style) + left));
     // Context: name, provider, version, region.
     {
         const sev = clusterSev(s);
@@ -76,20 +100,20 @@ fn topBar(s: *app.State, c: *ui.Context) void {
         defer ctx.end();
         if (ctx.clicked()) s.ctx_menu_open = !s.ctx_menu_open;
         statusSquare(c, sev);
-        ui.text(c, if (s.kube.context().len > 0) shorten(c, s.kube.context(), 30) else "no context", .{ .size = 12, .weight = .semibold, .mono = true, .color = th.bone });
-        th.mono(c, c.print("{s}{s}{s}", .{ shortVersion(s.kube.kubernetes_version), if (regionText(s).len > 0) " · " else "", regionText(s) }), 10.5, th.bone3);
+        ui.text(c, ctx_name, name_style);
+        th.mono(c, version, 10.5, th.bone3);
         th.mono(c, "▾", 10, th.bone4);
     }
     nsSelect(s, c);
     {
-        var search = ui.div(c).row().h(30).grow().minW(140).maxW(300).px(10).gap(10).itemsCenter().justifyBetween().control().border(th.rule).hover(th.ink1);
+        var search = ui.div(c).row().h(30).w(search_w).px(10).gap(10).itemsCenter().justifyBetween().clip().control().border(th.rule).hover(th.ink1);
         defer search.end();
         if (search.clicked()) {
             s.search_open = true;
             s.search.set("");
             s.search_sel = 0;
         }
-        th.mono(c, "Search objects, AWS, pages", 12, th.bone4);
+        th.mono(c, if (search_w >= 250) "Search objects, AWS, pages" else if (search_w >= 170) "Search objects" else "Search", 12, th.bone4);
         kbd(c, "⌘K");
     }
     var spacer = ui.div(c).grow();
@@ -99,15 +123,9 @@ fn topBar(s: *app.State, c: *ui.Context) void {
         defer live.end();
         var dot = ui.div(c).size(6, 6).bg(if (s.loading()) th.warn else th.sig);
         dot.end();
-        const age = if (s.synced_at_ms > 0) @divTrunc(s.nowMs() - s.synced_at_ms, 1000) else 0;
-        const text = if (s.kube_loading) "SYNCING" else if (s.synced_at_ms == 0) "NOT LOADED" else c.print("LIVE · synced {d}s ago", .{age});
-        th.mono(c, text, 10.5, th.bone3);
+        th.mono(c, live_text, 10.5, th.bone3);
     }
-    {
-        const ms = s.nowMs();
-        const secs: u64 = @intCast(@divTrunc(@max(ms, 0), 1000));
-        th.mono(c, c.print("UTC {d:0>2}:{d:0>2}:{d:0>2}", .{ (secs / 3600) % 24, (secs / 60) % 60, secs % 60 }), 10.5, th.bone3);
-    }
+    if (show_clock) th.mono(c, clock, 10.5, th.bone3);
     {
         var term = ui.div(c).row().h(28).px(11).gap(8).itemsCenter().control().bg(if (s.term_open) th.sig.alpha(0.12) else th.ink1).border(if (s.term_open) th.sig.alpha(0.45) else th.rule2).hover(th.ink2);
         defer term.end();
@@ -240,10 +258,23 @@ fn rail(s: *app.State, c: *ui.Context) void {
         th.mono(c, "logs · open in Finder", 10.5, th.sig);
         logs.end();
     }
-    var col = ui.div(c).px(0).py(6).control();
-    defer col.end();
-    if (col.clicked()) s.rail_min = !s.rail_min;
-    th.label(c, if (s.rail_min) "»" else "« Collapse", th.bone4);
+    // Collapse and Settings share the last line (stacked when the rail is collapsed). Settings
+    // lives here rather than in the top bar, which a long context name already fills.
+    const line = ui.div(c).wFull().gap(4).itemsCenter().justifyBetween();
+    var last = if (s.rail_min) line.column() else line.row();
+    defer last.end();
+    {
+        var col = ui.div(c).px(0).py(6).control();
+        defer col.end();
+        if (col.clicked()) s.rail_min = !s.rail_min;
+        th.label(c, if (s.rail_min) "»" else "« Collapse", th.bone4);
+    }
+    {
+        var set = ui.div(c).px(0).py(6).control();
+        defer set.end();
+        if (set.clicked()) s.settings_open = !s.settings_open;
+        th.label(c, if (s.rail_min) "⚙" else "⚙ Settings", if (s.settings_open) th.sig else th.bone3);
+    }
 }
 
 fn gap(c: *ui.Context) void {
@@ -418,6 +449,44 @@ fn contextMenu(s: *app.State, c: *ui.Context) void {
     if (manage.clicked()) s.go(.clusters);
     th.mono(c, "≡", 12, th.bone3);
     ui.text(c, "Manage sources · paths and context names only", .{ .size = 12, .mono = true, .color = th.bone2 });
+}
+
+/// Settings (the rail's last line, ⌘,): the appearance, and where the logs are.
+fn settingsPanel(s: *app.State, c: *ui.Context) void {
+    const w: f32 = 320;
+    var panel = ui.div(c).absolute().offset((if (s.rail_min) rail_min_w else rail_w) + 8, c.size.h - 160).w(w).column().bg(th.ink1).border(th.rule2);
+    defer panel.end();
+    _ = panel.interaction();
+    {
+        var head = ui.div(c).row().wFull().px(14).py(11).itemsCenter().justifyBetween().border(th.rule);
+        defer head.end();
+        th.label(c, "Settings", th.bone3);
+        var x = ui.div(c).px(6).py(2).control().hover(th.ink2);
+        if (x.clicked()) s.settings_open = false;
+        ui.text(c, "✕", .{ .size = 11, .color = th.bone3 });
+        x.end();
+    }
+    {
+        var row = ui.div(c).row().wFull().px(14).py(12).gap(8).itemsCenter().justifyBetween();
+        defer row.end();
+        var left = ui.div(c).column().gap(3);
+        ui.text(c, "Appearance", .{ .size = 12.5, .color = th.bone });
+        th.mono(c, "kept for the next launch", 10, th.bone4);
+        left.end();
+        var pick = ui.div(c).row().gap(4);
+        defer pick.end();
+        if (th.toggle(c, "Dark", th.mode == .dark)) s.setTheme(.dark);
+        if (th.toggle(c, "Light", th.mode == .light)) s.setTheme(.light);
+    }
+    {
+        var row = ui.div(c).row().wFull().px(14).py(12).gap(8).itemsCenter().justifyBetween().border(th.rule);
+        defer row.end();
+        var left = ui.div(c).column().gap(3);
+        ui.text(c, "Session logs", .{ .size = 12.5, .color = th.bone });
+        th.mono(c, "no tokens, Secret values or credentials", 10, th.bone4);
+        left.end();
+        if (th.button(c, "Show", false)) s.openLogs();
+    }
 }
 
 fn toast(c: *ui.Context, msg: []const u8) void {

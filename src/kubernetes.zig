@@ -152,12 +152,13 @@ fn raw(comptime api_path: []const u8) []const []const u8 {
 const metrics_note = "metrics.k8s.io is not served; install Metrics Server for live CPU and memory usage";
 
 /// Every request of one load. They all run at once, one thread each; Secrets are never fetched
-/// raw: kubectl formats them and only metadata columns reach Goldfish.
+/// raw. Secrets and ConfigMaps come as the API server's own table (name, type, key count,
+/// age), so their contents are never downloaded, not even into kubectl's memory.
 const requests = [_]Request{
     .{ .resource = .version, .label = "Kubernetes version", .args = raw("/version"), .request_timeout = probe_request_timeout, .process_timeout_ms = probe_process_timeout_ms },
     .{ .resource = .pods, .label = "Pods", .args = raw("/api/v1/pods") },
     .{ .resource = .replica_sets, .label = "ReplicaSets", .args = raw("/apis/apps/v1/replicasets") },
-    .{ .resource = .config_maps, .label = "ConfigMaps", .args = raw("/api/v1/configmaps") },
+    .{ .resource = .config_maps, .label = "ConfigMap metadata", .args = &.{ "get", "configmaps", "--all-namespaces", "--no-headers" } },
     .{ .resource = .deployments, .label = "Deployments", .args = raw("/apis/apps/v1/deployments") },
     .{ .resource = .events, .label = "Events", .args = raw("/api/v1/events") },
     .{ .resource = .nodes, .label = "Nodes", .args = raw("/api/v1/nodes") },
@@ -180,7 +181,7 @@ const requests = [_]Request{
     // Helm keeps every release revision in a large Secret. kubectl's template would download them
     // all (about 10 s on a 600-Secret cluster), so those come from the server-rendered table,
     // which never carries Secret contents, and the template handles the rest.
-    .{ .resource = .secrets, .label = "Secret metadata", .args = &.{ "get", "secrets", "--all-namespaces", "--field-selector=type!=helm.sh/release.v1", "-o", "go-template=" ++ parser.secret_template }, .sensitive = true },
+    .{ .resource = .secrets, .label = "Secret metadata", .args = &.{ "get", "secrets", "--all-namespaces", "--field-selector=type!=helm.sh/release.v1", "--no-headers" }, .sensitive = true },
     .{ .resource = .helm_secrets, .label = "Helm release Secret metadata", .args = &.{ "get", "secrets", "--all-namespaces", "--field-selector=type=helm.sh/release.v1", "--no-headers" }, .sensitive = true },
 };
 
@@ -383,8 +384,8 @@ fn parseOutput(resource: Resource, a: std.mem.Allocator, stdout: []const u8, now
         .endpoint_slices => .{ .endpoint_slices = try parser.endpointSlices(a, stdout) },
         .deployments, .stateful_sets, .daemon_sets, .replica_sets, .jobs, .cron_jobs => .{ .workloads = try parser.workloads(a, stdout) },
         .events => .{ .events = try parser.recentEvents(a, stdout, max_events) },
-        .config_maps => .{ .config_maps = try parser.configMaps(a, stdout) },
-        .secrets => .{ .secrets = try parser.secrets(a, stdout) },
+        .config_maps => .{ .config_maps = try parser.configMapTable(a, stdout, now_unix) },
+        .secrets => .{ .secrets = try parser.secretTable(a, stdout, now_unix) },
         .helm_secrets => .{ .secrets = try parser.secretTable(a, stdout, now_unix) },
         .persistent_volumes, .persistent_volume_claims, .storage_classes => .{ .storage = try parser.storage(a, stdout) },
         .hpas, .vpas => .{ .autoscalers = try parser.autoscalers(a, stdout) },
@@ -622,6 +623,14 @@ test "warning event counting" {
     try std.testing.expectEqual(@as(usize, 1), countWarnings(&values));
 }
 
+test "ConfigMap contents are never requested" {
+    for (requests) |request| {
+        for (request.args) |arg| try std.testing.expect(std.mem.indexOf(u8, arg, "/configmaps") == null);
+        if (request.resource != .config_maps) continue;
+        for (request.args) |arg| try std.testing.expect(!std.mem.eql(u8, arg, "--raw") and !std.mem.eql(u8, arg, "-o"));
+    }
+}
+
 test "secret requests never fetch Secret objects raw" {
     for (requests) |request| {
         for (request.args) |arg| try std.testing.expect(std.mem.indexOf(u8, arg, "/secrets") == null);
@@ -681,8 +690,9 @@ test "requests run concurrently and fill the snapshot" {
         \\  *"/api/v1/pods"*) sleep 0.4; echo '{"kind":"PodList","items":[{"metadata":{"name":"web-1","namespace":"shop","labels":{"app":"web"}},"spec":{"containers":[{"image":"web:1"}]},"status":{"phase":"Running"}}]}' ;;
         \\  *"/api/v1/services"*) sleep 0.4; echo '{"kind":"ServiceList","items":[{"metadata":{"name":"web","namespace":"shop"},"spec":{"selector":{"app":"web"},"ports":[{"port":80}]}}]}' ;;
         \\  *"/apis/apps/v1/deployments"*) sleep 0.4; echo '{"kind":"DeploymentList","items":[{"metadata":{"name":"web","namespace":"shop"},"spec":{"replicas":1},"status":{"readyReplicas":1}}]}' ;;
-        \\  *"--no-headers"*) sleep 0.4; echo 'shop   sh.helm.release.v1.web.v1   helm.sh/release.v1   1   3d' ;;
-        \\  *"get secrets"*) sleep 0.4; printf 'shop\tdb\tOpaque\t2\t2026-01-01T00:00:00Z\n' ;;
+        \\  *"type=helm.sh/release.v1"*) sleep 0.4; echo 'shop   sh.helm.release.v1.web.v1   helm.sh/release.v1   1   3d' ;;
+        \\  *"get secrets"*) sleep 0.4; echo 'shop   db   Opaque   2   306d' ;;
+        \\  *"get configmaps"*) sleep 0.4; echo 'shop   web-config   3   12d' ;;
         \\  *"verticalpodautoscalers"*|*"metrics.k8s.io"*) echo 'Error from server (NotFound): the server could not find the requested resource' >&2; exit 1 ;;
         \\  *) sleep 0.4; echo '{"kind":"List","items":[]}' ;;
         \\esac
@@ -705,6 +715,8 @@ test "requests run concurrently and fill the snapshot" {
     try std.testing.expectEqualStrings("Deployment", snapshot.workload_items[0].kind);
     try std.testing.expectEqual(@as(usize, 2), snapshot.secret_items.len);
     try std.testing.expectEqual(@as(usize, 2), snapshot.secret_items[0].key_count);
+    try std.testing.expectEqual(@as(usize, 1), snapshot.config_map_items.len);
+    try std.testing.expectEqual(@as(usize, 3), snapshot.config_map_items[0].key_count);
     try std.testing.expect(!snapshot.vpa_available);
     try std.testing.expectEqual(@as(usize, 0), snapshot.issueText().len);
     // Missing metrics leave one note each for pods and nodes; a missing VPA CRD is silent.

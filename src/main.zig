@@ -8,6 +8,7 @@ const gf_icons = @import("gf_icons.zig");
 const process = @import("process.zig");
 const ui_topology = @import("ui_topology.zig");
 const log = @import("log.zig");
+const ui_theme = @import("ui_theme.zig");
 
 const version = "0.8.1";
 
@@ -31,11 +32,14 @@ const Seen = struct {
     term_open: bool = false,
     search_open: bool = false,
     add_open: bool = false,
+    settings_open: bool = false,
     frames: u64 = 0,
     slow_logged_ms: i64 = 0,
     scale: f32 = 0,
 };
 var seen: Seen = .{};
+/// GOLDFISH_FRAME_LOG=<ms>: every frame that costs at least this much is logged (speed work).
+var frame_log_ms: f64 = 0;
 
 fn view(s: *app.State, c: *myzig.ui.Context) void {
     seen.frames += 1;
@@ -47,13 +51,78 @@ fn view(s: *app.State, c: *myzig.ui.Context) void {
     // The last frame's cost: slow frames are logged with what was on screen.
     const st = c.stats;
     const total = st.build_ms + st.layout_ms + st.paint_ms;
+    pace.add(s, st, total);
     if (total > 150 and log.nowMs() - seen.slow_logged_ms > 5000) {
         seen.slow_logged_ms = log.nowMs();
         log.warn("ui", "slow frame {d:.0} ms (build {d:.0}, layout {d:.0}, paint {d:.0}) · {d} boxes · page {s}", .{ total, st.build_ms, st.layout_ms, st.paint_ms, st.nodes, pageName(s) });
+    } else if (frame_log_ms > 0 and total >= frame_log_ms) {
+        log.info("ui", "frame {d:.1} ms (build {d:.1}, layout {d:.1}, paint {d:.1}) · {d} boxes · page {s}", .{ total, st.build_ms, st.layout_ms, st.paint_ms, st.nodes, pageName(s) });
     }
     logChanges(s);
+    dropStaleAtlasCopy(c);
     shell.view(s, c);
 }
+
+var atlas_side: u32 = 0;
+
+/// Works around a crash in myzig 0.1.28 (the "closes by itself" on the chain view).
+///
+/// The first frame runs inside `setContentView:`, before the window's surface points the picture
+/// atlas at the GPU, so the brand mark is packed into a 512 × 512 copy in memory. The surface then
+/// sets the GPU sink without letting that copy go. From there every picture goes to the GPU only,
+/// but `Renderer.syncImages` still uploads from the stale copy, at the atlas's current side: once
+/// the atlas has doubled, it reads 4 MB or 16 MB out of a 1 MB buffer and the app dies in
+/// `replaceRegion:` (EXC_BAD_ACCESS; 12 crash reports on 10 Dec 2026).
+///
+/// `useSink` is the framework's own way to hand the atlas to the GPU: it writes every packed
+/// picture to the texture and frees the copy, after which `syncImages` has nothing to upload.
+fn dropStaleAtlasCopy(c: *myzig.ui.Context) void {
+    const im = &c.text.images;
+    if (im.side != atlas_side) {
+        if (atlas_side != 0 and im.side > atlas_side) log.info("ui", "picture atlas grew {d} → {d} px · {d} pictures", .{ atlas_side, im.side, im.entries.count() });
+        atlas_side = im.side;
+    }
+    const sink = im.sink orelse return;
+    if (im.pixels.len == 0) return;
+    log.info("ui", "picture atlas handed to the GPU · freed a stale {d} KB copy", .{im.pixels.len / 1024});
+    im.useSink(sink);
+}
+
+/// Frame cost per page, for speed work: one line when the page changes and every 300 frames,
+/// "frames topology/chain · 300 · avg 3.1 ms · worst 9.4 ms · build 1.2 layout 1.4 paint 0.5 · 2140 boxes".
+const Pace = struct {
+    page: []const u8 = "",
+    n: u32 = 0,
+    sum: f64 = 0,
+    worst: f64 = 0,
+    build: f64 = 0,
+    layout: f64 = 0,
+    paint: f64 = 0,
+    boxes: u64 = 0,
+
+    fn add(p: *Pace, s: *const app.State, st: anytype, total: f64) void {
+        const page = pageName(s);
+        if (p.n >= 300 or (p.n > 0 and page.ptr != p.page.ptr)) p.flush();
+        p.page = page;
+        // The first frame of a session reports no earlier frame.
+        if (st.nodes == 0) return;
+        p.n += 1;
+        p.sum += total;
+        p.worst = @max(p.worst, total);
+        p.build += st.build_ms;
+        p.layout += st.layout_ms;
+        p.paint += st.paint_ms;
+        p.boxes += st.nodes;
+    }
+
+    fn flush(p: *Pace) void {
+        if (p.n == 0) return;
+        const n: f64 = @floatFromInt(p.n);
+        log.info("ui", "frames {s} · {d} · avg {d:.1} ms · worst {d:.1} ms · build {d:.1} layout {d:.1} paint {d:.1} · {d} boxes", .{ p.page, p.n, p.sum / n, p.worst, p.build / n, p.layout / n, p.paint / n, p.boxes / p.n });
+        p.* = .{};
+    }
+};
+var pace: Pace = .{};
 
 fn pageName(s: *const app.State) []const u8 {
     return switch (s.route) {
@@ -90,6 +159,10 @@ fn logChanges(s: *app.State) void {
         log.info("nav", "search {s}", .{if (s.search_open) "opened" else "closed"});
         seen.search_open = s.search_open;
     }
+    if (s.settings_open != seen.settings_open) {
+        log.info("nav", "settings {s}", .{if (s.settings_open) "opened" else "closed"});
+        seen.settings_open = s.settings_open;
+    }
     if (s.add.open != seen.add_open) {
         log.info("nav", "add cluster dialog {s}", .{if (s.add.open) "opened" else "closed"});
         seen.add_open = s.add.open;
@@ -110,7 +183,9 @@ pub fn main(init: std.process.Init) !void {
     _ = args.next();
     var open_terminal = false;
     var tool_diagnostics = false;
+    var scripted = false;
     while (args.next()) |argument| {
+        if (std.mem.startsWith(u8, argument, "--myzig-snapshot=") or std.mem.eql(u8, argument, "--myzig-hidden")) scripted = true;
         if (std.mem.eql(u8, argument, "--goldfish-smoke-test") or std.mem.eql(u8, argument, "--cluster-smoke-test")) {
             try std.Io.File.stdout().writeStreamingAll(init.io, "Goldfish native Zig macOS application " ++ version ++ "\n");
             return;
@@ -138,6 +213,7 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
     log.start(init.io, version);
+    if (getenv("GOLDFISH_FRAME_LOG")) |v| frame_log_ms = std.fmt.parseFloat(f64, v) catch 0;
     var end_reason: []const u8 = "quit";
     defer log.finish(end_reason);
     {
@@ -177,8 +253,11 @@ pub fn main(init: std.process.Init) !void {
     log.info("ui", "window opened 1480×920", .{});
     state.window = window;
     state.terminals.setWindow(window);
+    // A screenshot or scripted run starts from the defaults and leaves the saved ones alone.
+    state.ephemeral = scripted;
+    if (!scripted) state.loadSettings();
     applyStartRoute(state);
-    ui_topology.loadLayout(state);
+    if (!scripted) ui_topology.loadLayout(state);
     if (getenv("GOLDFISH_CONTEXT")) |ctx| {
         state.startKube(ctx);
         state.startCloud("", "");
@@ -188,6 +267,7 @@ pub fn main(init: std.process.Init) !void {
         log.err("app", "event loop ended with {s}", .{@errorName(e)});
         end_reason = "event loop error";
     };
+    pace.flush();
 }
 
 fn getenv(name: [*:0]const u8) ?[]const u8 {
@@ -197,8 +277,10 @@ fn getenv(name: [*:0]const u8) ?[]const u8 {
 }
 
 /// For snapshots and reviews: GOLDFISH_ROUTE=overview | resources/<tab> | topology[/compare] |
-/// aws/<tab> | clusters, GOLDFISH_NS=<namespace>, GOLDFISH_CONTEXT=<kube context>.
+/// aws/<tab> | clusters, GOLDFISH_NS=<namespace>, GOLDFISH_CONTEXT=<kube context>,
+/// GOLDFISH_THEME=dark | light (this launch only; the saved setting is not changed).
 fn applyStartRoute(s: *app.State) void {
+    if (getenv("GOLDFISH_THEME")) |name| if (std.meta.stringToEnum(ui_theme.Mode, name)) |m| ui_theme.set(m);
     if (getenv("GOLDFISH_NS")) |ns| s.setNamespace(ns);
     const route = getenv("GOLDFISH_ROUTE") orelse return;
     var parts = std.mem.splitScalar(u8, route, '/');
@@ -226,4 +308,5 @@ test {
     _ = app;
     _ = gf_icons;
     _ = log;
+    _ = ui_theme;
 }

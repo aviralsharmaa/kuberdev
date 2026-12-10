@@ -17,19 +17,39 @@ The application and repository contain no Swift, SwiftUI, Electron, React, HTML,
 
 ## Features
 
-- Goldfish navy-and-orange interface using the supplied monster icon and wordmark
+- Signal Graphite interface in a dark and a light appearance, where color only ever means state; switch it in Settings (⌘, or the rail footer) and it is kept for the next launch
 - Kubernetes Pods, Nodes, Namespaces, Network, ConfigMaps, Secret metadata, Events, Storage, Autoscaling, and Workloads
 - Kubeconfig context switching, namespace filters, text search, clickable row context, and exact Service port-forward commands
 - Live CPU and memory metrics, requests and limits, OOMKilled and restart alerts, owner context, Service-to-Pod mapping, HPA/VPA context, and donut charts
 - AWS load balancers, listeners, listener rules, target groups, target health, ACM, VPCs, subnets, security groups, regional and CloudFront WAF, and Route 53
 - Multi-cluster manager with safe kubeconfig-source import, context preview, conflict handling, and per-cluster state
-- Mandatory Kubernetes-to-AWS topology with resource explorer, graph, inspector, table fallback, and bounded multi-cluster comparison
+- Mandatory Kubernetes-to-AWS topology: a chain from namespace to the internet edge that opens one hop at a time, with issue paths, an inspector, a table fallback, and bounded multi-cluster comparison
 - Kubernetes Ingress-to-AWS load-balancer deployment links
 - Resizable bottom PTY terminal with multiple tabs, terminal-native Tab completion, stop/clear controls, mutation confirmation, and a protected `sudo` launcher using the macOS administrator prompt
 - Finder-safe discovery of Homebrew, user, application-managed, Docker, OrbStack, Rancher Desktop, MacPorts, and system tool locations
+- A session log for every launch, with page timings and crash traces and no tokens, Secret values, or credentials
 - Native arm64 `.app` and DMG packaging with optional Developer ID signing and notarization
 
-Goldfish requests Kubernetes Secret metadata only. It never asks `kubectl` for Secret `data` or `stringData` fields.
+Goldfish requests Kubernetes Secret metadata only. It never asks `kubectl` for Secret `data` or `stringData` fields. Secrets and ConfigMaps are both read as the API server's own table (name, type, key count, age), so their contents are never downloaded to this machine.
+
+## The topology chain
+
+The chain is never drawn whole. On a cluster with thousands of objects that would be both unreadable and slow, so the view shows only what has been opened:
+
+- It starts as the namespaces alone. With one namespace picked in the filter, that namespace is already open.
+- The `+N` tab on a card's right edge opens its next hop (namespace → workload → pod → service → endpoints → ingress → target group → listener rule → load balancer). `−` closes it again and hides everything that was only reachable through it. The tab is amber or red when something behind it is degraded or failing.
+- A node reached by two open routes is shown once and stays while either route is open. The tab at its bottom left opens the other routes into it.
+- A hop shows 24 nodes at a time, the worst state first, with a "+ N more" card for the rest.
+- Clicking an issue path, a search result, or "Trace →" in a table shows exactly that route and nothing else. Double-clicking a card opens one route from it to the edge.
+- "Collapse all" returns to the namespaces. "K8s config", "Placement", and "AWS edge" switch whole layers on and off.
+
+Links are drawn only from what the API returned. A link without evidence is dotted and labelled, and an object nothing leads to (a Service that selects no pods) sits under its namespace without a link.
+
+The whole chain stays in memory as the model (`src/topology.zig`); `src/chain_view.zig` keeps what is open and lays out only that.
+
+## Session log
+
+Every launch writes `~/Library/Logs/Goldfish/goldfish.log`, and the nine launches before it are kept beside it. It records what was loaded and how long it took, page changes, frame timings per page, and any crash trace. Open the folder from Settings or the rail footer.
 
 ## Requirements
 
@@ -45,9 +65,12 @@ Goldfish requests Kubernetes Secret metadata only. It never asks `kubectl` for S
 zig build
 zig build test
 zig build test-core
+zig build test-topology
 zig build test-terminal
 zig build run
 ```
+
+`zig build load-report` loads one Kubernetes context read-only and prints counts, issues, and timings.
 
 Or use the Make targets:
 
@@ -68,7 +91,7 @@ make verify
 Outputs:
 
 - `dist/macos-aarch64/Goldfish.app`
-- `dist/macos-aarch64/Goldfish-0.7.0-arm64.dmg`
+- `dist/macos-aarch64/Goldfish-0.8.1-arm64.dmg`
 
 The default package is ad-hoc signed for local use. Public distribution requires a Developer ID Application certificate and Apple notarization credentials:
 

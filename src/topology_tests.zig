@@ -6,6 +6,7 @@
 
 const std = @import("std");
 const topo = @import("topology.zig");
+const chain = @import("chain_view.zig");
 const kubernetes = @import("kubernetes.zig");
 const aws = @import("aws.zig");
 const km = @import("kube_model.zig");
@@ -13,6 +14,7 @@ const am = @import("aws_model.zig");
 
 test {
     _ = @import("topology.zig");
+    _ = @import("chain_view.zig");
 }
 
 // 2026-01-01T00:00:00Z, so the ACM certificate below expires in exactly 12 days.
@@ -658,4 +660,159 @@ test "synthetic 3000-pod / 100-namespace snapshot builds fast and keeps invarian
     try std.testing.expect(g.find("ns:ns-042") != null);
     try std.testing.expect(g.find("svc:ns-042/app-1") != null);
     try checkLayout(&g);
+
+    // The chain view never shows this whole: it starts as the 100 namespaces.
+    var sh: chain.Shown = .{};
+    defer sh.deinit(a);
+    try chain.buildHops(&sh, a, &g);
+    try chain.derive(&sh, a, &g, .{});
+    try std.testing.expectEqual(@as(usize, ns_count), sh.count);
+    try std.testing.expectEqual(@as(usize, 0), sh.links);
+
+    // Opening a namespace shows its own next hop, and nothing of any other namespace.
+    const ns = g.find("ns:ns-042").?;
+    sh.toggle(a, "ns:ns-042", false);
+    try chain.derive(&sh, a, &g, .{});
+    try std.testing.expectEqual(ns_count + @as(usize, sh.info[ns].next), sh.count);
+    try std.testing.expect(sh.info[ns].next >= deploys_per_ns);
+    try std.testing.expect(sh.isOn(g.find("wl:ns-042/app-1").?));
+    try std.testing.expect(!sh.isOn(g.find("pod:ns-042/app-1-42-0").?));
+    for (g.nodes, 0..) |*n, i| if (sh.isOn(@intCast(i)) and n.stage != .ns) try std.testing.expectEqualStrings("ns-042", n.namespace);
+    try checkShown(&g, &sh);
+
+    // One hop further: the workload's 10 pods. Closing the namespace hides them with it, and
+    // opening it again brings the workload back as it was left.
+    sh.toggle(a, "wl:ns-042/app-1", false);
+    try chain.derive(&sh, a, &g, .{});
+    try std.testing.expect(sh.isOn(g.find("pod:ns-042/app-1-42-0").?));
+    try std.testing.expect(sh.isOn(g.find("pod:ns-042/app-1-42-9").?));
+    try checkShown(&g, &sh);
+    sh.toggle(a, "ns:ns-042", false);
+    try chain.derive(&sh, a, &g, .{});
+    try std.testing.expectEqual(@as(usize, ns_count), sh.count);
+    sh.toggle(a, "ns:ns-042", false);
+    try chain.derive(&sh, a, &g, .{});
+    try std.testing.expect(sh.isOn(g.find("pod:ns-042/app-1-42-0").?));
+
+    // A node shared by two open routes is shown once, and stays while either is open.
+    sh.closeAll(a);
+    const node = g.find("node:ip-10-0-0-7").?;
+    const on_node = sh.prev.of(node);
+    try std.testing.expectEqual(@as(usize, 30), on_node.len);
+    const p0 = g.nodes[on_node[0]].id;
+    const p1 = g.nodes[on_node[1]].id;
+    sh.pin(a, p0);
+    sh.pin(a, p1);
+    sh.toggle(a, p0, false);
+    try chain.derive(&sh, a, &g, .{});
+    try std.testing.expect(sh.isOn(node));
+    const with_one = sh.count;
+    sh.toggle(a, p1, false);
+    try chain.derive(&sh, a, &g, .{});
+    try std.testing.expect(sh.isOn(node));
+    try std.testing.expect(sh.count >= with_one);
+    try checkShown(&g, &sh);
+    sh.toggle(a, p0, false);
+    try chain.derive(&sh, a, &g, .{});
+    try std.testing.expect(sh.isOn(node));
+    sh.toggle(a, p1, false);
+    try chain.derive(&sh, a, &g, .{});
+    try std.testing.expect(!sh.isOn(node));
+
+    // A hop of 30 shows 24 and a "+ 6 more" card; taking the card shows the rest.
+    sh.closeAll(a);
+    sh.pin(a, "node:ip-10-0-0-7");
+    sh.toggle(a, "node:ip-10-0-0-7", true);
+    try chain.derive(&sh, a, &g, .{});
+    try std.testing.expectEqual(@as(usize, ns_count + 1 + chain.hop_step), sh.count);
+    try std.testing.expectEqual(@as(usize, 1), sh.more.items.len);
+    try std.testing.expectEqual(@as(u32, 6), sh.more.items[0].hidden);
+    try std.testing.expectEqual(@as(u32, 6), sh.info[node].prev_hidden);
+    try checkShown(&g, &sh);
+    sh.open_up.getPtr("node:ip-10-0-0-7").?.* += chain.hop_step;
+    try chain.derive(&sh, a, &g, .{});
+    try std.testing.expectEqual(@as(usize, ns_count + 1 + 30), sh.count);
+    try std.testing.expectEqual(@as(usize, 0), sh.more.items.len);
+
+    // With the placement layer off the node is not shown, pinned or not.
+    try chain.derive(&sh, a, &g, .{ .infra = false });
+    try std.testing.expect(!sh.isOn(node));
+}
+
+/// What the chain view shows is laid out without overlaps, and every link between two shown
+/// nodes in different columns runs left to right.
+fn checkShown(g: *const topo.Graph, sh: *const chain.Shown) !void {
+    var seen: std.AutoHashMapUnmanaged([2]i32, void) = .empty;
+    defer seen.deinit(std.testing.allocator);
+    var count: usize = 0;
+    for (g.nodes, 0..) |*n, i| if (sh.isOn(@intCast(i))) {
+        count += 1;
+        const slot = try seen.getOrPut(std.testing.allocator, .{ @intFromFloat(n.x), @intFromFloat(n.y) });
+        try std.testing.expect(!slot.found_existing);
+        try std.testing.expectEqual(@as(f32, @floatFromInt(sh.col[i])) * topo.col_w, n.x);
+        try std.testing.expectEqual(@mod(n.y, topo.row_h), 0);
+    };
+    try std.testing.expectEqual(sh.count, count);
+    for (0..g.nodes.len) |i| for (sh.next.of(@intCast(i))) |m| try std.testing.expect(sh.col[m] > sh.col[i]);
+}
+
+test "prod-use1: a traced issue is shown as its own route, and a searched object with its way in" {
+    const a = std.testing.allocator;
+    const kube = prodKube();
+    const cloud = prodCloud();
+    var g = try topo.buildAt(a, &kube, &cloud, "", now_unix);
+    defer g.deinit();
+    var sh: chain.Shown = .{};
+    defer sh.deinit(a);
+    try chain.buildHops(&sh, a, &g);
+    try chain.derive(&sh, a, &g, .{});
+    var roots: usize = 0;
+    for (g.nodes) |*n| if (n.stage == .ns) {
+        roots += 1;
+    };
+    try std.testing.expectEqual(roots, sh.count);
+
+    // The issue's path is pinned: exactly its nodes join the namespaces, in one row.
+    const oom = issueById(&g, "crash:payments/payments-api").?;
+    var extra: usize = 0;
+    for (oom.path) |i| {
+        sh.pin(a, g.nodes[i].id);
+        if (g.nodes[i].stage != .ns) extra += 1;
+    }
+    try chain.derive(&sh, a, &g, .{});
+    try std.testing.expectEqual(roots + extra, sh.count);
+    for (oom.path) |i| try std.testing.expect(sh.isOn(i));
+    const y = g.nodes[oom.path[0]].y;
+    for (oom.path) |i| if (g.nodes[i].lane == .main) try std.testing.expectEqual(y, g.nodes[i].y);
+    try checkShown(&g, &sh);
+
+    // Clearing the trace hides it again; nothing was opened.
+    sh.unpinAll(a);
+    try chain.derive(&sh, a, &g, .{});
+    try std.testing.expectEqual(roots, sh.count);
+
+    // A search hit deep in the chain comes with the way to it from its namespace.
+    const alb = g.find("alb:k8s-prodpublic-9c1a4e").?;
+    chain.pinPath(&sh, a, &g, alb);
+    try chain.derive(&sh, a, &g, .{});
+    try std.testing.expect(sh.isOn(alb));
+    try std.testing.expect(sh.count > roots + 4);
+    try std.testing.expect(sh.links >= sh.count - roots - 1);
+    try checkShown(&g, &sh);
+
+    // The attachments of the load balancer (certificate, WAF) open from it, to its right.
+    sh.toggle(a, "alb:k8s-prodpublic-9c1a4e", false);
+    try chain.derive(&sh, a, &g, .{});
+    const cert = g.find("cert:*.goldfish.dev").?;
+    try std.testing.expect(sh.isOn(cert));
+    try std.testing.expect(g.nodes[cert].x > g.nodes[alb].x);
+
+    // Double-click on a namespace: one route opened hop by hop to the edge.
+    sh.closeAll(a);
+    chain.openRoute(&sh, a, &g, g.find("ns:payments").?, .{});
+    try chain.derive(&sh, a, &g, .{});
+    try std.testing.expect(sh.isOn(g.find("wl:payments/payments-api").?));
+    try std.testing.expect(sh.isOn(alb));
+    try std.testing.expect(sh.count < g.nodes.len);
+    try checkShown(&g, &sh);
 }

@@ -26,7 +26,7 @@ pub fn draw(s: *app.State, c: *ui.Context) void {
     {
         var hr = cm.headerRow(c);
         defer hr.end();
-        th.pageHeader(c, "05 / Clusters / ", "Sources", "Clusters", c.print("{d} contexts from {d} source{s}", .{ ctxs.len, n_sources, if (n_sources == 1) "" else "s" }));
+        th.pageHeader(c, "05 / Clusters / ", "Sources", "Clusters", c.print("{d} contexts from {d} source{s}", .{ ctxs.len, n_sources, if (n_sources == 1) "" else "s" }), pg.w - 140);
         var act = cm.actions(c);
         defer act.end();
         if (th.button(c, "+ Add cluster", true)) s.add = .{ .open = true };

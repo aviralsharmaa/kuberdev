@@ -20,7 +20,7 @@ pub fn draw(s: *app.State, c: *ui.Context) void {
     {
         var hr = cm.headerRow(c);
         defer hr.end();
-        th.pageHeader(c, "04 / AWS / ", label, label, c.print("{s} · account {s} · read through your AWS CLI profile", .{ region, account }));
+        th.pageHeader(c, "04 / AWS / ", label, label, c.print("{s} · account {s} · read through your AWS CLI profile", .{ region, account }), pg.w - 400);
         var act = cm.actions(c);
         defer act.end();
         th.mono(c, if (s.cloud_loading) "LOADING AWS INVENTORY…" else c.print("PROFILE {s} · REGION {s}", .{ if (s.cloud.selected_profile.len > 0) s.cloud.selected_profile else "default", region }), 10.5, th.bone3);

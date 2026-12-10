@@ -1210,6 +1210,28 @@ fn configMapLines(a: Allocator, input: []const u8) ![]model.ConfigMap {
     return result.toOwnedSlice(a);
 }
 
+/// `kubectl get configmaps --all-namespaces --no-headers`: namespace, name, number of keys, age.
+/// The API server renders this table itself, so ConfigMap keys and values never leave the
+/// cluster, and the reply is a few KB where the raw objects are many MB.
+pub fn configMapTable(a: Allocator, input: []const u8, now_unix: i64) ![]model.ConfigMap {
+    var result: std.ArrayList(model.ConfigMap) = .empty;
+    var lines = std.mem.tokenizeScalar(u8, input, '\n');
+    while (lines.next()) |line| {
+        var fields = std.mem.tokenizeAny(u8, line, " \t\r");
+        const namespace = fields.next() orelse continue;
+        const name = fields.next() orelse continue;
+        const count = std.fmt.parseInt(usize, fields.next() orelse "", 10) catch continue;
+        const created_at = if (ageSeconds(fields.next() orelse "")) |seconds| try rfc3339(a, now_unix - seconds) else "—";
+        try result.append(a, .{
+            .namespace = try a.dupe(u8, namespace),
+            .name = try a.dupe(u8, name),
+            .created_at = created_at,
+            .key_count = count,
+        });
+    }
+    return result.toOwnedSlice(a);
+}
+
 /// The go-template kubectl applies to Secrets. kubectl reads the objects and prints only these
 /// columns: namespace, name, type, number of data keys, creation time. `.data` appears only as
 /// the argument of `if` and `len`, so no key name or value is ever printed.
@@ -1716,4 +1738,17 @@ test "kubectl ages convert to seconds" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     try std.testing.expectEqualStrings("2026-12-10T12:37:26Z", try rfc3339(arena.allocator(), 1_796_906_246));
+}
+
+test "the ConfigMap table gives names, key counts and ages, never contents" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const now: i64 = 1_800_000_000;
+    const parsed = try configMapTable(arena.allocator(), "apps   api-config        3     12d\nkube-system   kube-root-ca.crt   1   2y30d\nNAMESPACE NAME DATA AGE\n", now);
+    try std.testing.expectEqual(@as(usize, 2), parsed.len);
+    try std.testing.expectEqualStrings("apps", parsed[0].namespace);
+    try std.testing.expectEqualStrings("api-config", parsed[0].name);
+    try std.testing.expectEqual(@as(usize, 3), parsed[0].key_count);
+    try std.testing.expectEqualStrings(try rfc3339(arena.allocator(), now - 12 * 86_400), parsed[0].created_at);
+    try std.testing.expectEqual(@as(usize, 1), parsed[1].key_count);
 }

@@ -1,25 +1,27 @@
 //! Topology freepad: the chain from namespace to the internet edge on a canvas you can pan,
-//! zoom and rearrange. Nodes are boxes under one world transform (the GPU scales them, so
-//! panning and zooming never re-lay text). Links are small canvases in screen space, one per
-//! visible link: panning only moves them, so nothing is rasterized again until a link's shape
-//! changes (a zoom, or a dragged end). Everything off screen is skipped.
+//! zoom and rearrange. The chain is never drawn whole. It starts as the namespaces; a node's
+//! next hop appears when the node is opened and goes when it is closed, and a traced route is
+//! shown on its own (see `Shown`). Nodes are boxes scaled by the camera, links are thin
+//! rotated boxes, and everything off screen is skipped.
 //! Contract: design-options/futuristic-ui/topology.js and NOTES.md.
 const std = @import("std");
 const myzig = @import("myzig");
 const ui = myzig.ui;
 const th = @import("ui_theme.zig");
 const topology = @import("topology.zig");
+const chain = @import("chain_view.zig");
 const app = @import("app_state.zig");
 const log = @import("log.zig");
 
 const W = topology.node_w;
 const H = topology.node_h;
-const SW = topology.tile_w;
 const min_k: f32 = 0.2;
 const max_k: f32 = 2.4;
 const far_k: f32 = 0.7;
 const iss_w: f32 = 256;
 const insp_w: f32 = 312;
+const hop_step = chain.hop_step;
+const more_h = chain.more_h;
 
 pub const View = struct {
     // Camera: screen = (cx + x·k, cy + y·k) in the pad's own coordinates.
@@ -29,16 +31,20 @@ pub const View = struct {
     /// The graph the camera, selection and positions were set up for.
     graph_gen: u64 = 0,
     graph_nodes: usize = 0,
+    /// The context and namespace that graph was built for (a hash).
+    scope: u64 = 0,
     sel: ?u32 = null,
     edge: ?u32 = null,
     issue: ?u32 = null,
+    /// The traced issue's id, hashed, to find it again when the chain reloads.
+    issue_key: u64 = 0,
     layer_cfg: bool = true,
     layer_infra: bool = true,
     layer_aws: bool = true,
     mini: bool = true,
     hud_iss: bool = true,
-    /// Shrunk nodes, by node id (owned keys).
-    small: std.StringHashMapUnmanaged(void) = .empty,
+    /// What is on screen.
+    shown: chain.Shown = .{},
     /// Moved nodes: "context|scope|id" → world position (owned keys).
     pos: std.StringHashMapUnmanaged([2]f32) = .empty,
     drag_node: ?u32 = null,
@@ -56,42 +62,78 @@ pub const View = struct {
     huds: [4]ui.Rect = @splat(.{ .x = 0, .y = 0, .w = 0, .h = 0 }),
 
     pub fn deinit(v: *View, gpa: std.mem.Allocator) void {
-        var it = v.small.keyIterator();
-        while (it.next()) |key| gpa.free(key.*);
-        v.small.deinit(gpa);
+        v.shown.deinit(gpa);
         var pit = v.pos.keyIterator();
         while (pit.next()) |key| gpa.free(key.*);
         v.pos.deinit(gpa);
     }
-
-    fn isSmall(v: *const View, n: *const topology.Node) bool {
-        return v.small.contains(n.id);
-    }
-
-    fn setSmall(v: *View, gpa: std.mem.Allocator, id: []const u8, on: bool) void {
-        if (on) {
-            if (v.small.contains(id)) return;
-            const key = gpa.dupe(u8, id) catch return;
-            v.small.put(gpa, key, {}) catch gpa.free(key);
-        } else if (v.small.fetchRemove(id)) |kv| gpa.free(kv.key);
-    }
 };
 
+/// The node's layer is switched on (the toolbar's K8s config, Placement and AWS edge).
+fn layerOn(v: *const View, n: *const topology.Node) bool {
+    return layers(v).has(n);
+}
+
+fn layers(v: *const View) chain.Layers {
+    return .{ .cfg = v.layer_cfg, .infra = v.layer_infra, .aws = v.layer_aws };
+}
+
+/// The node is on screen: its layer is on, and it is a namespace, pinned, or the next (or
+/// previous) hop of an opened node that is itself on screen.
 fn vis(v: *const View, n: *const topology.Node) bool {
-    return switch (n.lane) {
-        .infra => v.layer_infra,
-        .cfg => if (n.aws) v.layer_aws else v.layer_cfg,
-        .main => if (n.aws) v.layer_aws else true,
-    };
+    const base = v.shown.base orelse return false;
+    const i = (@intFromPtr(n) -% @intFromPtr(base)) / @sizeOf(topology.Node);
+    return i < v.shown.on.len and v.shown.on[i];
 }
 
 const Box = struct { x: f32, y: f32, w: f32, h: f32 };
 
-fn boxOf(v: *const View, n: *const topology.Node) Box {
-    return if (v.isSmall(n)) .{ .x = n.x + (W - SW) / 2, .y = n.y, .w = SW, .h = H } else .{ .x = n.x, .y = n.y, .w = W, .h = H };
+fn boxOf(n: *const topology.Node) Box {
+    return .{ .x = n.x, .y = n.y, .w = W, .h = H };
 }
 
-/// The issue being traced, if any.
+/// Brings the screen up to date with what is open, pinned and filtered, then moves the camera
+/// as the change asked.
+fn derive(s: *app.State, g: *topology.Graph) void {
+    const v = &s.topo;
+    const sh = &v.shown;
+    sh.stale = false;
+    chain.derive(sh, s.gpa, g, layers(v)) catch |e| {
+        log.err("topo", "could not lay out the chain: {s}", .{@errorName(e)});
+        return;
+    };
+    var buf: [700]u8 = undefined;
+    for (g.nodes, 0..) |*n, i| if (sh.on[i]) if (v.pos.get(posKey(&buf, s, n.id))) |p| {
+        n.x = p[0];
+        n.y = p[1];
+    };
+    if (v.sel) |i| if (!sh.isOn(i)) {
+        v.sel = null;
+    };
+    if (v.edge) |ei| if (ei >= g.edges.len or !sh.isOn(g.edges[ei].a) or !sh.isOn(g.edges[ei].b)) {
+        v.edge = null;
+    };
+    switch (sh.then) {
+        .keep => {},
+        .initial => initialView(v, g),
+        .hold => |h| if (sh.isOn(h.i)) {
+            v.cx += (h.x - g.nodes[h.i].x) * v.k;
+            v.cy += (h.y - g.nodes[h.i].y) * v.k;
+        },
+        .center => |ce| if (sh.isOn(ce.i)) centerOn(v, &g.nodes[ce.i], ce.k),
+        .path => |ii| if (ii < g.issues.len) tracePath(v, g, &g.issues[ii]),
+    }
+    sh.then = .keep;
+    log.info("topo", "showing {d} of {d} objects · {d} links · {d} open · {d} pinned", .{ sh.count, g.nodes.len, sh.links, sh.open.count() + sh.open_up.count(), sh.pins.count() });
+}
+
+/// Opens a node and then the first node of each hop after it: one route to the edge.
+fn openRoute(s: *app.State, g: *const topology.Graph, i: u32) void {
+    chain.openRoute(&s.topo.shown, s.gpa, g, i, layers(&s.topo));
+    s.topo.shown.then = .{ .hold = .{ .i = i, .x = g.nodes[i].x, .y = g.nodes[i].y } };
+    log.info("topo", "opened the route from {s}", .{g.nodes[i].id});
+}
+
 fn curIssue(v: *const View, g: *const topology.Graph) ?*const topology.Issue {
     const i = v.issue orelse return null;
     return if (i < g.issues.len) &g.issues[i] else null;
@@ -152,29 +194,21 @@ fn centerOn(v: *View, n: *const topology.Node, k: f32) void {
     v.cy = in.t + (v.pad.h - in.t - in.b) / 2 - (n.y + H / 2) * v.k;
 }
 
-/// The request chain (main lane) first, never below 50%: when it is wider, the namespace column
-/// starts at the left. Attachments sit above it and placement below, a scroll away.
+/// Everything shown when it fits; otherwise full size from the top left, where the
+/// namespaces are, with room to the right for what gets opened.
 fn initialView(v: *View, g: *const topology.Graph) void {
-    var main: std.ArrayList(u32) = .empty;
-    defer main.deinit(std.heap.page_allocator);
-    for (g.nodes, 0..) |*n, i| if (n.lane == .main) main.append(std.heap.page_allocator, @intCast(i)) catch {};
-    viewFor(v, g, if (main.items.len > 0) main.items else null, min_k, 1.05);
-    if (v.k < 0.5) {
-        var x0: f32 = std.math.inf(f32);
-        var y0: f32 = std.math.inf(f32);
-        var y1: f32 = -std.math.inf(f32);
-        for (g.nodes) |*n| if (vis(v, n) and n.lane == .main) {
-            x0 = @min(x0, n.x);
-            y0 = @min(y0, n.y);
-            y1 = @max(y1, n.y + H);
-        };
-        const in = insets(v);
-        v.k = 0.5;
-        v.cx = in.l + 16 - x0 * 0.5;
-        v.cy = in.t + (v.pad.h - in.t - in.b) / 2 - ((y0 + y1) / 2) * 0.5;
-        // A tall chain starts at its top rather than its middle.
-        if ((y1 - y0) * 0.5 > v.pad.h) v.cy = in.t + 40 - y0 * 0.5;
-    }
+    viewFor(v, g, null, min_k, 1.05);
+    if (v.k >= 0.9) return;
+    var x0: f32 = std.math.inf(f32);
+    var y0: f32 = std.math.inf(f32);
+    for (g.nodes) |*n| if (vis(v, n)) {
+        x0 = @min(x0, n.x);
+        y0 = @min(y0, n.y);
+    };
+    const in = insets(v);
+    v.k = 1;
+    v.cx = in.l + 16 - x0;
+    v.cy = in.t + 16 - y0;
 }
 
 /// Fits an issue path when it is readable, else centers its root at 60%.
@@ -210,21 +244,51 @@ fn posKey(buf: []u8, s: *const app.State, id: []const u8) []const u8 {
     return std.fmt.bufPrint(buf, "{s}|{s}|{s}", .{ s.kube.context(), s.namespace(), id }) catch id;
 }
 
-/// A new graph arrived (new snapshot or scope): reapply moved positions, reset selection.
+/// A new graph arrived (new snapshot or scope): what is open and pinned carries over by id.
 fn adopt(s: *app.State, g: *topology.Graph) void {
     const v = &s.topo;
-    var buf: [700]u8 = undefined;
-    for (g.nodes) |*n| if (v.pos.get(posKey(&buf, s, n.id))) |p| {
-        n.x = p[0];
-        n.y = p[1];
-    };
     v.sel = null;
     v.edge = null;
-    v.issue = null;
+    // A refresh of what is already on screen (the AWS inventory arriving, a reload) keeps the
+    // camera where the user put it; only a new context or namespace starts from the top.
+    const scope = std.hash.Wyhash.hash(std.hash.Wyhash.hash(0, s.kube.context()), s.namespace());
+    const refresh = v.graph_nodes > 0 and v.scope == scope;
     v.graph_gen = s.gen;
     v.graph_nodes = g.nodes.len;
-    initialView(v, g);
-    log.info("topo", "chain on screen · {d} objects · {d} links · zoom {d:.0}%", .{ g.nodes.len, g.edges.len, v.k * 100 });
+    v.scope = scope;
+    const sh = &v.shown;
+    sh.base = null;
+    chain.buildHops(sh, s.gpa, g) catch |e| log.err("topo", "could not read the chain's hops: {s}", .{@errorName(e)});
+    // The traced issue is found again by its id; its path is pinned afresh, as it may differ.
+    const traced = v.issue != null;
+    v.issue = null;
+    if (!refresh) {
+        collapseAll(s, g);
+    } else if (traced) {
+        sh.unpinAll(s.gpa);
+        for (g.issues, 0..) |*iss, i| if (std.hash.Wyhash.hash(0, iss.id) == v.issue_key) {
+            v.issue = @intCast(i);
+            for (iss.path) |idx| if (idx < g.nodes.len) sh.pin(s.gpa, g.nodes[idx].id);
+        };
+    }
+    sh.stale = true;
+    log.info("topo", "chain loaded · {d} objects · {d} links{s}", .{ g.nodes.len, g.edges.len, if (refresh) " · view kept" else "" });
+}
+
+/// Back to the namespaces alone.
+fn collapseAll(s: *app.State, g: *const topology.Graph) void {
+    const v = &s.topo;
+    v.shown.closeAll(s.gpa);
+    v.issue = null;
+    // A chain scoped to one namespace opens it: one closed card says nothing.
+    var roots: usize = 0;
+    var root: usize = 0;
+    for (g.nodes, 0..) |*n, i| if (n.stage == .ns) {
+        roots += 1;
+        root = i;
+    };
+    if (roots == 1) v.shown.toggle(s.gpa, g.nodes[root].id, false);
+    v.shown.then = .initial;
 }
 
 fn savePos(s: *app.State, n: *const topology.Node) void {
@@ -245,19 +309,6 @@ fn clearPositions(s: *app.State, g: *topology.Graph) void {
         n.x = n.x0;
         n.y = n.y0;
     }
-}
-
-/// Middle ellipsis that keeps the unique tail (pod hash, "-service") visible.
-fn mid(c: *ui.Context, t: []const u8, max: usize) []const u8 {
-    if (t.len <= max) return t;
-    var tail_len: usize = 8;
-    if (std.mem.lastIndexOfScalar(u8, t, '-')) |last| {
-        if (std.mem.lastIndexOfScalar(u8, t[0..last], '-')) |prev| {
-            if (t.len - prev - 1 <= 9) tail_len = t.len - prev - 1;
-        } else if (t.len - last - 1 <= 9) tail_len = t.len - last - 1;
-    }
-    const head_len = if (max > tail_len + 1) max - tail_len - 1 else 4;
-    return c.print("{s}…{s}", .{ t[0..@min(head_len, t.len)], t[t.len - tail_len ..] });
 }
 
 /// The pod's unique suffix ("…7d9f-qq4c") for far zoom and tiles.
@@ -284,6 +335,7 @@ pub fn draw(s: *app.State, c: *ui.Context) void {
     if (v.graph_gen != s.gen or v.graph_nodes != g.nodes.len) adopt(s, g);
     consumePending(s, g);
     keys(s, c, g);
+    if (v.shown.stale) derive(s, g);
     header(s, c, g);
     stageBar(s, c, g);
     if (g.nodes.len == 0) {
@@ -303,19 +355,20 @@ fn consumePending(s: *app.State, g: *topology.Graph) void {
     const v = &s.topo;
     if (s.pending.issue) |id| {
         for (g.issues, 0..) |*iss, i| if (std.mem.eql(u8, iss.id, id)) {
-            v.issue = @intCast(i);
-            v.sel = null;
-            v.edge = null;
-            reveal(v, g, iss.path);
-            tracePath(v, g, iss);
+            if (v.issue == null or v.issue.? != i) setIssue(s, g, @intCast(i));
         };
     }
     if (s.pending.focus) |id| if (g.find(id) == null) log.warn("topo", "{s} is not in this chain", .{id});
     if (s.pending.focus) |id| if (g.find(id)) |i| {
+        reveal(v, g, &.{i});
+        if (s.pending.issue == null) {
+            v.issue = null;
+            v.shown.unpinAll(s.gpa);
+        }
+        chain.pinPath(&v.shown, s.gpa, g, i);
         v.sel = i;
         v.edge = null;
-        reveal(v, g, &.{i});
-        centerOn(v, &g.nodes[i], 1);
+        v.shown.then = .{ .center = .{ .i = i, .k = 1 } };
     };
     if (s.pending.stage) |stage| fitStage(v, g, stage);
     if (s.pending.issue) |p| s.gpa.free(p);
@@ -323,11 +376,12 @@ fn consumePending(s: *app.State, g: *topology.Graph) void {
     s.pending = .{};
 }
 
-/// Turns on the lanes the given nodes are in.
+/// Turns on the layers the given nodes are in.
 fn reveal(v: *View, g: *const topology.Graph, ids: []const u32) void {
     for (ids) |i| if (i < g.nodes.len) {
         const n = &g.nodes[i];
-        if (vis(v, n)) continue;
+        if (layerOn(v, n)) continue;
+        v.shown.stale = true;
         switch (n.lane) {
             .infra => v.layer_infra = true,
             else => if (n.aws) {
@@ -359,7 +413,7 @@ fn keys(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
         if (v.sel != null or v.edge != null) {
             v.sel = null;
             v.edge = null;
-        } else v.issue = null;
+        } else clearIssue(s);
     }
     if (v.sel) |i| {
         const n = &g.nodes[i];
@@ -389,8 +443,22 @@ fn keys(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
 }
 
 fn header(s: *app.State, c: *ui.Context, g: ?*topology.Graph) void {
-    var row = ui.div(c).row().wFull().h(42).px(20).gap(18).itemsCenter().justifyBetween();
+    var row = ui.div(c).row().wFull().h(42).px(20).gap(18).itemsCenter().justifyBetween().clip();
     defer row.end();
+    // The crumb always shows; the scope is cut to the room left, and the two notes show only
+    // when there is room for them whole.
+    const scope_style: ui.TextStyle = .{ .size = 11, .mono = true, .color = th.bone3 };
+    const note_style: ui.TextStyle = .{ .size = 10.5, .mono = true };
+    const scope = c.print("{s} / {s}", .{ s.kube.context(), if (s.ns_len == 0) "all namespaces" else c.print("ns/{s}", .{s.namespace()}) });
+    const warning = "large scope · open a namespace, or pick one in the filter";
+    const note = "links are drawn only from API evidence";
+    var room = (if (s.topo.pad.w > 0) s.topo.pad.w else c.size.w) - 40 - c.text.width("03 / TOPOLOGY / CHAIN", .{ .size = 10, .weight = .semibold, .mono = true }) - 18;
+    const scope_text = th.fit(c, scope, scope_style, @max(60, room));
+    room -= c.text.width(scope_text, scope_style);
+    const warn_w = c.text.width(warning, note_style) + 18;
+    const show_warning = if (g) |graph| graph.nodes.len > 1500 and room >= warn_w else false;
+    if (show_warning) room -= warn_w;
+    const show_note = room >= c.text.width(note, note_style) + 18;
     {
         var left = ui.div(c).row().gap(18).itemsCenter();
         defer left.end();
@@ -398,11 +466,10 @@ fn header(s: *app.State, c: *ui.Context, g: ?*topology.Graph) void {
         th.label(c, "03 / Topology / ", th.bone4);
         th.label(c, "Chain", th.sig);
         crumb.end();
-        const scope = if (s.ns_len == 0) "all namespaces" else c.print("ns/{s}", .{s.namespace()});
-        th.mono(c, c.print("{s} / {s}", .{ s.kube.context(), scope }), 11, th.bone3);
-        if (g) |graph| if (graph.nodes.len > 1500) th.mono(c, "large scope · pick a namespace for a closer chain", 10.5, th.warn);
+        ui.text(c, scope_text, scope_style);
+        if (show_warning) th.mono(c, warning, 10.5, th.warn);
     }
-    th.mono(c, "Scope follows the namespace filter · links are drawn only from API evidence", 10.5, th.bone4);
+    if (show_note) th.mono(c, note, 10.5, th.bone4);
 }
 
 const StageStat = struct { count: u32 = 0, bad: u32 = 0, sev: topology.Sev = .ok, hit: bool = false };
@@ -412,7 +479,7 @@ fn stageBar(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     var stats: [topology.stage_count]StageStat = @splat(.{});
     const iss = curIssue(v, g);
     for (g.nodes, 0..) |*n, i| {
-        if (n.stage == .none or !vis(v, n)) continue;
+        if (n.stage == .none or !layerOn(v, n)) continue;
         const st = &stats[@intFromEnum(n.stage)];
         st.count += 1;
         const sev: topology.Sev = if (n.sev == .unk) .warn else n.sev;
@@ -421,12 +488,15 @@ fn stageBar(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
         if (onPath(iss, @intCast(i))) st.hit = true;
     }
     const root_stage: ?topology.Stage = if (iss) |x| (if (x.root < g.nodes.len) g.nodes[x.root].stage else null) else null;
-    var bar = ui.div(c).row().wFull().border(th.rule);
+    var bar = ui.div(c).row().wFull().clip().border(th.rule);
     defer bar.end();
     for (stats, 0..) |st, i| {
         const stage: topology.Stage = @enumFromInt(i);
         const is_root = root_stage != null and root_stage.? == stage;
-        var cell = ui.div(c).column().grow().minW(90).px(10).pt(8).pb(9).gap(6).bg(if (st.hit) th.ink2 else th.ink0).hover(th.ink1).opacity(if (st.count == 0) 0.35 else 1);
+        // Twelve equal cells across the pad, each cutting its own text to fit.
+        const cell_w = @max(64, (if (v.pad.w > 0) v.pad.w else c.size.w) / topology.stage_count);
+        const room = cell_w - 20;
+        var cell = ui.div(c).column().w(cell_w).px(10).pt(8).pb(9).gap(6).clip().bg(if (st.hit) th.ink2 else th.ink0).hover(th.ink1).opacity(if (st.count == 0) 0.35 else 1);
         defer cell.end();
         if (cell.clicked()) fitStage(v, g, stage);
         {
@@ -442,11 +512,20 @@ fn stageBar(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
             left.end();
             if (is_root) th.label(c, "Root", th.sig) else if (st.hit) th.label(c, "Path", th.bone3);
         }
-        th.label(c, topology.stage_labels[i], th.bone2);
+        const label_style: ui.TextStyle = .{ .size = 10, .weight = .semibold, .mono = true, .color = th.bone2 };
+        ui.text(c, th.fit(c, th.upper(c, topology.stage_labels[i]), label_style, room), label_style);
         var ct = ui.div(c).row().gap(6).itemsEnd();
         defer ct.end();
-        th.num(c, c.print("{d}", .{st.count}), 20, th.bone);
-        th.mono(c, if (st.bad > 0) c.print("{d} ALERT", .{st.bad}) else if (st.count > 0) "OK" else "—", 10, if (st.bad > 0) th.sevColor(st.sev) else th.bone4);
+        const count = c.print("{d}", .{st.count});
+        th.num(c, count, 20, th.bone);
+        // "48 ALERT" when the cell has room for it beside the count, else the number alone,
+        // else the cell's red top line says it.
+        const alert_style: ui.TextStyle = .{ .size = 10, .mono = true, .color = if (st.bad > 0) th.sevColor(st.sev) else th.bone4 };
+        const alert_room = room - c.text.width(count, .{ .size = 20, .weight = .bold, .family = th.num_family }) - 6;
+        const long = c.print("{d} ALERT", .{st.bad});
+        const short_alert = c.print("{d}", .{st.bad});
+        const alert = if (st.bad == 0) (if (st.count > 0) "OK" else "—") else if (c.text.width(long, alert_style) <= alert_room) long else short_alert;
+        if (c.text.width(alert, alert_style) <= alert_room) ui.text(c, alert, alert_style);
         if (is_root) {
             var under = ui.div(c).absolute().offset(-10, 52).h(2).w(200).bg(th.sig);
             under.end();
@@ -458,18 +537,18 @@ fn stageBar(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
 
 const Geo = struct { p: [4][2]f32, mx: f32, my: f32 };
 
-/// The link's Bézier in world points: out of the right edge, or the top or bottom edge when the
-/// vertical distance dominates (as the prototype's `geo`).
-fn geo(v: *const View, a: *const topology.Node, b: *const topology.Node) Geo {
-    const ba = boxOf(v, a);
-    const bb = boxOf(v, b);
+/// The link's Bézier in world points: out of the side that faces the other node, as the
+/// branches of a tree, or out of the top or bottom edge when one node is above the other.
+fn geo(a: *const topology.Node, b: *const topology.Node) Geo {
+    const ba = boxOf(a);
+    const bb = boxOf(b);
     const ax = ba.x + ba.w / 2;
     const ay = ba.y + H / 2;
     const bx = bb.x + bb.w / 2;
     const by = bb.y + H / 2;
     const dx = bx - ax;
     const dy = by - ay;
-    if (@abs(dy) > @abs(dx) * 0.8 and @abs(dy) > H + 10) {
+    if (@abs(dx) < W * 0.75 and @abs(dy) > H + 10) {
         const sg: f32 = if (dy > 0) 1 else -1;
         const sy = if (sg > 0) ba.y + H else ba.y;
         const ty = if (sg > 0) bb.y else bb.y + H;
@@ -564,7 +643,7 @@ fn clickEmpty(v: *View, g: *const topology.Graph, px: f32, py: f32) void {
     var best_d: f32 = 7;
     for (g.edges, 0..) |*e, ei| {
         if (!edgeVisible(v, g, e)) continue;
-        const gm = geo(v, &g.nodes[e.a], &g.nodes[e.b]);
+        const gm = geo(&g.nodes[e.a], &g.nodes[e.b]);
         var t: f32 = 0;
         while (t <= 1.0001) : (t += 0.05) {
             const q = bez(gm.p, t);
@@ -626,14 +705,55 @@ fn dist(a: [2]f32, b: [2]f32) f32 {
     return @sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]));
 }
 
+/// Draws a solid link with as few straight pieces as look smooth. The curve is halved until a
+/// piece strays from its chord by under 0.4 px (about 1 px for pieces shorter than 18 px,
+/// which is what even 18 px steps gave), and a half that is off screen is dropped whole. A
+/// straight run costs one box however long it is, so thousands of links crossing the view stay
+/// cheap; cutting evenly spent up to 96 boxes on each of them.
+fn curve(c: *ui.Context, p: [4][2]f32, depth: u8, w: f32, color: ui.Color, vw: f32, vh: f32) void {
+    const margin: f32 = 40;
+    if (@max(@max(p[0][0], p[1][0]), @max(p[2][0], p[3][0])) < -margin or @max(@max(p[0][1], p[1][1]), @max(p[2][1], p[3][1])) < -margin) return;
+    if (@min(@min(p[0][0], p[1][0]), @min(p[2][0], p[3][0])) > vw or @min(@min(p[0][1], p[1][1]), @min(p[2][1], p[3][1])) > vh) return;
+    const len = dist(p[0], p[1]) + dist(p[1], p[2]) + dist(p[2], p[3]);
+    if (depth >= 8 or len < 6 or bend(p) <= @as(f32, if (len < 18) 1.2 else 0.5)) return seg(c, p[0][0], p[0][1], p[3][0], p[3][1], w, color);
+    const ab = half(p[0], p[1]);
+    const bc = half(p[1], p[2]);
+    const cd = half(p[2], p[3]);
+    const abc = half(ab, bc);
+    const bcd = half(bc, cd);
+    const m = half(abc, bcd);
+    curve(c, .{ p[0], ab, abc, m }, depth + 1, w, color, vw, vh);
+    curve(c, .{ m, bcd, cd, p[3] }, depth + 1, w, color, vw, vh);
+}
+
+/// The arrowheads already drawn this frame: place, direction (to 3.6°), width and color.
+var arrows: std.AutoHashMapUnmanaged(u64, void) = .empty;
+
+fn half(a: [2]f32, b: [2]f32) [2]f32 {
+    return .{ (a[0] + b[0]) / 2, (a[1] + b[1]) / 2 };
+}
+
+/// How far a cubic's two inner control points lie from its chord: the curve stays within
+/// three quarters of this.
+fn bend(p: [4][2]f32) f32 {
+    const dx = p[3][0] - p[0][0];
+    const dy = p[3][1] - p[0][1];
+    const l = @sqrt(dx * dx + dy * dy);
+    if (l < 0.01) return @max(dist(p[0], p[1]), dist(p[0], p[2]));
+    const d1 = @abs((p[1][0] - p[0][0]) * dy - (p[1][1] - p[0][1]) * dx) / l;
+    const d2 = @abs((p[2][0] - p[0][0]) * dy - (p[2][1] - p[0][1]) * dx) / l;
+    return @max(d1, d2);
+}
+
 fn wires(s: *app.State, c: *ui.Context, g: *topology.Graph, iss: ?*const topology.Issue) void {
     const v = &s.topo;
     const margin: f32 = 40;
     const vw = v.pad.w + margin;
     const vh = v.pad.h + margin;
+    arrows.clearRetainingCapacity();
     for (g.edges, 0..) |*e, ei| {
         if (!edgeVisible(v, g, e)) continue;
-        const gm = geo(v, &g.nodes[e.a], &g.nodes[e.b]);
+        const gm = geo(&g.nodes[e.a], &g.nodes[e.b]);
         var sp: [4][2]f32 = undefined;
         var x0: f32 = std.math.inf(f32);
         var y0: f32 = std.math.inf(f32);
@@ -669,6 +789,11 @@ fn wires(s: *app.State, c: *ui.Context, g: *topology.Graph, iss: ?*const topolog
         const n: usize = @intFromFloat(std.math.clamp(poly / step, 3, 96));
         var prev = sp[0];
         var i: usize = 1;
+        // A solid link is cut where it bends, not evenly: see `curve`.
+        if (e.sev == .ok or e.sev == .warn) {
+            curve(c, sp, 0, w, color, vw, vh);
+            i = n + 1;
+        }
         while (i <= n) : (i += 1) {
             const q = bez(sp, @as(f32, @floatFromInt(i)) / @as(f32, @floatFromInt(n)));
             defer prev = q;
@@ -683,17 +808,23 @@ fn wires(s: *app.State, c: *ui.Context, g: *topology.Graph, iss: ?*const topolog
                 else => seg(c, prev[0], prev[1], q[0], q[1], w, color),
             }
         }
-        // Arrowhead: two short strokes back from the end.
+        // Arrowhead: two short strokes back from the end. Where many links arrive at one spot
+        // from nearly one direction their arrowheads are the same picture, drawn once.
         const end = sp[3];
         if (end[0] >= -margin and end[1] >= -margin and end[0] <= vw and end[1] <= vh) {
             const back = bez(sp, 0.94);
             const a = std.math.atan2(end[1] - back[1], end[0] - back[0]);
+            const same = std.hash.Wyhash.hash(0, std.mem.asBytes(&[_]i32{
+                @intFromFloat(end[0] * 2),    @intFromFloat(end[1] * 2),    @intFromFloat(a * 16),        @intFromFloat(w * 8),
+                @intFromFloat(color.r * 255), @intFromFloat(color.g * 255), @intFromFloat(color.b * 255), @intFromFloat(color.a * 255),
+            }));
+            const seen = if (arrows.getOrPut(std.heap.page_allocator, same)) |slot| slot.found_existing else |_| false;
             const l: f32 = 4 + w * 2;
-            for ([_]f32{ 0.5, -0.5 }) |d| {
+            if (!seen) for ([_]f32{ 0.5, -0.5 }) |d| {
                 const ax = end[0] - l * @cos(a + d);
                 const ay = end[1] - l * @sin(a + d);
                 seg(c, ax, ay, end[0], end[1], w, color);
-            }
+            };
         }
         if (e.sev == .unk and v.k >= 0.5) {
             const m = bez(gm.p, 0.5);
@@ -706,48 +837,19 @@ fn wires(s: *app.State, c: *ui.Context, g: *topology.Graph, iss: ?*const topolog
 
 fn world(s: *app.State, c: *ui.Context, g: *topology.Graph, iss: ?*const topology.Issue) void {
     const v = &s.topo;
-    laneLabels(v, c, g);
-    const vx0 = -v.cx / v.k - W;
+    const vx0 = -v.cx / v.k - W - 40;
     const vy0 = -v.cy / v.k - H - 20;
-    const vx1 = (v.pad.w - v.cx) / v.k + 20;
+    const vx1 = (v.pad.w - v.cx) / v.k + 40;
     const vy1 = (v.pad.h - v.cy) / v.k + 20;
     for (g.nodes, 0..) |*n, i| {
         if (!vis(v, n)) continue;
         const dragging = v.drag_node != null and v.drag_node.? == i;
         if (!dragging and (n.x < vx0 or n.x > vx1 or n.y < vy0 or n.y > vy1)) continue;
         nodeBox(s, c, g, @intCast(i), iss);
+        hopTab(s, c, g, @intCast(i), false, iss);
+        hopTab(s, c, g, @intCast(i), true, iss);
     }
-}
-
-fn laneLabels(v: *const View, c: *ui.Context, g: *const topology.Graph) void {
-    if (v.k < 0.35) return;
-    var cfg_x: f32 = std.math.inf(f32);
-    var cfg_y: f32 = std.math.inf(f32);
-    var inf_x: f32 = std.math.inf(f32);
-    var inf_y: f32 = std.math.inf(f32);
-    for (g.nodes) |*n| {
-        if (!vis(v, n)) continue;
-        switch (n.lane) {
-            .cfg => {
-                cfg_x = @min(cfg_x, n.x0);
-                cfg_y = @min(cfg_y, n.y0);
-            },
-            .infra => {
-                inf_x = @min(inf_x, n.x0);
-                inf_y = @min(inf_y, n.y0);
-            },
-            .main => {},
-        }
-    }
-    laneLabel(c, v, 0, g.top - 30, "// REQUEST CHAIN · NAMESPACE → INTERNET EDGE");
-    if (cfg_x != std.math.inf(f32)) laneLabel(c, v, cfg_x, cfg_y - 30, "// ATTACHMENTS · CONFIG · SCALING · CERTIFICATES");
-    if (inf_x != std.math.inf(f32)) laneLabel(c, v, inf_x, inf_y - 30, "// PLACEMENT · NODE · SUBNET · VPC");
-}
-
-fn laneLabel(c: *ui.Context, v: *const View, x: f32, y: f32, text: []const u8) void {
-    var d = scaled(ui.div(c).absolute().offset(v.cx + x * v.k, v.cy + y * v.k), v.k);
-    defer d.end();
-    ui.text(c, text, .{ .size = 9, .weight = .semibold, .mono = true, .color = th.bone4 });
+    for (v.shown.more.items) |m| if (m.x >= vx0 and m.x <= vx1 and m.y >= vy0 and m.y <= vy1) moreCard(s, c, g, m);
 }
 
 /// Scales a box (and its children) by `k` about its top left corner, after layout.
@@ -766,15 +868,13 @@ fn select(v: *View, i: ?u32) void {
 fn nodeBox(s: *app.State, c: *ui.Context, g: *topology.Graph, i: u32, iss: ?*const topology.Issue) void {
     const v = &s.topo;
     const n = &g.nodes[i];
-    const small = v.isSmall(n);
-    const b = boxOf(v, n);
     const sel = v.sel != null and v.sel.? == i;
     const dim = iss != null and !onPath(iss, i);
     const far = v.k < far_k;
     const scol = th.sevColor(n.sev);
     const bg = if (n.unresolved) th.ink0 else if (n.scope) th.ink2 else if (n.lane != .main) th.ink0 else th.ink1;
     c.keyed(n.id);
-    var nd = scaled(ui.div(c).absolute().offset(v.cx + b.x * v.k, v.cy + b.y * v.k).size(b.w, H).bg(bg).border(if (sel) th.sig else if (n.unresolved) th.bone4 else th.rule2).hover(th.ink2).opacity(if (dim) 0.2 else 1), v.k);
+    var nd = scaled(ui.div(c).absolute().offset(v.cx + n.x * v.k, v.cy + n.y * v.k).size(W, H).clip().bg(bg).border(if (sel) th.sig else if (n.unresolved) th.bone4 else th.rule2).hover(th.ink2).opacity(if (dim) 0.2 else 1), v.k);
     defer nd.end();
     const it = nd.interaction();
     if (it.pressed and v.drag_node == null) {
@@ -785,94 +885,109 @@ fn nodeBox(s: *app.State, c: *ui.Context, g: *topology.Graph, i: u32, iss: ?*con
         if (v.sel == null or v.sel.? != i or v.edge != null) select(v, i);
         c.wants_moves = true;
     }
-    if (it.double_clicked and !v.drag_moved) {
-        v.setSmall(s.gpa, n.id, !small);
-        saveLayout(s);
-    }
+    if (it.double_clicked and !v.drag_moved) openRoute(s, g, i);
     // State edge on the left.
     {
         var edge = ui.div(c).absolute().offset(-1, -1).size(2, H).bg(if (n.sev == .ok) th.bone4 else scol);
         edge.end();
     }
-    if (sel) brackets(c, b.w);
-    if (small) {
-        tile(s, c, n, small);
-        return;
-    }
-    var col = ui.div(c).column().wFull().hFull().pl(12).pr(8).pt(8).gap(0);
+    if (sel) brackets(c, W);
+    // Everything in the card is cut to the room it has: 12 pt on the left, 10 on the right.
+    const room: f32 = W - 22;
+    var col = ui.div(c).column().wFull().hFull().pl(12).pr(10).pt(8).gap(0);
     defer col.end();
     {
         var head = ui.div(c).row().wFull().gap(8).itemsCenter();
         defer head.end();
-        const hop = switch (n.lane) {
+        const hop_style: ui.TextStyle = .{ .size = if (far) 10 else 8.5, .weight = .semibold, .mono = true, .color = th.bone3 };
+        const hop = th.fit(c, switch (n.lane) {
             .main => c.print("{d:0>2} · {s}", .{ n.col + 1, th.upper(c, n.kind.label()) }),
             .cfg => c.print("+ {s}", .{th.upper(c, n.kind.label())}),
             .infra => c.print("↓ {s}", .{th.upper(c, n.kind.label())}),
-        };
-        ui.text(c, hop, .{ .size = if (far) 10 else 8.5, .weight = .semibold, .mono = true, .color = th.bone3 });
+        }, hop_style, room);
+        ui.text(c, hop, hop_style);
         var spacer = ui.div(c).grow();
         spacer.end();
-        if (!far) {
+        // The namespace (or tag) goes in what the hop leaves, and is left out when that is
+        // too little to say anything.
+        const left = room - c.text.width(hop, hop_style) - 8;
+        if (!far and left >= 30) {
+            const tag_style: ui.TextStyle = .{ .size = 8.5, .weight = .semibold, .mono = true, .color = th.bone4 };
             const tag = if (n.tag.len > 0) n.tag else if (n.aws) "aws" else n.namespace;
-            ui.text(c, mid(c, th.upper(c, tag), 12), .{ .size = 8.5, .weight = .semibold, .mono = true, .color = th.bone4 });
+            ui.text(c, th.fit(c, th.upper(c, tag), tag_style, left), tag_style);
         }
-        toggleButton(s, c, n, false);
     }
     var row = ui.div(c).row().wFull().gap(7).itemsCenter().pt(7);
     defer row.end();
+    const av_size: f32 = if (far) 28 else 20;
     {
-        const av_size: f32 = if (far) 28 else 20;
         var av = ui.div(c).size(av_size, av_size).center().bg(th.ink0).border(if (n.sev == .ok) th.rule2 else scol.alpha(0.5));
         defer av.end();
         ui.icon(c, n.kind.icon(), .{ .size = if (far) 19 else 14, .color = if (n.sev == .ok) th.bone2 else scol });
     }
-    var tx = ui.div(c).column().grow().gap(3);
+    const text_w = room - av_size - 7;
+    var tx = ui.div(c).column().w(text_w).gap(3);
     defer tx.end();
     if (far) {
-        ui.text(c, mid(c, short(c, n), 12), .{ .size = 17, .weight = .semibold, .color = if (n.sev == .ok) th.bone else scol });
+        const style: ui.TextStyle = .{ .size = 17, .weight = .semibold, .color = if (n.sev == .ok) th.bone else scol };
+        ui.text(c, th.fit(c, short(c, n), style, text_w), style);
     } else {
-        ui.text(c, mid(c, n.title, 20), .{ .size = 11.5, .weight = .semibold, .color = if (n.unresolved) th.bone3 else th.bone });
-        ui.text(c, mid(c, n.sub, 26), .{ .size = 10, .mono = true, .color = if (n.sev == .ok) th.bone3 else scol });
+        const title: ui.TextStyle = .{ .size = 11.5, .weight = .semibold, .color = if (n.unresolved) th.bone3 else th.bone };
+        const sub: ui.TextStyle = .{ .size = 10, .mono = true, .color = if (n.sev == .ok) th.bone3 else scol };
+        ui.text(c, th.fit(c, n.title, title, text_w), title);
+        ui.text(c, th.fit(c, n.sub, sub, text_w), sub);
     }
 }
 
-/// A shrunk node: its icon, hop and kind, with its short name underneath.
-fn tile(s: *app.State, c: *ui.Context, n: *const topology.Node, small: bool) void {
-    const scol = if (n.sev == .ok) th.bone2 else th.sevColor(n.sev);
-    {
-        var hop = ui.div(c).absolute().offset(6, 5);
-        defer hop.end();
-        const t = switch (n.lane) {
-            .main => c.print("{d:0>2}", .{n.col + 1}),
-            .cfg => "+",
-            .infra => "↓",
-        };
-        ui.text(c, t, .{ .size = 8, .weight = .semibold, .mono = true, .color = th.bone4 });
-    }
-    {
-        var tg = ui.div(c).absolute().offset(SW - 19, 2);
-        defer tg.end();
-        toggleButton(s, c, n, small);
-    }
-    {
-        var body = ui.div(c).column().wFull().hFull().center().gap(5).pt(6);
-        defer body.end();
-        ui.icon(c, n.kind.icon(), .{ .size = if (s.topo.k < far_k) 28 else 22, .color = scol });
-        if (s.topo.k >= far_k) ui.text(c, n.kind.abbr(), .{ .size = 7.5, .weight = .semibold, .mono = true, .color = th.bone3 });
-    }
-    var cap = ui.div(c).absolute().offset(-46, H + 3).w(156).column().itemsCenter();
-    defer cap.end();
-    ui.text(c, mid(c, short(c, n), 24), .{ .size = if (s.topo.k < far_k) 13 else 10, .mono = true, .color = if (n.sev == .ok) th.bone2 else th.sevColor(n.sev) });
-}
-
-fn toggleButton(s: *app.State, c: *ui.Context, n: *const topology.Node, small: bool) void {
-    var t = ui.div(c).size(16, 16).center().control().hover(th.ink0);
+/// The tab on a card's edge that opens or closes a hop: the next hop on the right edge, the
+/// hop before it (the other routes into the node) at the bottom left, where it meets no
+/// other tab. "+N" says how many nodes it opens, in the color of the worst state behind it;
+/// "−" closes it again.
+fn hopTab(s: *app.State, c: *ui.Context, g: *topology.Graph, i: u32, up: bool, iss: ?*const topology.Issue) void {
+    const v = &s.topo;
+    const sh = &v.shown;
+    const n = &g.nodes[i];
+    const is_open = (if (up) sh.open_up else sh.open).contains(n.id);
+    const count = if (up) sh.info[i].prev_hidden else sh.info[i].next;
+    if (!is_open and count == 0) return;
+    const far = v.k < far_k;
+    const below = if (up or is_open) topology.Sev.ok else sh.below[i];
+    const color = if (below == .warn or below == .crit) th.sevColor(below) else if (is_open) th.bone3 else th.bone;
+    const style: ui.TextStyle = .{ .size = if (far) 13 else 9.5, .weight = .semibold, .mono = true, .color = color };
+    const text = if (is_open) "−" else c.print("+{d}", .{count});
+    const h: f32 = if (far) 22 else 18;
+    const w = @max(h, @ceil(c.text.width(text, style)) + 10);
+    const x = if (up) n.x + 10 else n.x + W - 8;
+    const y = if (up) n.y + H - 6 else n.y + (H - h) / 2;
+    c.keyed(c.print("{s}|{s}", .{ n.id, if (up) "up" else "next" }));
+    var t = scaled(ui.div(c).absolute().offset(v.cx + x * v.k, v.cy + y * v.k).size(w, h).center().control().bg(th.ink2).border(if (below == .warn or below == .crit) color else th.rule3).hover(th.ink3).opacity(if (iss != null and !onPath(iss, i)) 0.2 else 1), v.k);
     defer t.end();
     if (t.clicked()) {
-        s.topo.setSmall(s.gpa, n.id, !small);
-        saveLayout(s);
+        sh.toggle(s.gpa, n.id, up);
+        sh.then = .{ .hold = .{ .i = i, .x = n.x, .y = n.y } };
+        log.info("topo", "{s} {s}{s}", .{ if (is_open) "closed" else "opened", n.id, if (up) " · routes into it" else "" });
     }
-    ui.text(c, if (small) "+" else "−", .{ .size = 12, .weight = .semibold, .mono = true, .color = th.bone4 });
+    ui.text(c, text, style);
+}
+
+/// The rest of an opened hop: a click shows `hop_step` more of it.
+fn moreCard(s: *app.State, c: *ui.Context, g: *topology.Graph, m: chain.More) void {
+    const v = &s.topo;
+    const owner = &g.nodes[m.owner];
+    c.keyed(c.print("{s}|more{d}", .{ owner.id, @intFromBool(m.up) }));
+    var d = scaled(ui.div(c).absolute().offset(v.cx + m.x * v.k, v.cy + m.y * v.k).size(W, more_h).row().itemsCenter().px(12).gap(8).control().bg(th.ink0).border(th.rule3).hover(th.ink2), v.k);
+    defer d.end();
+    if (d.clicked()) {
+        if ((if (m.up) &v.shown.open_up else &v.shown.open).getPtr(owner.id)) |limit| limit.* += hop_step;
+        v.shown.stale = true;
+        v.shown.then = .{ .hold = .{ .i = m.owner, .x = owner.x, .y = owner.y } };
+        log.info("topo", "more of {s} · {d} still hidden", .{ owner.id, m.hidden -| hop_step });
+    }
+    const far = v.k < far_k;
+    ui.text(c, c.print("+ {d} more", .{m.hidden}), .{ .size = if (far) 15 else 10.5, .weight = .semibold, .mono = true, .color = th.bone });
+    var spacer = ui.div(c).grow();
+    spacer.end();
+    if (!far) ui.text(c, c.print("SHOW {d}", .{@min(hop_step, m.hidden)}), .{ .size = 8.5, .weight = .semibold, .mono = true, .color = th.sig });
 }
 
 /// HUD corner brackets around the selected node.
@@ -893,9 +1008,10 @@ fn brackets(c: *ui.Context, w: f32) void {
 
 // ---------------------------------------------------------------- HUDs
 
-/// A floating panel. It takes presses itself, so a press on it never pans the pad.
+/// A floating panel, opaque so the chain never shows through its text. It takes presses
+/// itself, so a press on it never pans the pad.
 fn hud(c: *ui.Context, v: *View, slot: usize, x: f32, y: f32, w: f32) ui.Div {
-    const d = ui.div(c).absolute().offset(x, y).w(w).column().bg(th.ink1.alpha(0.97)).border(th.rule2);
+    const d = ui.div(c).absolute().offset(x, y).w(w).column().bg(th.ink1).border(th.rule2);
     v.huds[slot] = d.interaction().rect orelse .{ .x = 0, .y = 0, .w = 0, .h = 0 };
     return d;
 }
@@ -904,14 +1020,6 @@ fn issuesHud(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     const v = &s.topo;
     var panel = hud(c, v, 0, 14, 14, iss_w);
     defer panel.end();
-    var visible: usize = 0;
-    var links: usize = 0;
-    for (g.nodes) |*n| if (vis(v, n)) {
-        visible += 1;
-    };
-    for (g.edges) |*e| if (edgeVisible(v, g, e)) {
-        links += 1;
-    };
     {
         var hh = ui.div(c).column().wFull().px(14).py(12).gap(7);
         defer hh.end();
@@ -925,12 +1033,15 @@ fn issuesHud(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
         }
         top.end();
         const scope = if (s.ns_len == 0) "all namespaces" else c.print("ns/{s}", .{s.namespace()});
-        ui.text(c, c.print("{s} / {s}", .{ s.kube.context(), scope }), .{ .size = 12, .weight = .semibold, .mono = true, .color = th.bone });
-        th.mono(c, c.print("{d} objects · {d} evidence links", .{ visible, links }), 10.5, th.bone4);
+        const scope_style: ui.TextStyle = .{ .size = 12, .weight = .semibold, .mono = true, .color = th.bone };
+        ui.text(c, th.fit(c, s.kube.context(), scope_style, iss_w - 28), scope_style);
+        ui.text(c, th.fit(c, scope, scope_style, iss_w - 28), .{ .size = 12, .mono = true, .color = th.bone2 });
+        th.mono(c, c.print("{d} of {d} objects open · {d} links", .{ v.shown.count, g.nodes.len, v.shown.links }), 10.5, th.bone4);
     }
     if (!v.hud_iss) return;
     {
-        var list = ui.div(c).column().wFull().maxH(@max(120, v.pad.h - 330)).scrollY();
+        // The panel ends above the minimap: the head, legend and hint take about 250 pt.
+        var list = ui.div(c).column().wFull().maxH(@max(90, v.pad.h - 278 - @as(f32, if (v.mini) 134 else 0))).scrollY();
         defer list.end();
         if (g.issues.len == 0) {
             var none = ui.div(c).px(14).py(14);
@@ -941,7 +1052,7 @@ fn issuesHud(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
             const on = v.issue != null and v.issue.? == i;
             var row = ui.div(c).column().wFull().px(14).py(10).gap(6).border(th.rule).bg(if (on) th.ink3 else th.ink1).hover(th.ink2);
             defer row.end();
-            if (row.clicked()) setIssue(v, g, @intCast(i));
+            if (row.clicked()) setIssue(s, g, @intCast(i));
             var pills = ui.div(c).row().gap(8).itemsCenter();
             th.pill(c, iss.sev, iss.sev.label());
             th.label(c, c.print("breaks at {s}", .{stageName(g, iss)}), th.bone3);
@@ -953,25 +1064,30 @@ fn issuesHud(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     {
         var legend = ui.div(c).column().wFull().px(14).py(10).gap(6).border(th.rule);
         defer legend.end();
-        legendRow(c, th.rule3, "nominal", th.warn, "degraded");
-        legendRow(c, th.crit, "failing · dashed", th.bone3, "no evidence · dotted");
+        legendRow(c, &.{ .{ th.rule3, "nominal" }, .{ th.warn, "degraded" } });
+        legendRow(c, &.{.{ th.crit, "failing · dashed" }});
+        legendRow(c, &.{.{ th.bone3, "no evidence · dotted" }});
     }
     {
         var hint = ui.div(c).column().wFull().px(14).py(9);
         defer hint.end();
-        th.mono(c, "drag nodes or space · ⌘-scroll/pinch zoom · F fit · Esc clear · double-click shrinks", 10, th.bone4);
+        ui.text(c, "+ opens the next hop, − closes it. Double-click opens the route to the edge. Drag to move, ⌘-scroll or pinch to zoom, F fits, Esc clears.", .{ .size = 10, .mono = true, .color = th.bone4, .wrap = true });
     }
 }
 
-fn legendRow(c: *ui.Context, a: ui.Color, al: []const u8, b: ui.Color, bl: []const u8) void {
-    var row = ui.div(c).row().wFull().gap(10).itemsCenter();
+const LegendEntry = struct { ui.Color, []const u8 };
+
+/// A line of the legend: one entry, or two short ones in half the panel each.
+fn legendRow(c: *ui.Context, entries: []const LegendEntry) void {
+    var row = ui.div(c).row().wFull();
     defer row.end();
-    var sw1 = ui.div(c).size(22, 2).bg(a);
-    sw1.end();
-    th.mono(c, al, 10.5, th.bone3);
-    var sw2 = ui.div(c).size(22, 2).bg(b);
-    sw2.end();
-    th.mono(c, bl, 10.5, th.bone3);
+    for (entries) |entry| {
+        var cell = ui.div(c).row().w((iss_w - 28) / @as(f32, @floatFromInt(entries.len))).gap(7).itemsCenter();
+        defer cell.end();
+        var sw = ui.div(c).size(14, 2).bg(entry[0]);
+        sw.end();
+        th.mono(c, entry[1], 10, th.bone3);
+    }
 }
 
 fn stageName(g: *const topology.Graph, iss: *const topology.Issue) []const u8 {
@@ -980,25 +1096,35 @@ fn stageName(g: *const topology.Graph, iss: *const topology.Issue) []const u8 {
     return if (n.lane == .main and n.stage != .none) topology.stage_labels[@intFromEnum(n.stage)] else n.kind.label();
 }
 
-fn setIssue(v: *View, g: *const topology.Graph, i: u32) void {
-    if (v.issue != null and v.issue.? == i) {
-        v.issue = null;
-        log.info("topo", "trace cleared", .{});
-        return;
-    }
+/// Traces an issue: its path is shown as one route, whatever else is open. Tracing the
+/// traced issue again clears it.
+fn setIssue(s: *app.State, g: *const topology.Graph, i: u32) void {
+    const v = &s.topo;
+    if (v.issue != null and v.issue.? == i) return clearIssue(s);
     log.info("topo", "trace issue {s}", .{g.issues[i].id});
     v.issue = i;
+    v.issue_key = std.hash.Wyhash.hash(0, g.issues[i].id);
     v.sel = null;
     v.edge = null;
     reveal(v, g, g.issues[i].path);
-    tracePath(v, g, &g.issues[i]);
+    v.shown.unpinAll(s.gpa);
+    for (g.issues[i].path) |idx| if (idx < g.nodes.len) v.shown.pin(s.gpa, g.nodes[idx].id);
+    v.shown.then = .{ .path = i };
+}
+
+fn clearIssue(s: *app.State) void {
+    if (s.topo.issue == null) return;
+    s.topo.issue = null;
+    s.topo.shown.unpinAll(s.gpa);
+    log.info("topo", "trace cleared", .{});
 }
 
 fn inspector(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     const v = &s.topo;
     var panel = hud(c, v, 1, v.pad.w - insp_w - 14, 14, insp_w);
     defer panel.end();
-    var body = ui.div(c).column().wFull().maxH(v.pad.h - 28).scrollY();
+    // It ends above the toolbar.
+    var body = ui.div(c).column().wFull().maxH(v.pad.h - 82).scrollY();
     defer body.end();
     if (v.edge) |ei| {
         if (ei < g.edges.len) edgeView(s, c, g, &g.edges[ei]);
@@ -1024,14 +1150,14 @@ fn inspHead(s: *app.State, c: *ui.Context, kind: ?topology.Kind, label_text: []c
             if (s.topo.sel != null or s.topo.edge != null) {
                 s.topo.sel = null;
                 s.topo.edge = null;
-            } else s.topo.issue = null;
+            } else clearIssue(s);
         }
         ui.text(c, "✕", .{ .size = 11, .color = th.bone3 });
         x.end();
         right.end();
     }
     ui.text(c, title, .{ .size = 15, .weight = .semibold, .color = th.bone, .wrap = true });
-    th.mono(c, sub, 10.5, th.bone4);
+    ui.text(c, sub, .{ .size = 10.5, .mono = true, .color = th.bone4, .wrap = true });
 }
 
 fn section(c: *ui.Context, title: []const u8) ui.Div {
@@ -1046,15 +1172,18 @@ fn hopRow(s: *app.State, c: *ui.Context, g: *topology.Graph, idx: u32, mark: []c
     defer row.end();
     if (row.clicked()) {
         reveal(&s.topo, g, &.{idx});
+        s.topo.shown.pin(s.gpa, o.id);
         select(&s.topo, idx);
-        centerOn(&s.topo, o, @max(s.topo.k, 0.85));
+        s.topo.shown.then = .{ .center = .{ .i = idx, .k = @max(s.topo.k, 0.85) } };
     }
     th.mono(c, mark, 10, th.bone4);
     var col = ui.div(c).column().grow().gap(2);
     defer col.end();
     var top = ui.div(c).row().gap(5).itemsCenter();
     ui.icon(c, o.kind.icon(), .{ .size = 11, .color = if (o.sev == .ok) th.bone3 else th.sevColor(o.sev) });
-    ui.text(c, c.print("{s} · {s}", .{ o.kind.label(), mid(c, o.title, 30) }), .{ .size = 11.5, .mono = true, .color = if (o.sev == .ok) th.bone2 else th.sevColor(o.sev) });
+    // The panel's width less its padding, the mark, the icon and the scroll bar.
+    const style: ui.TextStyle = .{ .size = 11.5, .mono = true, .color = if (o.sev == .ok) th.bone2 else th.sevColor(o.sev) };
+    ui.text(c, th.fit(c, c.print("{s} · {s}", .{ o.kind.label(), o.title }), style, insp_w - 84), style);
     top.end();
     ui.text(c, sub, .{ .size = 10, .mono = true, .color = th.bone4, .wrap = true });
 }
@@ -1065,7 +1194,9 @@ fn cmdRow(s: *app.State, c: *ui.Context, cmd: []const u8) void {
     {
         var code = ui.div(c).grow().clip();
         defer code.end();
-        ui.text(c, mid(c, cmd, 34), .{ .size = 11, .mono = true, .color = th.bone3 });
+        // What the row has left beside "Copy · Run".
+        const style: ui.TextStyle = .{ .size = 11, .mono = true, .color = th.bone3 };
+        ui.text(c, th.fit(c, cmd, style, insp_w - 136), style);
     }
     var cp = ui.div(c).control();
     if (cp.clicked()) s.copy(c, cmd);
@@ -1117,7 +1248,7 @@ fn nodeView(s: *app.State, c: *ui.Context, g: *topology.Graph, i: u32) void {
         for (g.issues, 0..) |*iss, ii| if (std.mem.indexOfScalar(u32, iss.path, i) != null) {
             var row = ui.div(c).row().wFull().gap(8).py(4).control().hover(th.ink2);
             defer row.end();
-            if (row.clicked()) setIssue(&s.topo, g, @intCast(ii));
+            if (row.clicked()) setIssue(s, g, @intCast(ii));
             th.mono(c, if (iss.root == i) "RT" else "··", 10, th.bone4);
             ui.text(c, iss.title, .{ .size = 11.5, .mono = true, .color = th.sevColor(iss.sev), .wrap = true });
         };
@@ -1129,7 +1260,7 @@ fn nodeView(s: *app.State, c: *ui.Context, g: *topology.Graph, i: u32) void {
         if (ins.len == 0) th.mono(c, "Start of the chain.", 11, th.bone3);
         for (ins) |ei| {
             const e = &g.edges[ei];
-            if (!vis(&s.topo, &g.nodes[e.a])) continue;
+            if (!layerOn(&s.topo, &g.nodes[e.a])) continue;
             hopRow(s, c, g, e.a, if (e.sev == .unk) "??" else if (e.sev == .ok) "—" else "▲", e.evidence);
         }
     }
@@ -1140,7 +1271,7 @@ fn nodeView(s: *app.State, c: *ui.Context, g: *topology.Graph, i: u32) void {
         if (outs.len == 0) th.mono(c, "No further evidence-backed links.", 11, th.bone3);
         for (outs) |ei| {
             const e = &g.edges[ei];
-            if (!vis(&s.topo, &g.nodes[e.b])) continue;
+            if (!layerOn(&s.topo, &g.nodes[e.b])) continue;
             hopRow(s, c, g, e.b, if (e.sev == .unk) "??" else if (e.sev == .ok) "—" else "▲", e.evidence);
         }
     }
@@ -1183,13 +1314,14 @@ fn issueView(s: *app.State, c: *ui.Context, g: *topology.Graph, iss: *const topo
     cmdBlock(s, c, iss.cmds);
     var end = ui.div(c).px(16).py(12);
     defer end.end();
-    if (th.button(c, "Clear trace", false)) s.topo.issue = null;
+    if (th.button(c, "Clear trace", false)) clearIssue(s);
 }
 
 fn toolbar(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     const v = &s.topo;
     const w: f32 = 640;
-    var bar = hud(c, v, 2, @max(14, (v.pad.w - w) / 2), v.pad.h - 50, w);
+    // Centered, but never under the minimap.
+    var bar = hud(c, v, 2, @max(@as(f32, if (v.mini) 216 else 14), (v.pad.w - w) / 2), v.pad.h - 50, w);
     defer bar.end();
     var row = ui.div(c).row().wFull().gap(4).p(4).itemsCenter().justifyCenter();
     defer row.end();
@@ -1210,29 +1342,24 @@ fn toolbar(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
         saveLayout(s);
         initialView(v, g);
     }
-    var all_small = true;
-    var any = false;
-    for (g.nodes) |*n| if (vis(v, n)) {
-        any = true;
-        if (!v.isSmall(n)) all_small = false;
-    };
-    all_small = all_small and any;
-    if (tbtn(c, if (all_small) "Expand all" else "Shrink all", false)) {
-        for (g.nodes) |*n| if (vis(v, n)) v.setSmall(s.gpa, n.id, !all_small);
-        saveLayout(s);
-        log.info("topo", "{s} all", .{if (all_small) "expand" else "shrink"});
+    if (tbtn(c, "Collapse all", false)) {
+        log.info("topo", "collapse all", .{});
+        collapseAll(s, g);
     }
     sep(c);
     if (th.toggle(c, "K8s config", v.layer_cfg)) {
         v.layer_cfg = !v.layer_cfg;
+        v.shown.stale = true;
         log.info("topo", "k8s config lane {s}", .{if (v.layer_cfg) "on" else "off"});
     }
     if (th.toggle(c, "Placement", v.layer_infra)) {
         v.layer_infra = !v.layer_infra;
+        v.shown.stale = true;
         log.info("topo", "placement lane {s}", .{if (v.layer_infra) "on" else "off"});
     }
     if (th.toggle(c, "AWS edge", v.layer_aws)) {
         v.layer_aws = !v.layer_aws;
+        v.shown.stale = true;
         log.info("topo", "aws edge lane {s}", .{if (v.layer_aws) "on" else "off"});
     }
     sep(c);
@@ -1284,7 +1411,7 @@ fn minimap(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     // 0 empty · 1 nominal · 2 on the traced path · 3 degraded · 4 failing · 5 selected
     var cells: [rows * cols]u8 = @splat(0);
     for (g.nodes, 0..) |*n, i| if (vis(v, n)) {
-        const b = boxOf(v, n);
+        const b = boxOf(n);
         const cx: i32 = @intFromFloat(@floor((ox + (b.x + b.w / 2 - x0) * sc) / cell));
         const cy: i32 = @intFromFloat(@floor((oy + (b.y + H / 2 - y0) * sc) / cell));
         if (cx < 0 or cy < 0 or cx >= cols or cy >= rows) continue;
@@ -1296,7 +1423,7 @@ fn minimap(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
         const at: usize = @as(usize, @intCast(cy)) * cols + @as(usize, @intCast(cx));
         cells[at] = @max(cells[at], code);
     };
-    var panel = ui.div(c).absolute().offset(14, v.pad.h - mh - 14).size(mw, mh).bg(th.ink1.alpha(0.97)).border(th.rule2).clip();
+    var panel = ui.div(c).absolute().offset(14, v.pad.h - mh - 14).size(mw, mh).bg(th.ink1).border(th.rule2).clip();
     defer panel.end();
     const it = panel.interaction();
     v.huds[3] = it.rect orelse .{ .x = 0, .y = 0, .w = 0, .h = 0 };
@@ -1335,8 +1462,9 @@ fn minimap(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
 
 // ---------------------------------------------------------------- layout file
 
-/// ~/Library/Application Support/Goldfish/layout.tsv: moved positions ("p", x, y, key) and
-/// shrunk nodes ("s", id), one per line. Small, written when a drag or toggle ends.
+/// ~/Library/Application Support/Goldfish/layout.tsv: moved positions ("p", x, y, key), one
+/// per line. Small, written when a drag ends. What is open is not kept: every launch starts
+/// from the namespaces.
 fn layoutPath(buf: []u8) ?[]const u8 {
     const home = std.c.getenv("HOME") orelse return null;
     return std.fmt.bufPrint(buf, "{s}/Library/Application Support/Goldfish/layout.tsv", .{std.mem.span(home)}) catch null;
@@ -1351,10 +1479,7 @@ pub fn loadLayout(s: *app.State) void {
     while (lines.next()) |line| {
         var f = std.mem.splitScalar(u8, line, '\t');
         const tag = f.next() orelse continue;
-        if (std.mem.eql(u8, tag, "s")) {
-            const id = f.next() orelse continue;
-            if (id.len > 0) s.topo.setSmall(s.gpa, id, true);
-        } else if (std.mem.eql(u8, tag, "p")) {
+        if (std.mem.eql(u8, tag, "p")) {
             const x = std.fmt.parseFloat(f32, f.next() orelse continue) catch continue;
             const y = std.fmt.parseFloat(f32, f.next() orelse continue) catch continue;
             const key = f.rest();
@@ -1366,14 +1491,13 @@ pub fn loadLayout(s: *app.State) void {
 }
 
 pub fn saveLayout(s: *app.State) void {
+    if (s.ephemeral) return;
     var pbuf: [1024]u8 = undefined;
     const path = layoutPath(&pbuf) orelse return;
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(s.gpa);
     var it = s.topo.pos.iterator();
     while (it.next()) |e| out.print(s.gpa, "p\t{d:.1}\t{d:.1}\t{s}\n", .{ e.value_ptr[0], e.value_ptr[1], e.key_ptr.* }) catch return;
-    var sit = s.topo.small.keyIterator();
-    while (sit.next()) |k| out.print(s.gpa, "s\t{s}\n", .{k.*}) catch return;
     const dir = std.fs.path.dirname(path) orelse return;
     std.Io.Dir.cwd().createDirPath(s.io, dir) catch return;
     var file = std.Io.Dir.cwd().createFile(s.io, path, .{}) catch return;

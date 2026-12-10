@@ -13,6 +13,7 @@ const command_parser = @import("command.zig");
 const ui_topology = @import("ui_topology.zig");
 const log = @import("log.zig");
 const process = @import("process.zig");
+const th = @import("ui_theme.zig");
 
 pub const Route = enum { overview, resources, topology, aws, clusters };
 pub const ResTab = enum { pods, nodes, namespaces, network, configmaps, secrets, events, storage, autoscaling, workloads };
@@ -88,6 +89,9 @@ pub const State = struct {
     drift_table: ui.TableState = .{},
     ns_select: ui.SelectState = .{},
     ctx_menu_open: bool = false,
+    settings_open: bool = false,
+    /// A screenshot or scripted run: nothing it does is written to the saved settings or layout.
+    ephemeral: bool = false,
     add: AddState = .{},
 
     // Search (⌘K).
@@ -444,6 +448,49 @@ pub const State = struct {
         s.startKube(context);
         var buf: [256]u8 = undefined;
         s.toast(std.fmt.bufPrint(&buf, "Context → {s}", .{context}) catch "Switching context");
+    }
+
+    // ---- settings ----
+
+    /// ~/Library/Application Support/Goldfish/settings.tsv: one "name<TAB>value" per line.
+    /// Appearance only; never anything about clusters or credentials.
+    fn settingsPath(buf: []u8) ?[]const u8 {
+        const home = std.c.getenv("HOME") orelse return null;
+        return std.fmt.bufPrint(buf, "{s}/Library/Application Support/Goldfish/settings.tsv", .{std.mem.span(home)}) catch null;
+    }
+
+    pub fn loadSettings(s: *State) void {
+        var pbuf: [1024]u8 = undefined;
+        const path = settingsPath(&pbuf) orelse return;
+        const bytes = std.Io.Dir.cwd().readFileAlloc(s.io, path, s.gpa, .limited(64 << 10)) catch return;
+        defer s.gpa.free(bytes);
+        var lines = std.mem.splitScalar(u8, bytes, '\n');
+        while (lines.next()) |line| {
+            var f = std.mem.splitScalar(u8, line, '\t');
+            const name = f.next() orelse continue;
+            const value = std.mem.trim(u8, f.rest(), " \r");
+            if (std.mem.eql(u8, name, "theme")) if (std.meta.stringToEnum(th.Mode, value)) |m| th.set(m);
+        }
+        log.info("app", "settings loaded · {s} appearance", .{@tagName(th.mode)});
+    }
+
+    /// Switches the appearance now and remembers it for the next launch.
+    pub fn setTheme(s: *State, m: th.Mode) void {
+        if (th.mode == m) return;
+        th.set(m);
+        log.info("app", "appearance → {s}", .{@tagName(m)});
+        if (s.ephemeral) return;
+        var pbuf: [1024]u8 = undefined;
+        const path = settingsPath(&pbuf) orelse return;
+        const dir = std.fs.path.dirname(path) orelse return;
+        std.Io.Dir.cwd().createDirPath(s.io, dir) catch return;
+        var file = std.Io.Dir.cwd().createFile(s.io, path, .{}) catch |e| {
+            log.warn("app", "could not save settings: {s}", .{@errorName(e)});
+            return;
+        };
+        defer file.close(s.io);
+        var buf: [64]u8 = undefined;
+        file.writeStreamingAll(s.io, std.fmt.bufPrint(&buf, "theme\t{s}\n", .{@tagName(m)}) catch return) catch {};
     }
 
     /// Shows the log folder in Finder (on a thread: `open` must never hold up a frame).
