@@ -1,0 +1,87 @@
+# When a new version reaches main (a merged pull request that ran scripts/bump-version.py), build
+# and test it, publish the GitHub release with the DMG, its checksum and update.txt, and publish
+# the website. Installed copies find the release through update.txt and offer the update.
+# Any other merge to main does nothing here: the version is already released.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release
+    runs-on: macos-15
+    env:
+      NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+      NETLIFY_SITE_ID: 2a70e559-38dd-4506-a730-a0fbd9d07d2f
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is this version new?
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(sed -n 's/^    \.version = "\(.*\)",$/\1/p' build.zig.zon)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "v$version is already released; nothing to do."
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+            echo "Releasing v$version."
+          fi
+
+      - if: steps.version.outputs.new == 'true'
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Tests
+        if: steps.version.outputs.new == 'true'
+        run: |
+          zig build test --summary all
+          zig build test-core --summary all
+          zig build test-topology --summary all
+          zig build test-terminal --summary all
+
+      - name: Build the release files
+        if: steps.version.outputs.new == 'true'
+        run: ./scripts/build-release.sh
+        env:
+          KUBERDEV_OUT_DIR: ${{ runner.temp }}/release
+
+      - name: Publish the release
+        if: steps.version.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cd "$RUNNER_TEMP/release"
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Kuberdev $VERSION" --notes-file release-notes.md \
+            "Kuberdev-$VERSION.dmg" "Kuberdev-$VERSION.dmg.sha256" update.txt
+
+      - name: Check what installed copies will read
+        if: steps.version.outputs.new == 'true'
+        run: |
+          curl -fsSL --proto =https --retry 5 --retry-delay 5 \
+            "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/update.txt" \
+            | diff - "$RUNNER_TEMP/release/update.txt"
+
+      - name: Publish the website
+        if: steps.version.outputs.new == 'true' && env.NETLIFY_AUTH_TOKEN != ''
+        working-directory: website
+        run: npx --yes netlify-cli@27 deploy --prod --dir . --site "$NETLIFY_SITE_ID" --message "Kuberdev ${{ steps.version.outputs.version }}"
+
+      - name: Website not published
+        if: steps.version.outputs.new == 'true' && env.NETLIFY_AUTH_TOKEN == ''
+        run: echo "::notice::No NETLIFY_AUTH_TOKEN secret, so kuberdev.in was not published. It still shows the new release, read from GitHub."

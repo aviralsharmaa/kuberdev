@@ -3,8 +3,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-OUT_DIR="${KUBERDEV_OUT_DIR:-${CLUSTER_OUT_DIR:-$ROOT_DIR/dist/macos-aarch64}}"
-DMG_FILE="$OUT_DIR/Kuberdev-0.10.0-arm64.dmg"
+OUT_DIR="${KUBERDEV_OUT_DIR:-${CLUSTER_OUT_DIR:-$ROOT_DIR/dist/macos}}"
+VERSION="$(sed -n 's/^    \.version = "\(.*\)",$/\1/p' "$ROOT_DIR/build.zig.zon")"
+DMG_FILE="$OUT_DIR/Kuberdev-$VERSION.dmg"
 RELEASE_BUILD="${KUBERDEV_RELEASE:-${CLUSTER_RELEASE:-0}}"
 TEMP_DIR="$(mktemp -d -t kuberdev-zig-dmg)"
 cleanup() { rm -rf "$TEMP_DIR"; }
@@ -24,7 +25,7 @@ STAGING="$TEMP_DIR/Kuberdev"
 mkdir -p "$STAGING"
 ditto "$OUT_DIR/Kuberdev.app" "$STAGING/Kuberdev.app"
 ln -s /Applications "$STAGING/Applications"
-TEMP_DMG="$TEMP_DIR/Kuberdev-0.10.0-arm64.dmg"
+TEMP_DMG="$TEMP_DIR/Kuberdev-$VERSION.dmg"
 hdiutil create -volname "Kuberdev" -srcfolder "$STAGING" -format UDZO -imagekey zlib-level=9 -ov "$TEMP_DMG" >/dev/null
 
 mkdir -p "$OUT_DIR"

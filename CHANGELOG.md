@@ -5,7 +5,8 @@ All notable changes to Kuberdev are listed here, newest first. The format follow
 [Semantic Versioning](https://semver.org/).
 
 The app shows a release's lines in its update notice, so each one is a short sentence about what
-changed for the person using it.
+changed for the person using it. Changes that are merged but not yet released wait in
+[changes/](changes/README.md).
 
 ## [0.10.0] - 2026-12-11
 

@@ -3,14 +3,16 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-OUT_DIR="${KUBERDEV_OUT_DIR:-${CLUSTER_OUT_DIR:-$ROOT_DIR/dist/macos-aarch64}}"
+OUT_DIR="${KUBERDEV_OUT_DIR:-${CLUSTER_OUT_DIR:-$ROOT_DIR/dist/macos}}"
 APP_DIR="$OUT_DIR/Kuberdev.app"
 CONTENTS_DIR="$APP_DIR/Contents"
-VERSION="0.10.0"
-BUILD_NUMBER="12"
-# The oldest macOS the app opens on. The bundled terminal library needs 13.0, so that is the floor.
+# The version is set in build.zig.zon only.
+VERSION="$(sed -n 's/^    \.version = "\(.*\)",$/\1/p' "$ROOT_DIR/build.zig.zon")"
+# The oldest macOS the app opens on. Zig and the bundled terminal library both need 13.0, so that is the floor.
 MIN_MACOS="13.0"
-EXPECTED_GHOSTTY_SHA="6f385d3221f8c776ba40530db9baf8c71478907897959849896eeb0ddbf16b41"
+# Ghostty's terminal library for each CPU, as vendor/myzig-terminal/src/myzig-plugin.json pins them.
+EXPECTED_GHOSTTY_ARM64_SHA="6f385d3221f8c776ba40530db9baf8c71478907897959849896eeb0ddbf16b41"
+EXPECTED_GHOSTTY_X86_64_SHA="421e98d2683b39555209c59395655b4a217da0382e7669c92f6dff3949832664"
 RELEASE_BUILD="${KUBERDEV_RELEASE:-${CLUSTER_RELEASE:-0}}"
 TEMP_DIR="$(mktemp -d -t kuberdev-zig-app)"
 cleanup() { rm -rf "$TEMP_DIR"; }
@@ -18,16 +20,39 @@ trap cleanup EXIT INT TERM
 
 [[ "$(uname -s)" == "Darwin" ]] || { echo "Kuberdev.app must be built on macOS." >&2; exit 1; }
 
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "No version in build.zig.zon." >&2; exit 1; }
+
 cd "$ROOT_DIR"
+check_sha() {
+  [[ -f "$1" ]] || { echo "Ghostty runtime not found: $1" >&2; exit 1; }
+  [[ "$(shasum -a 256 "$1" | awk '{print $1}')" == "$2" ]] || { echo "Ghostty runtime checksum mismatch: $1" >&2; exit 1; }
+}
+check_sha "$ROOT_DIR/resources/libghostty-vt.dylib" "$EXPECTED_GHOSTTY_ARM64_SHA"
+check_sha "$ROOT_DIR/resources/libghostty-vt-x86_64.dylib" "$EXPECTED_GHOSTTY_X86_64_SHA"
+
+# myzig with vendor/patches applied: Intel Macs need a different Objective-C call for methods that
+# return a large struct. `zig build --fork` uses the patched copy in place of the fetched package.
+zig build --fetch
+MYZIG_HASH="$(sed -n 's/^ *\.hash = "\(myzig-[^"]*\)",$/\1/p' build.zig.zon)"
+MYZIG_PACKAGE="$ROOT_DIR/zig-pkg/$MYZIG_HASH"
+[[ -d "$MYZIG_PACKAGE" ]] || { echo "myzig package not found: $MYZIG_PACKAGE" >&2; exit 1; }
+MYZIG_FORK="$TEMP_DIR/myzig"
+ditto "$MYZIG_PACKAGE" "$MYZIG_FORK"
+for patch_file in "$ROOT_DIR"/vendor/patches/myzig-*.patch; do
+  patch --quiet --forward -p1 -d "$MYZIG_FORK" < "$patch_file"
+done
+
+# One build per CPU, joined into one universal executable and library.
 # Symbols stay in the binary so crash stack traces in the session log name the code.
 # Without the target, Zig stamps the binary with this machine's own macOS version and older Macs refuse to open it.
-zig build -Doptimize=ReleaseFast -Dstrip=false "-Dtarget=aarch64-macos.${MIN_MACOS}"
-BINARY="$ROOT_DIR/zig-out/bin/Kuberdev"
-GHOSTTY="$ROOT_DIR/resources/libghostty-vt.dylib"
-[[ -x "$BINARY" ]] || { echo "Release executable not found: $BINARY" >&2; exit 1; }
-[[ -f "$GHOSTTY" ]] || { echo "Ghostty runtime not found: $GHOSTTY" >&2; exit 1; }
-ACTUAL_SHA="$(shasum -a 256 "$GHOSTTY" | awk '{print $1}')"
-[[ "$ACTUAL_SHA" == "$EXPECTED_GHOSTTY_SHA" ]] || { echo "Ghostty runtime checksum mismatch." >&2; exit 1; }
+for arch in aarch64 x86_64; do
+  zig build -Doptimize=ReleaseFast -Dstrip=false "-Dtarget=${arch}-macos.${MIN_MACOS}" --fork="$MYZIG_FORK" --prefix "$TEMP_DIR/$arch"
+  [[ -x "$TEMP_DIR/$arch/bin/Kuberdev" ]] || { echo "Release executable not found for $arch." >&2; exit 1; }
+done
+BINARY="$TEMP_DIR/Kuberdev"
+GHOSTTY="$TEMP_DIR/libghostty-vt.dylib"
+lipo -create -output "$BINARY" "$TEMP_DIR/aarch64/bin/Kuberdev" "$TEMP_DIR/x86_64/bin/Kuberdev"
+lipo -create -output "$GHOSTTY" "$ROOT_DIR/resources/libghostty-vt.dylib" "$ROOT_DIR/resources/libghostty-vt-x86_64.dylib"
 
 STAGED_APP="$TEMP_DIR/Kuberdev.app"
 mkdir -p "$STAGED_APP/Contents/MacOS" "$STAGED_APP/Contents/Resources"
@@ -64,7 +89,7 @@ cat > "$STAGED_APP/Contents/Info.plist" <<PLIST
   <key>CFBundleName</key><string>Kuberdev</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
-  <key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>
+  <key>CFBundleVersion</key><string>${VERSION}</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>LSMinimumSystemVersion</key><string>${MIN_MACOS}</string>
   <key>NSHighResolutionCapable</key><true/>
@@ -91,9 +116,13 @@ codesign "${SIGN_ARGS[@]}" "$STAGED_APP/Contents/MacOS/Kuberdev"
 codesign "${SIGN_ARGS[@]}" "$STAGED_APP"
 codesign --verify --deep --strict "$STAGED_APP"
 
-[[ " $(lipo -archs "$STAGED_APP/Contents/MacOS/Kuberdev") " == *" arm64 "* ]] || { echo "Kuberdev executable is not arm64." >&2; exit 1; }
-BINARY_MIN_MACOS="$(otool -l "$STAGED_APP/Contents/MacOS/Kuberdev" | awk '/LC_BUILD_VERSION/ {found=1} found && $1 == "minos" {print $2; exit}')"
-[[ "$BINARY_MIN_MACOS" == "$MIN_MACOS" ]] || { echo "Kuberdev executable needs macOS $BINARY_MIN_MACOS, expected $MIN_MACOS." >&2; exit 1; }
+for file in Kuberdev libghostty-vt.dylib; do
+  for arch in arm64 x86_64; do
+    [[ " $(lipo -archs "$STAGED_APP/Contents/MacOS/$file") " == *" $arch "* ]] || { echo "$file has no $arch code." >&2; exit 1; }
+    FILE_MIN_MACOS="$(otool -arch "$arch" -l "$STAGED_APP/Contents/MacOS/$file" | awk '/LC_BUILD_VERSION/ {found=1} found && $1 == "minos" {print $2; exit}')"
+    [[ "$FILE_MIN_MACOS" == "$MIN_MACOS" ]] || { echo "$file ($arch) needs macOS $FILE_MIN_MACOS, expected $MIN_MACOS." >&2; exit 1; }
+  done
+done
 otool -L "$STAGED_APP/Contents/MacOS/Kuberdev" | grep -q '/AppKit.framework/'
 otool -L "$STAGED_APP/Contents/MacOS/Kuberdev" | grep -q '/Metal.framework/'
 if otool -L "$STAGED_APP/Contents/MacOS/Kuberdev" | grep -Eq '/(WebKit|JavaScriptCore|SwiftUI)\.framework/'; then
@@ -102,6 +131,11 @@ if otool -L "$STAGED_APP/Contents/MacOS/Kuberdev" | grep -Eq '/(WebKit|JavaScrip
 fi
 SMOKE_OUTPUT="$("$STAGED_APP/Contents/MacOS/Kuberdev" --kuberdev-smoke-test)"
 [[ "$SMOKE_OUTPUT" == "Kuberdev native Zig macOS application ${VERSION}" ]] || { echo "Executable smoke test failed: $SMOKE_OUTPUT" >&2; exit 1; }
+# The Intel half too, where Rosetta can run it.
+if arch -x86_64 /usr/bin/true 2>/dev/null; then
+  SMOKE_OUTPUT="$(arch -x86_64 "$STAGED_APP/Contents/MacOS/Kuberdev" --kuberdev-smoke-test)"
+  [[ "$SMOKE_OUTPUT" == "Kuberdev native Zig macOS application ${VERSION}" ]] || { echo "Intel smoke test failed: $SMOKE_OUTPUT" >&2; exit 1; }
+fi
 
 mkdir -p "$OUT_DIR"
 if [[ -e "$APP_DIR" ]]; then mv "$APP_DIR" "$TEMP_DIR/previous.app"; fi

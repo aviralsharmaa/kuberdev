@@ -1,0 +1,88 @@
+# Every pull request: build, run the four test suites, build the DMG exactly as a release would
+# (kept as a download on the run for 14 days), and check the change has a changelog line.
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - name: Build
+        run: zig build
+      - name: App tests
+        run: zig build test --summary all
+      - name: Kubernetes and AWS parser tests
+        run: zig build test-core --summary all
+      - name: Topology chain tests
+        run: zig build test-topology --summary all
+      - name: Terminal tests
+        run: zig build test-terminal --summary all
+
+  package:
+    name: Package
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - name: Build the DMG, its checksum, update.txt and the release notes
+        run: ./scripts/build-release.sh
+        env:
+          KUBERDEV_OUT_DIR: ${{ runner.temp }}/release
+      - name: Show what installed copies would read
+        run: cat "$RUNNER_TEMP/release/update.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kuberdev-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/release/*.dmg
+            ${{ runner.temp }}/release/*.sha256
+            ${{ runner.temp }}/release/update.txt
+            ${{ runner.temp }}/release/release-notes.md
+          retention-days: 14
+
+  changelog:
+    name: Changelog
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check the change files
+        run: python3 scripts/bump-version.py --check
+      - name: App changes come with a changelog line
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          SKIP: ${{ contains(github.event.pull_request.labels.*.name, 'no changelog') }}
+        run: |
+          changed="$(git diff --name-only "$BASE"...HEAD)"
+          if ! grep -Eq '^(src/|resources/|vendor/|build\.zig)' <<<"$changed"; then
+            echo "No app code changed."; exit 0
+          fi
+          if grep -Eq '^(changes/[^/]+\.md|CHANGELOG\.md)$' <<<"$(grep -v '^changes/README.md$' <<<"$changed")"; then
+            echo "Changelog line found."; exit 0
+          fi
+          if [[ "$SKIP" == "true" ]]; then
+            echo "Labelled 'no changelog'."; exit 0
+          fi
+          echo "::error::This changes the app but adds no file in changes/. Add one (see changes/README.md), or label the pull request 'no changelog' if people using the app will not notice it."
+          exit 1
