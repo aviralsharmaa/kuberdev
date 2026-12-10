@@ -1,8 +1,27 @@
 # Kuberdev
 
-<img src="resources/logos/png/06-gada-prompt-256.png" width="128" alt="Kuberdev icon: a shell prompt whose cursor is Kuber's mace">
+![Kuberdev: Kubernetes and its AWS edge, one hop at a time](resources/screenshots/hero.png)
 
 Kuberdev is a native macOS workspace for Kubernetes and its connected AWS infrastructure. It is written entirely in Zig 0.17.1 and uses an AppKit window, Metal rendering, native controls, and a native PTY.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="resources/screenshots/01-chain.png" alt="The topology chain opens one hop at a time"></td>
+    <td width="50%"><img src="resources/screenshots/02-route.png" alt="A request route from namespace to DNS in one line"></td>
+  </tr>
+  <tr>
+    <td><img src="resources/screenshots/03-appearance.png" alt="Dark and light appearance"></td>
+    <td><img src="resources/screenshots/04-overview.png" alt="The overview points at what is broken"></td>
+  </tr>
+  <tr>
+    <td><img src="resources/screenshots/05-aws.png" alt="AWS target groups in the same window"></td>
+    <td><img src="resources/screenshots/06-icons.png" alt="Ten app icons to choose from"></td>
+  </tr>
+</table>
+
+Every picture shows a made-up cluster (`prod-use1`, an online shop on `acme.example`), never a real one. `./scripts/screenshots/make.sh` retakes them all: it runs the app headless against stand-in `kubectl` and `aws` commands that answer with the demo data. The plain window screenshots are in [`resources/screenshots/raw/`](resources/screenshots/raw/).
 
 ## Stack
 
