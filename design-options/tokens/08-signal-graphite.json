@@ -1,0 +1,49 @@
+{
+  "$schema": "https://design-tokens.github.io/community-group/format/",
+  "name": "Goldfish Signal Graphite",
+  "intent": "Instrument-panel monochrome where color only ever means state",
+  "principles": ["color is a signal, not decoration", "shape backs every color", "hairlines over cards", "every link shows its evidence", "chain from namespace to the internet edge"],
+  "color": {
+    "canvas": "#0B0B0A",
+    "panel": "#111110",
+    "hover": "#181816",
+    "pressed": "#201F1C",
+    "rule": "#242320",
+    "ruleStrong": "#34332E",
+    "wire": "#4B4A43",
+    "text": "#ECEAE1",
+    "textSecondary": "#B8B5AA",
+    "textMuted": "#858277",
+    "textFaint": "#5A5850",
+    "signal": "#D6F53D",
+    "signalText": "#0B0B0A",
+    "warning": "#F4B740",
+    "critical": "#FF4B3A",
+    "brandLogoOnly": "#F59A45"
+  },
+  "type": {
+    "family": "SF Pro Text",
+    "monoFamily": "SF Mono",
+    "numeralFamily": "DIN Condensed",
+    "pageTitle": { "family": "DIN Condensed", "size": 32, "weight": 700, "case": "upper" },
+    "kpi": { "family": "DIN Condensed", "size": 46, "weight": 700 },
+    "label": { "family": "SF Mono", "size": 10, "weight": 600, "tracking": 0.14, "case": "upper" },
+    "body": { "size": 13, "weight": 400, "lineHeight": 19 },
+    "data": { "family": "SF Mono", "size": 11.5, "weight": 400 },
+    "nodeTitle": { "size": 11.5, "weight": 600 },
+    "nodeTitleFar": { "size": 17, "weight": 600 }
+  },
+  "radius": { "control": 2, "panel": 0 },
+  "status": {
+    "nominal": { "glyph": "hollow-square", "color": "textSecondary" },
+    "degraded": { "glyph": "triangle", "color": "warning" },
+    "failing": { "glyph": "filled-square-blink", "color": "critical" },
+    "unresolved": { "glyph": "dashed-square", "color": "textFaint", "wire": "dotted" }
+  },
+  "topology": {
+    "column": 212, "row": 74, "node": { "width": 168, "height": 58 }, "laneGap": 84,
+    "zoom": { "min": 0.2, "max": 2.4, "farDetailBelow": 0.7 },
+    "hops": ["Namespace", "Workload", "Pods", "Service", "EndpointSlice", "Ingress", "Target group", "Listener rule", "ALB", "Route 53"],
+    "lanes": { "attachments": ["HPA", "ConfigMap", "Secret metadata", "PVC", "ACM", "WAF"], "placement": ["Node", "Subnet", "VPC"] }
+  }
+}

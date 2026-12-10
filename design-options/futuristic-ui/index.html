@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Goldfish · Signal Graphite prototype</title>
+<link rel="icon" href="../../resources/icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app" id="app">
+  <header class="top">
+    <div class="brand"><img src="../../resources/icon.png" alt=""><b>GOLDFISH</b></div>
+    <button class="ctx" id="ctxBtn" aria-haspopup="menu"></button>
+    <label class="nsSel"><span class="lbl">NS</span><select id="nsSel" aria-label="Namespace filter"></select></label>
+    <button class="search" id="searchBtn"><span>Search objects, AWS, pages</span><span class="kbd">⌘K</span></button>
+    <div class="spacer"></div>
+    <span class="sync" id="sync"><i></i>LIVE</span>
+    <span class="clock" id="clock"></span>
+    <button class="btn" id="termBtn">Terminal <span class="kbd">⌃`</span></button>
+  </header>
+  <nav class="rail" id="rail" aria-label="Sections"></nav>
+  <main class="main" id="main">
+    <div class="page" id="page"></div>
+    <section class="drawer" id="drawer" aria-label="Terminal">
+      <div class="grip" id="grip" title="Drag to resize"></div>
+      <div class="ttabs" id="ttabs"></div>
+      <div class="tbody" id="tbody"><div class="tout" id="tout"></div><div class="tline"><span class="p" id="tprompt"></span><input id="tin" spellcheck="false" autocomplete="off" aria-label="Terminal input"></div></div>
+    </section>
+  </main>
+</div>
+<div class="ov" id="searchOv"><div class="dlg"><div class="sq"><span class="lbl">Find</span><input id="sq" placeholder="pod, service, ALB, certificate, page" autocomplete="off" spellcheck="false"><span class="kbd">esc</span></div>
+  <div class="sres" id="sres"></div><div class="sfoot"><span>↑↓ move</span><span>⏎ open</span><span>objects open in the chain</span></div></div></div>
+<div class="ov" id="addOv"><div class="dlg" style="width:820px" id="addDlg"></div></div>
+<div class="ov" id="adminOv" style="padding-top:18vh"><div class="dlg admin">
+  <img src="../../resources/icon.png" alt=""><h3>Goldfish wants to make changes.</h3><p>Enter your password to allow this.</p>
+  <p class="mono" id="adminCmd" style="font-size:11px;color:var(--bone-2);margin-top:10px;word-break:break-all"></p>
+  <input type="password" id="adminPw" placeholder="Password" aria-label="Password">
+  <p style="font-size:10.5px;margin-top:10px">Prototype of the macOS authorization prompt. The native app hands this to macOS, and Goldfish never receives the password.</p>
+  <div class="row"><button class="btn" id="adminNo">Cancel</button><button class="btn pri" id="adminOk">OK</button></div></div></div>
+<div class="menu" id="ctxMenu" role="menu" hidden></div>
+<div class="toast" id="toast" role="status"></div>
+<script src="data.js"></script>
+<script src="topology.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
