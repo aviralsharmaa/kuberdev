@@ -8,6 +8,25 @@ The app shows a release's lines in its update notice, so each one is a short sen
 changed for the person using it. Changes that are merged but not yet released wait in
 [changes/](changes/README.md).
 
+## [0.11.0] - 2026-12-11
+
+### Added
+
+- Runs on Intel Macs as well as Apple silicon, from one download.
+- Each issue quotes Kubernetes or AWS: the reason, container, exit code and what it means, the message and recent warnings.
+- Pending pods, workloads with nothing ready and NotReady nodes are reported as issues.
+- Where the chain ends, the card says why; rows that are not on the chain say NOT LINKED and why.
+- A setup guide on first launch checks for kubectl and a kubeconfig, then covers kubeconfig files, Teleport, and EKS, GKE or AKS.
+
+### Fixed
+
+- kubectl exec plugins such as aws, tsh and gke-gcloud-auth-plugin are found when Kuberdev is opened from Finder.
+- Run buttons run their command in the terminal; before, they only printed it.
+
+### Removed
+
+- The old Add Cluster dialog is gone: + Add cluster now opens the setup guide.
+
 ## [0.10.0] - 2026-12-11
 
 ### Added
@@ -42,6 +61,7 @@ changed for the person using it. Changes that are merged but not yet released wa
 - Long names no longer run out of cards, tables and the top bar.
 - A crash in the topology view.
 
+[0.11.0]: https://github.com/aviralsharmaa/kuberdev/releases/tag/v0.11.0
 [0.10.0]: https://github.com/aviralsharmaa/kuberdev/releases/tag/v0.10.0
 [0.9.1]: https://github.com/aviralsharmaa/kuberdev/releases/tag/v0.9.1
 [0.9.0]: https://github.com/aviralsharmaa/kuberdev/releases/tag/v0.9.0

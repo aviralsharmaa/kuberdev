@@ -55,11 +55,11 @@
 
 <section class="hero" id="top">
   <div class="hero-copy">
-    <p class="crumb">00 / <em data-live="version">Kuberdev 0.10.0</em> · macOS</p>
+    <p class="crumb">00 / <em data-live="version">Kuberdev 0.11.0</em> · macOS</p>
     <h1>Kubernetes and its AWS edge, <span>one hop at a time.</span></h1>
     <p class="lead">A native macOS workspace written in Zig. It reads your cluster, follows every request from namespace to DNS, and points at the hop that is broken.</p>
     <div class="cta">
-      <a class="btn primary" data-live="dmg" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.10.0/Kuberdev-0.10.0-arm64.dmg">Download for Mac <small data-live="size">2.8 MB</small></a>
+      <a class="btn primary" data-live="dmg" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.11.0/Kuberdev-0.11.0.dmg">Download for Mac <small data-live="size">2.8 MB</small></a>
       <a class="btn" href="#install">How to install</a>
     </div>
     <ul class="facts">
@@ -209,11 +209,29 @@
   </header>
   <div class="updates">
     <!-- changelog:start -->
-    <div class="notice" role="img" aria-label="The update notice as the app shows it, for Kuberdev 0.10.0">
+    <div class="notice" role="img" aria-label="The update notice as the app shows it, for Kuberdev 0.11.0">
       <p class="notice-head"><span>Update available</span><span>released 2026-12-11</span></p>
       <div class="notice-body">
-        <p class="notice-title">Kuberdev 0.10.0</p>
+        <p class="notice-title">Kuberdev 0.11.0</p>
         <p class="label">What changed</p>
+        <ul>
+          <li>Runs on Intel Macs as well as Apple silicon, from one download.</li>
+          <li>Each issue quotes Kubernetes or AWS: the reason, container, exit code and what it means, the message and recent warnings.</li>
+          <li>Pending pods, workloads with nothing ready and NotReady nodes are reported as issues.</li>
+          <li>Where the chain ends, the card says why; rows that are not on the chain say NOT LINKED and why.</li>
+          <li>A setup guide on first launch checks for kubectl and a kubeconfig, then covers kubeconfig files, Teleport, and EKS, GKE or AKS.</li>
+          <li>kubectl exec plugins such as aws, tsh and gke-gcloud-auth-plugin are found when Kuberdev is opened from Finder.</li>
+          <li>Run buttons run their command in the terminal; before, they only printed it.</li>
+          <li>The old Add Cluster dialog is gone: + Add cluster now opens the setup guide.</li>
+        </ul>
+      </div>
+      <p class="notice-foot"><span>Kuberdev restarts when it is done.</span><b>Later</b><b class="go">Install and restart</b></p>
+    </div>
+    <div class="log">
+      <p class="label">Earlier releases</p>
+      <article>
+        <h3>0.10.0 <time datetime="2026-12-11">2026-12-11</time></h3>
+        <p class="label">Added</p>
         <ul>
           <li>Kuberdev checks for a new version when it starts and shows what changed in it.</li>
           <li>Install and restart downloads the new version, replaces the app and starts it again.</li>
@@ -221,11 +239,7 @@
           <li>Settings shows the installed version, a button to check now and a switch for the automatic check.</li>
           <li>A copy that cannot replace itself opens the release page instead.</li>
         </ul>
-      </div>
-      <p class="notice-foot"><span>Kuberdev restarts when it is done.</span><b>Later</b><b class="go">Install and restart</b></p>
-    </div>
-    <div class="log">
-      <p class="label">Earlier releases</p>
+      </article>
       <article>
         <h3>0.9.1 <time datetime="2026-12-11">2026-12-11</time></h3>
         <p class="label">Fixed</p>
@@ -272,8 +286,8 @@
     <li>
       <h3>Download and drag</h3>
       <p>Open the DMG and drag Kuberdev onto Applications.</p>
-      <a class="btn primary" data-live="dmg" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.10.0/Kuberdev-0.10.0-arm64.dmg"><span data-live="dmg-name">Kuberdev-0.10.0-arm64.dmg</span> <small data-live="size">2.8 MB</small></a>
-      <p class="muted">SHA-256 <code class="wrap" data-live="sha256">1d451cce54daf43fb7bb547dee1901ef105f57d1eb86845706e1e1755f83c027</code></p>
+      <a class="btn primary" data-live="dmg" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.11.0/Kuberdev-0.11.0.dmg"><span data-live="dmg-name">Kuberdev-0.11.0.dmg</span> <small data-live="size">2.8 MB</small></a>
+      <p class="muted">SHA-256 <code class="wrap" data-live="sha256">published with the release</code></p>
     </li>
     <li>
       <h3>Allow the first launch</h3>
@@ -297,7 +311,7 @@
 </main>
 
 <footer class="foot">
-  <p><img src="assets/icons/06-gada-prompt.png" width="18" height="18" alt=""> <span data-live="version">Kuberdev 0.10.0</span></p>
+  <p><img src="assets/icons/06-gada-prompt.png" width="18" height="18" alt=""> <span data-live="version">Kuberdev 0.11.0</span></p>
   <nav aria-label="Links">
     <a href="https://github.com/aviralsharmaa/kuberdev">Source</a>
     <a href="https://github.com/aviralsharmaa/kuberdev/releases">Releases</a>
