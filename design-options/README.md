@@ -1,5 +1,15 @@
 # Goldfish design directions
 
+## Interactive review
+
+Open [`index.html`](index.html) directly in a browser. It works without a server or network connection:
+
+```bash
+open design-options/index.html
+```
+
+The page provides full-size comparison, option selection stored in the browser, an Overview/system-board viewer, zoom controls, token links, and the functional acceptance summary.
+
 These artifacts redesign the same Goldfish product and data model in four distinct ways. They are selection artifacts only. The production UI is not switched to any option until one direction is approved.
 
 ## Start here

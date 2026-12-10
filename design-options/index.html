@@ -1,0 +1,831 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Goldfish · Design Direction Review</title>
+  <style>
+    :root {
+      --canvas: #050914;
+      --surface: #0d172a;
+      --surface-2: #12213b;
+      --surface-3: #172b4d;
+      --border: #29436f;
+      --text: #f8fafc;
+      --muted: #9bacbf;
+      --orange: #ff7a1a;
+      --orange-2: #fb923c;
+      --navy: #102458;
+      --good: #39d39f;
+      --warning: #ffc857;
+      --critical: #ff5d69;
+      --shadow: 0 24px 80px rgba(0, 0, 0, .32);
+      --radius: 18px;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      min-width: 320px;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 15% -10%, rgba(30, 58, 138, .52), transparent 32rem),
+        radial-gradient(circle at 95% 8%, rgba(249, 115, 22, .10), transparent 24rem),
+        var(--canvas);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
+      line-height: 1.5;
+    }
+
+    button, input { font: inherit; }
+    button { color: inherit; }
+    a { color: inherit; }
+
+    .shell {
+      width: min(1580px, calc(100% - 40px));
+      margin: 0 auto;
+    }
+
+    .masthead {
+      position: sticky;
+      z-index: 20;
+      top: 0;
+      border-bottom: 1px solid rgba(148, 163, 184, .15);
+      background: rgba(5, 9, 20, .86);
+      backdrop-filter: blur(20px) saturate(135%);
+    }
+
+    .masthead-inner {
+      min-height: 76px;
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 220px;
+      text-decoration: none;
+    }
+
+    .brand img {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
+    }
+
+    .brand strong {
+      display: block;
+      font-size: 19px;
+      letter-spacing: -.02em;
+    }
+
+    .brand span {
+      display: block;
+      color: var(--orange);
+      font-size: 11px;
+      font-weight: 750;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .masthead nav {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto;
+    }
+
+    .masthead nav a {
+      padding: 9px 12px;
+      border-radius: 9px;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 650;
+      text-decoration: none;
+    }
+
+    .masthead nav a:hover,
+    .masthead nav a:focus-visible {
+      color: var(--text);
+      background: var(--surface-2);
+      outline: none;
+    }
+
+    .selection-chip {
+      min-width: 176px;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 12px;
+      text-align: center;
+    }
+
+    .selection-chip[data-selected="true"] {
+      border-color: rgba(249, 115, 22, .65);
+      color: #ffd6b9;
+      background: rgba(249, 115, 22, .10);
+    }
+
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 440px;
+      gap: 48px;
+      align-items: center;
+      min-height: 560px;
+      padding: 72px 0 56px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 10px;
+      border: 1px solid rgba(249, 115, 22, .35);
+      border-radius: 999px;
+      color: #ffbd8a;
+      background: rgba(249, 115, 22, .08);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .09em;
+      text-transform: uppercase;
+    }
+
+    .eyebrow::before {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--orange);
+      content: "";
+      box-shadow: 0 0 16px var(--orange);
+    }
+
+    h1 {
+      max-width: 820px;
+      margin: 22px 0 18px;
+      font-size: clamp(44px, 6vw, 82px);
+      line-height: .98;
+      letter-spacing: -.055em;
+    }
+
+    h1 em {
+      color: var(--orange);
+      font-style: normal;
+    }
+
+    .hero-copy > p {
+      max-width: 760px;
+      margin: 0;
+      color: var(--muted);
+      font-size: clamp(17px, 2vw, 21px);
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 30px;
+    }
+
+    .button {
+      display: inline-flex;
+      min-height: 44px;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 0 17px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface-2);
+      color: var(--text);
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 750;
+      text-decoration: none;
+      transition: transform .15s ease, background .15s ease, border-color .15s ease;
+    }
+
+    .button:hover { transform: translateY(-1px); border-color: #49699e; }
+    .button.primary { border-color: transparent; color: #08101f; background: var(--orange); }
+    .button.primary:hover { background: var(--orange-2); }
+    .button.ghost { background: transparent; }
+
+    .wordmark-card {
+      position: relative;
+      min-height: 330px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 28px;
+      background: linear-gradient(145deg, #0d2342, #08142a);
+      box-shadow: var(--shadow);
+    }
+
+    .wordmark-card::before {
+      position: absolute;
+      inset: -30% 20% 35% -15%;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(249, 115, 22, .24), transparent 65%);
+      content: "";
+    }
+
+    .wordmark-card img {
+      position: absolute;
+      z-index: 1;
+      width: 68%;
+      max-width: 270px;
+      left: 50%;
+      top: 43%;
+      transform: translate(-50%, -50%);
+      filter: drop-shadow(0 22px 30px rgba(0, 0, 0, .34));
+    }
+
+    .wordmark-card p {
+      position: absolute;
+      z-index: 2;
+      right: 28px;
+      bottom: 24px;
+      left: 28px;
+      margin: 0;
+      color: #c7d2e4;
+      font-size: 13px;
+      text-align: center;
+    }
+
+    .section {
+      padding: 72px 0;
+      border-top: 1px solid rgba(148, 163, 184, .12);
+      scroll-margin-top: 74px;
+    }
+
+    .section-heading {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 24px;
+      margin-bottom: 28px;
+    }
+
+    .section-heading h2 {
+      margin: 0 0 7px;
+      font-size: clamp(28px, 4vw, 44px);
+      line-height: 1.05;
+      letter-spacing: -.035em;
+    }
+
+    .section-heading p {
+      max-width: 720px;
+      margin: 0;
+      color: var(--muted);
+    }
+
+    .comparison {
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+
+    .comparison img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .option-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 22px;
+    }
+
+    .option-card {
+      display: flex;
+      min-width: 0;
+      flex-direction: column;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: linear-gradient(160deg, var(--surface-2), var(--surface));
+      box-shadow: 0 14px 42px rgba(0, 0, 0, .20);
+      transition: transform .18s ease, border-color .18s ease;
+    }
+
+    .option-card:hover { transform: translateY(-3px); border-color: #46689f; }
+    .option-card.selected { border-color: var(--orange); box-shadow: 0 0 0 1px var(--orange), 0 18px 58px rgba(249, 115, 22, .12); }
+
+    .option-preview {
+      position: relative;
+      aspect-ratio: 16 / 10;
+      overflow: hidden;
+      border-bottom: 1px solid var(--border);
+      background: #050914;
+    }
+
+    .option-preview img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .option-number {
+      position: absolute;
+      left: 16px;
+      top: 16px;
+      display: grid;
+      width: 38px;
+      height: 38px;
+      place-items: center;
+      border-radius: 10px;
+      color: #07111f;
+      background: var(--orange);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, .30);
+      font-size: 12px;
+      font-weight: 900;
+    }
+
+    .option-body { display: flex; flex: 1; flex-direction: column; padding: 22px; }
+    .option-body h3 { margin: 0; font-size: 23px; letter-spacing: -.025em; }
+    .option-body > p { margin: 7px 0 18px; color: var(--muted); }
+
+    .tags { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 18px; }
+    .tag { padding: 5px 8px; border-radius: 999px; color: #bdd0ec; background: #172b4d; font-size: 10px; font-weight: 750; }
+
+    .option-meta {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 18px;
+      margin: 0 0 20px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .option-meta dt { color: #dce6f5; font-weight: 700; }
+    .option-meta dd { margin: 0; }
+
+    .option-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: auto; }
+    .option-actions .button { flex: 1; min-width: 130px; }
+
+    .detail-viewer {
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      background: var(--surface);
+    }
+
+    .viewer-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      padding: 14px;
+      border-bottom: 1px solid var(--border);
+      background: #0b1527;
+    }
+
+    .viewer-toolbar button {
+      padding: 8px 12px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 750;
+    }
+
+    .viewer-toolbar button.active { border-color: var(--border); color: var(--text); background: var(--surface-2); }
+    .viewer-toolbar .spacer { flex: 1; }
+
+    .zoom-control { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; }
+    .zoom-control input { accent-color: var(--orange); }
+
+    .viewer-canvas {
+      min-height: 600px;
+      overflow: auto;
+      padding: 22px;
+      background:
+        linear-gradient(45deg, #0a1120 25%, transparent 25%),
+        linear-gradient(-45deg, #0a1120 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #0a1120 75%),
+        linear-gradient(-45deg, transparent 75%, #0a1120 75%),
+        #070c16;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+      background-size: 16px 16px;
+    }
+
+    .viewer-canvas img {
+      display: block;
+      width: 100%;
+      max-width: none;
+      height: auto;
+      margin: 0 auto;
+      border: 1px solid #263653;
+      border-radius: 10px;
+      box-shadow: 0 20px 70px rgba(0, 0, 0, .35);
+      transform-origin: top center;
+    }
+
+    .matrix-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 16px; }
+    table { width: 100%; border-collapse: collapse; background: var(--surface); font-size: 13px; }
+    th, td { padding: 15px 17px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+    th { color: var(--muted); background: #0b1527; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
+    tbody tr:last-child td { border-bottom: 0; }
+    tbody tr:hover td { background: var(--surface-2); }
+    .score { color: #ffbd8a; font-family: "SF Mono", Menlo, monospace; }
+
+    .acceptance {
+      display: grid;
+      grid-template-columns: 360px minmax(0, 1fr);
+      gap: 24px;
+      padding: 24px;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      background: var(--surface);
+    }
+
+    .acceptance h3 { margin: 0 0 9px; font-size: 22px; }
+    .acceptance p { margin: 0; color: var(--muted); }
+    .acceptance ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 28px; margin: 0; padding: 0; list-style: none; }
+    .acceptance li { position: relative; padding-left: 22px; color: #c7d2e4; font-size: 13px; }
+    .acceptance li::before { position: absolute; left: 0; color: var(--good); content: "✓"; font-weight: 900; }
+
+    .decision {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 24px;
+      align-items: center;
+      padding: 30px;
+      border: 1px solid rgba(249, 115, 22, .45);
+      border-radius: 20px;
+      background: linear-gradient(135deg, rgba(249,115,22,.12), rgba(30,58,138,.18));
+    }
+
+    .decision h2 { margin: 0 0 7px; font-size: 28px; }
+    .decision p { margin: 0; color: #c0ccdd; }
+    .decision-output { min-width: 300px; color: #ffcfaa; text-align: right; font-size: 14px; font-weight: 750; }
+
+    footer { padding: 38px 0 64px; color: var(--muted); font-size: 12px; }
+
+    dialog {
+      width: min(1120px, calc(100% - 36px));
+      max-height: calc(100vh - 40px);
+      padding: 0;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      color: var(--text);
+      background: var(--surface);
+      box-shadow: 0 32px 120px rgba(0, 0, 0, .6);
+    }
+
+    dialog::backdrop { background: rgba(1, 4, 12, .82); backdrop-filter: blur(8px); }
+    .dialog-bar { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+    .dialog-bar strong { flex: 1; }
+    .dialog-bar button { width: 34px; height: 34px; border: 0; border-radius: 8px; color: var(--text); background: var(--surface-2); cursor: pointer; }
+    .dialog-content { max-height: calc(100vh - 110px); overflow: auto; padding: 18px; }
+    .dialog-content img { display: block; width: 100%; height: auto; border-radius: 10px; }
+
+    @media (max-width: 1050px) {
+      .hero { grid-template-columns: 1fr; }
+      .wordmark-card { min-height: 280px; }
+      .option-grid { grid-template-columns: 1fr; }
+      .acceptance { grid-template-columns: 1fr; }
+      .decision { grid-template-columns: 1fr; }
+      .decision-output { min-width: 0; text-align: left; }
+      .masthead nav { display: none; }
+    }
+
+    @media (max-width: 680px) {
+      .shell { width: min(100% - 24px, 1580px); }
+      .masthead-inner { min-height: 66px; }
+      .brand { min-width: 0; }
+      .brand div { display: none; }
+      .selection-chip { margin-left: auto; min-width: 0; max-width: 210px; }
+      .hero { min-height: 0; padding-top: 52px; }
+      h1 { font-size: 44px; }
+      .section { padding: 52px 0; }
+      .section-heading { align-items: start; flex-direction: column; }
+      .acceptance ul { grid-template-columns: 1fr; }
+      .option-actions .button { flex-basis: 100%; }
+      .viewer-canvas { min-height: 360px; padding: 10px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell masthead-inner">
+      <a class="brand" href="#top" aria-label="Goldfish design review home">
+        <img src="../resources/icon.png" alt="Goldfish monster logo">
+        <div><strong>goldfish</strong><span>design review</span></div>
+      </a>
+      <nav aria-label="Review navigation">
+        <a href="#compare">Compare</a>
+        <a href="#directions">Directions</a>
+        <a href="#inspect">Inspect</a>
+        <a href="#acceptance">Functionality</a>
+      </nav>
+      <div id="selectionChip" class="selection-chip" aria-live="polite">No direction selected</div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="shell hero">
+      <div class="hero-copy">
+        <span class="eyebrow">Selection artifact · production UI unchanged</span>
+        <h1>Choose a system before we rebuild <em>Goldfish</em>.</h1>
+        <p>Four complete interface directions use the same product, navigation, and operational data. Compare layout and behavior instead of choosing from isolated colors.</p>
+        <div class="hero-actions">
+          <a class="button primary" href="#directions">Review four options</a>
+          <a class="button" href="#inspect">Open large viewer</a>
+          <a class="button ghost" href="FUNCTIONAL-ACCEPTANCE.md">Functional checklist</a>
+        </div>
+      </div>
+      <div class="wordmark-card" aria-label="Goldfish brand mark">
+        <img src="../resources/icon.png" alt="Goldfish monster app icon">
+        <p>3-second memory. same as your log retention.</p>
+      </div>
+    </section>
+
+    <section id="compare" class="section">
+      <div class="shell">
+        <div class="section-heading">
+          <div>
+            <h2>Compare at a glance</h2>
+            <p>Every mockup uses the same production context, metrics, warnings, and terminal concept.</p>
+          </div>
+          <button class="button" type="button" data-open-image="00-all-directions.png" data-title="All Goldfish design directions">Open full size</button>
+        </div>
+        <button class="comparison" type="button" data-open-image="00-all-directions.png" data-title="All Goldfish design directions" aria-label="Open comparison sheet full size">
+          <img src="00-all-directions.png" alt="Four Goldfish overview design directions">
+        </button>
+      </div>
+    </section>
+
+    <section id="directions" class="section">
+      <div class="shell">
+        <div class="section-heading">
+          <div>
+            <h2>Four directions</h2>
+            <p>Selecting here saves only in this browser. It does not alter the application or repository.</p>
+          </div>
+        </div>
+
+        <div class="option-grid">
+          <article class="option-card" data-option="01" data-name="Sonar Native">
+            <div class="option-preview">
+              <img src="01-sonar-native-overview.png" alt="Sonar Native Goldfish overview">
+              <span class="option-number">01</span>
+            </div>
+            <div class="option-body">
+              <h3>Sonar Native</h3>
+              <p>Calm, medium-density, and closest to a polished native macOS operations product.</p>
+              <div class="tags"><span class="tag">Recommended</span><span class="tag">Medium density</span><span class="tag">Daily operations</span></div>
+              <dl class="option-meta"><div><dt>Strength</dt><dd>Balanced hierarchy</dd></div><div><dt>Trade-off</dt><dd>Less brand-heavy</dd></div></dl>
+              <div class="option-actions">
+                <button class="button" type="button" data-open-image="01-sonar-native-system.png" data-title="01 · Sonar Native design system">System board</button>
+                <button class="button" type="button" data-inspect="01">Inspect</button>
+                <button class="button primary choose" type="button">Choose 01</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="option-card" data-option="02" data-name="Reef Cards">
+            <div class="option-preview">
+              <img src="02-reef-cards-overview.png" alt="Reef Cards Goldfish overview">
+              <span class="option-number">02</span>
+            </div>
+            <div class="option-body">
+              <h3>Reef Cards</h3>
+              <p>Brand-forward cards, friendly explanations, and strong visual identity for mixed-experience teams.</p>
+              <div class="tags"><span class="tag">Strong brand</span><span class="tag">Friendly guidance</span><span class="tag">Onboarding</span></div>
+              <dl class="option-meta"><div><dt>Strength</dt><dd>Clear product story</dd></div><div><dt>Trade-off</dt><dd>Fewer rows visible</dd></div></dl>
+              <div class="option-actions">
+                <button class="button" type="button" data-open-image="02-reef-cards-system.png" data-title="02 · Reef Cards design system">System board</button>
+                <button class="button" type="button" data-inspect="02">Inspect</button>
+                <button class="button primary choose" type="button">Choose 02</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="option-card" data-option="03" data-name="Abyss Ops">
+            <div class="option-preview">
+              <img src="03-abyss-ops-overview.png" alt="Abyss Ops Goldfish overview">
+              <span class="option-number">03</span>
+            </div>
+            <div class="option-body">
+              <h3>Abyss Ops</h3>
+              <p>A dense, keyboard-first console with live events, compact tables, and an always-near terminal.</p>
+              <div class="tags"><span class="tag">Maximum density</span><span class="tag">Expert operators</span><span class="tag">Incidents</span></div>
+              <dl class="option-meta"><div><dt>Strength</dt><dd>Fast incident work</dd></div><div><dt>Trade-off</dt><dd>Highest learning curve</dd></div></dl>
+              <div class="option-actions">
+                <button class="button" type="button" data-open-image="03-abyss-ops-system.png" data-title="03 · Abyss Ops design system">System board</button>
+                <button class="button" type="button" data-inspect="03">Inspect</button>
+                <button class="button primary choose" type="button">Choose 03</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="option-card" data-option="04" data-name="Tide Light">
+            <div class="option-preview">
+              <img src="04-tide-light-overview.png" alt="Tide Light Goldfish overview">
+              <span class="option-number">04</span>
+            </div>
+            <div class="option-body">
+              <h3>Tide Light</h3>
+              <p>A spacious native-light direction with low visual noise, trend emphasis, and strong scanability.</p>
+              <div class="tags"><span class="tag">Light appearance</span><span class="tag">Accessibility</span><span class="tag">Review mode</span></div>
+              <dl class="option-meta"><div><dt>Strength</dt><dd>Easy scanning</dd></div><div><dt>Trade-off</dt><dd>Less incident-oriented</dd></div></dl>
+              <div class="option-actions">
+                <button class="button" type="button" data-open-image="04-tide-light-system.png" data-title="04 · Tide Light design system">System board</button>
+                <button class="button" type="button" data-inspect="04">Inspect</button>
+                <button class="button primary choose" type="button">Choose 04</button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="inspect" class="section">
+      <div class="shell">
+        <div class="section-heading">
+          <div>
+            <h2>Large viewer</h2>
+            <p>Switch between Overview and design-system boards, then zoom to inspect spacing and density.</p>
+          </div>
+        </div>
+        <div class="detail-viewer">
+          <div class="viewer-toolbar">
+            <button class="viewer-option active" type="button" data-view-option="01">01 Sonar</button>
+            <button class="viewer-option" type="button" data-view-option="02">02 Reef</button>
+            <button class="viewer-option" type="button" data-view-option="03">03 Abyss</button>
+            <button class="viewer-option" type="button" data-view-option="04">04 Tide</button>
+            <span class="spacer"></span>
+            <button class="viewer-mode active" type="button" data-view-mode="overview">Overview</button>
+            <button class="viewer-mode" type="button" data-view-mode="system">System board</button>
+            <label class="zoom-control">Zoom <input id="zoom" type="range" min="50" max="140" value="100" step="5"><span id="zoomValue">100%</span></label>
+          </div>
+          <div class="viewer-canvas">
+            <img id="viewerImage" src="01-sonar-native-overview.png" alt="Selected Goldfish design artifact">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="shell">
+        <div class="section-heading">
+          <div>
+            <h2>Decision matrix</h2>
+            <p>The scores express intended product behavior, not visual quality.</p>
+          </div>
+        </div>
+        <div class="matrix-wrap">
+          <table>
+            <thead><tr><th>Direction</th><th>Density</th><th>Learnability</th><th>Goldfish identity</th><th>Incident response</th><th>Native macOS feel</th><th>Token file</th></tr></thead>
+            <tbody>
+              <tr><td>01 Sonar Native</td><td class="score">4/5</td><td class="score">4/5</td><td class="score">3/5</td><td class="score">4/5</td><td class="score">5/5</td><td><a href="tokens/01-sonar-native.json">JSON</a></td></tr>
+              <tr><td>02 Reef Cards</td><td class="score">3/5</td><td class="score">5/5</td><td class="score">5/5</td><td class="score">3/5</td><td class="score">4/5</td><td><a href="tokens/02-reef-cards.json">JSON</a></td></tr>
+              <tr><td>03 Abyss Ops</td><td class="score">5/5</td><td class="score">2/5</td><td class="score">3/5</td><td class="score">5/5</td><td class="score">3/5</td><td><a href="tokens/03-abyss-ops.json">JSON</a></td></tr>
+              <tr><td>04 Tide Light</td><td class="score">3/5</td><td class="score">5/5</td><td class="score">3/5</td><td class="score">2/5</td><td class="score">5/5</td><td><a href="tokens/04-tide-light.json">JSON</a></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="acceptance" class="section">
+      <div class="shell">
+        <div class="acceptance">
+          <div><h3>Visual approval is not enough.</h3><p>The selected design must pass a functional rebuild. The current interface is not considered fixed merely because its colors and cards change.</p></div>
+          <ul>
+            <li>Every page and filter works</li>
+            <li>No clipping at 1080×700</li>
+            <li>Context and refresh stay synchronized</li>
+            <li>Kubernetes and AWS errors stay specific</li>
+            <li>Details open, close, and navigate correctly</li>
+            <li>Terminal tabs and resizing work</li>
+            <li>Empty/loading/error states remain stable</li>
+            <li>Packaged app and DMG pass checks</li>
+          </ul>
+        </div>
+        <div style="height: 22px"></div>
+        <div class="decision">
+          <div><h2>Your selected direction</h2><p>Choose from any card above. The selection is stored only in this browser. Send the option number back for implementation.</p></div>
+          <div id="decisionOutput" class="decision-output">Nothing selected yet</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer><div class="shell">Goldfish design review · static artifact · not included in the macOS application bundle</div></footer>
+
+  <dialog id="imageDialog">
+    <div class="dialog-bar"><strong id="dialogTitle">Artifact</strong><button type="button" id="closeDialog" aria-label="Close">×</button></div>
+    <div class="dialog-content"><img id="dialogImage" alt="Goldfish design artifact"></div>
+  </dialog>
+
+  <script>
+    (() => {
+      const options = {
+        '01': { slug: 'sonar-native', name: 'Sonar Native' },
+        '02': { slug: 'reef-cards', name: 'Reef Cards' },
+        '03': { slug: 'abyss-ops', name: 'Abyss Ops' },
+        '04': { slug: 'tide-light', name: 'Tide Light' }
+      };
+
+      const chip = document.getElementById('selectionChip');
+      const output = document.getElementById('decisionOutput');
+      const cards = [...document.querySelectorAll('.option-card')];
+      const viewerImage = document.getElementById('viewerImage');
+      const zoom = document.getElementById('zoom');
+      const zoomValue = document.getElementById('zoomValue');
+      let viewOption = '01';
+      let viewMode = 'overview';
+
+      function applySelection(id) {
+        const item = options[id];
+        cards.forEach(card => card.classList.toggle('selected', card.dataset.option === id));
+        if (!item) {
+          chip.textContent = 'No direction selected';
+          chip.dataset.selected = 'false';
+          output.textContent = 'Nothing selected yet';
+          return;
+        }
+        try { localStorage.setItem('goldfish-design-direction', id); } catch (_) { /* local file privacy mode */ }
+        chip.textContent = `Selected: ${id} ${item.name}`;
+        chip.dataset.selected = 'true';
+        output.textContent = `${id} · ${item.name}`;
+      }
+
+      function updateViewer() {
+        const item = options[viewOption];
+        viewerImage.src = `${viewOption}-${item.slug}-${viewMode}.png`;
+        viewerImage.alt = `${viewOption} ${item.name} ${viewMode} artifact`;
+        document.querySelectorAll('.viewer-option').forEach(button => button.classList.toggle('active', button.dataset.viewOption === viewOption));
+        document.querySelectorAll('.viewer-mode').forEach(button => button.classList.toggle('active', button.dataset.viewMode === viewMode));
+      }
+
+      cards.forEach(card => {
+        card.querySelector('.choose').addEventListener('click', () => applySelection(card.dataset.option));
+      });
+
+      document.querySelectorAll('[data-inspect]').forEach(button => {
+        button.addEventListener('click', () => {
+          viewOption = button.dataset.inspect;
+          viewMode = 'overview';
+          updateViewer();
+          document.getElementById('inspect').scrollIntoView({ behavior: 'smooth' });
+        });
+      });
+
+      document.querySelectorAll('.viewer-option').forEach(button => button.addEventListener('click', () => {
+        viewOption = button.dataset.viewOption;
+        updateViewer();
+      }));
+
+      document.querySelectorAll('.viewer-mode').forEach(button => button.addEventListener('click', () => {
+        viewMode = button.dataset.viewMode;
+        updateViewer();
+      }));
+
+      zoom.addEventListener('input', () => {
+        zoomValue.textContent = `${zoom.value}%`;
+        viewerImage.style.width = `${zoom.value}%`;
+      });
+
+      const dialog = document.getElementById('imageDialog');
+      const dialogImage = document.getElementById('dialogImage');
+      const dialogTitle = document.getElementById('dialogTitle');
+      document.querySelectorAll('[data-open-image]').forEach(element => element.addEventListener('click', () => {
+        dialogImage.src = element.dataset.openImage;
+        dialogTitle.textContent = element.dataset.title || 'Goldfish design artifact';
+        dialog.showModal();
+      }));
+      document.getElementById('closeDialog').addEventListener('click', () => dialog.close());
+      dialog.addEventListener('click', event => {
+        if (event.target === dialog) dialog.close();
+      });
+
+      let saved = null;
+      try { saved = localStorage.getItem('goldfish-design-direction'); } catch (_) { /* local file privacy mode */ }
+      applySelection(options[saved] ? saved : null);
+      updateViewer();
+    })();
+  </script>
+</body>
+</html>
