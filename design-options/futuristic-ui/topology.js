@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const GF = window.GF;
-  const W = 168, H = 58, COL = 212, ROW = 74;
+  const W = 192, H = 58, COL = 236, ROW = 74, SW = 64;
   const RANK = { ok: 0, unk: 1, warn: 2, crit: 3 };
   const worst = (...a) => a.reduce((m, s) => (RANK[s] > RANK[m] ? s : m), 'ok');
   const pct = (v) => (v >= 90 ? 'crit' : v >= 75 ? 'warn' : 'ok');
@@ -13,9 +13,9 @@
   const KIND = { TargetGroup: 'Target group', ListenerRule: 'Listener rule', Route53: 'Route 53', ACM: 'ACM cert' };
   const kindL = (k) => KIND[k] || k;
   const STAGES = [
-    { k: 'ns', l: 'Namespace' }, { k: 'wl', l: 'Workload' }, { k: 'pod', l: 'Pods' }, { k: 'svc', l: 'Service' },
-    { k: 'eps', l: 'Endpoints' }, { k: 'ing', l: 'Ingress' }, { k: 'tg', l: 'Target group' }, { k: 'rule', l: 'Listener rule' },
-    { k: 'alb', l: 'Load balancer' }, { k: 'dns', l: 'Route 53' }, { k: 'node', l: 'Node' }, { k: 'net', l: 'Subnet · VPC' },
+    { k: 'ns', l: 'Namespace', ic: 'Namespace' }, { k: 'wl', l: 'Workload', ic: 'Deployment' }, { k: 'pod', l: 'Pods', ic: 'Pod' }, { k: 'svc', l: 'Service', ic: 'Service' },
+    { k: 'eps', l: 'Endpoints', ic: 'EndpointSlice' }, { k: 'ing', l: 'Ingress', ic: 'Ingress' }, { k: 'tg', l: 'Target group', ic: 'TargetGroup' }, { k: 'rule', l: 'Listener rule', ic: 'ListenerRule' },
+    { k: 'alb', l: 'Load balancer', ic: 'ALB' }, { k: 'dns', l: 'Route 53', ic: 'Route53' }, { k: 'node', l: 'Node', ic: 'Node' }, { k: 'net', l: 'Subnet · VPC', ic: 'Subnet' },
   ];
   Object.assign(GF, { worst, pct, esc, pad2, clamp, SEV, kindL, STAGES });
 
@@ -216,7 +216,7 @@
   }
 
   /* ---------- freepad view ---------- */
-  const T = (GF.Topo = { layers: { cfg: true, infra: true, aws: true }, mini: true, hudIss: true, views: {}, v: { x: 0, y: 0, k: 1 }, els: {} });
+  const T = (GF.Topo = { layers: { cfg: true, infra: true, aws: true }, mini: true, hudIss: true, views: {}, v: { x: 0, y: 0, k: 1 }, els: {}, small: {} });
   const el = (id) => document.getElementById(id);
   const LS = {
     get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } },
@@ -237,6 +237,7 @@
     T.c = c; T.scope = o.scope; T.k = c.id + ':' + o.scope;
     const G = (T.G = GF.buildChain(c, o.scope));
     const saved = LS.get(posKey()) || {};
+    T.small = LS.get(smallKey()) || {};
     G.nodes.forEach((n) => { if (saved[n.id]) { n.x = saved[n.id][0]; n.y = saved[n.id][1]; } });
     T.sel = o.focus && G.byId[o.focus] ? o.focus : null; T.edge = null;
     T.issue = o.issue && G.issues.some((i) => i.id === o.issue) ? o.issue : null;
@@ -283,7 +284,7 @@
       const sev = worst(...ns.map((n) => (n.sev === 'unk' ? 'warn' : n.sev))), bad = ns.filter((n) => n.sev !== 'ok').length;
       const hit = path && ns.some((n) => path.has(n.id)), isRoot = root && root.sk === s.k;
       return `<button class="stg ${sev}${hit ? ' hit' : ''}${isRoot ? ' root' : ''}${ns.length ? '' : ' off'}" data-stage="${s.k}" title="Center ${s.l}">
-        <div class="ix"><span>${pad2(i + 1)}</span>${isRoot ? '<em>ROOT</em>' : hit ? '<em style="color:var(--bone-3)">PATH</em>' : ''}</div>
+        <div class="ix"><span class="ixn">${pad2(i + 1)}${GF.icon(s.ic, 'sm')}</span>${isRoot ? '<em>ROOT</em>' : hit ? '<em style="color:var(--bone-3)">PATH</em>' : ''}</div>
         <div class="nm">${s.l}</div><div class="ct">${ns.length}<small class="${bad ? (sev === 'crit' ? 't-crit' : 't-warn') : ''}">${bad ? bad + ' ALERT' : ns.length ? 'OK' : '—'}</small></div></button>`;
     }).join('');
   }
@@ -300,24 +301,35 @@
     const G = T.G, path = pathSet(), iss = curIssue();
     el('nodes').innerHTML = G.nodes.filter(vis).map((n) => {
       const cls = ['n', n.sev, n.scope && 'scope', n.unk && 'unk', n.lane !== 'main' && 'lane', T.sel === n.id && 'sel', path && path.has(n.id) && 'on', iss && iss.root === n.id && 'root'].filter(Boolean).join(' ');
-      const k = (n.lane === 'main' ? pad2(n.col + 1) + ' · ' : n.lane === 'cfg' ? '+ ' : '↓ ') + kindL(n.kind);
-      const full = n.t.length > 22 ? n.t.slice(0, 13) + '…' + n.t.slice(-8) : n.t;
-      const short = n.kind === 'Pod' && n.t.split('-').length > 2 ? '…' + n.t.split('-').slice(-2).join('-') : n.t;
-      return `<div class="${cls}" data-id="${esc(n.id)}" style="left:${n.x}px;top:${n.y}px"><div class="k"><span class="kk">${esc(k)}</span><span class="tag">${esc(n.tag || (n.aws ? 'aws' : n.ns || ''))}</span></div>
-        <div class="t" title="${esc(n.t)}"><span class="fl">${esc(full)}</span><span class="sh">${esc(short)}</span></div><div class="s">${esc(n.s)}</div></div>`;
+      const hop = n.lane === 'main' ? pad2(n.col + 1) : n.lane === 'cfg' ? '+' : '↓', k = (n.lane === 'main' ? hop + ' · ' : hop + ' ') + kindL(n.kind);
+      const short = n.kind === 'Pod' && n.t.split('-').length > 2 ? '…' + n.t.split('-').slice(-2).join('-') : n.t, small = !!T.small[n.id];
+      const tg = `<button class="tg" data-tg="${esc(n.id)}" title="${small ? 'Expand to card' : 'Shrink to icon'} (double-click)" aria-label="${small ? 'Expand' : 'Shrink'} ${esc(n.t)}">${small ? '+' : '−'}</button>`;
+      if (small) {
+        return `<div class="${cls} small" data-id="${esc(n.id)}" style="left:${box(n).x}px;top:${n.y}px" title="${esc(kindL(n.kind))} · ${esc(n.t)} · ${esc(n.s)}">
+          <span class="hop">${hop}</span>${tg}<span class="sic">${GF.icon(n.kind)}</span><span class="sk">${esc(GF.ABBR[n.kind] || kindL(n.kind))}</span><span class="cap">${esc(short)}</span></div>`;
+      }
+      return `<div class="${cls}" data-id="${esc(n.id)}" style="left:${n.x}px;top:${n.y}px"><div class="k"><span class="kk">${esc(k)}</span><span class="tag">${esc(n.tag || (n.aws ? 'aws' : n.ns || ''))}</span>${tg}</div>
+        <div class="row"><span class="av" title="${esc(kindL(n.kind))}">${GF.icon(n.kind)}</span><div class="tx"><div class="t" title="${esc(n.t)}"><span class="fl">${esc(mid(n.t))}</span><span class="sh">${esc(short)}</span></div><div class="s">${esc(n.s)}</div></div></div></div>`;
     }).join('');
     T.els = {};
     el('nodes').querySelectorAll('.n').forEach((d) => { T.els[d.dataset.id] = d; });
     el('pad').classList.toggle('tracing', !!path);
   }
 
+  // Middle ellipsis keeps the unique tail (pod hash, "-service") visible in a card.
+  function mid(t) {
+    if (t.length <= 19) return t;
+    const parts = t.split('-'), tail = parts.length > 2 && (parts.slice(-2).join('-')).length <= 9 ? parts.slice(-2).join('-') : parts.length > 1 ? parts[parts.length - 1].slice(-9) : t.slice(-8);
+    return t.slice(0, Math.max(4, 18 - tail.length)) + '…' + tail;
+  }
+  const box = (n) => (T.small[n.id] ? { x: n.x + (W - SW) / 2, y: n.y, w: SW, h: H } : { x: n.x, y: n.y, w: W, h: H });
   function geo(A, B) {
-    const ax = A.x + W / 2, ay = A.y + H / 2, bx = B.x + W / 2, by = B.y + H / 2, dx = bx - ax, dy = by - ay;
+    const a = box(A), b = box(B), ax = a.x + a.w / 2, ay = a.y + H / 2, bx = b.x + b.w / 2, by = b.y + H / 2, dx = bx - ax, dy = by - ay;
     if (Math.abs(dy) > Math.abs(dx) * 0.8 && Math.abs(dy) > H + 10) {
-      const s = dy > 0 ? 1 : -1, sy = s > 0 ? A.y + H : A.y, ty = s > 0 ? B.y : B.y + H, c = Math.max(28, Math.abs(ty - sy) / 2) * s;
+      const s = dy > 0 ? 1 : -1, sy = s > 0 ? a.y + H : a.y, ty = s > 0 ? b.y : b.y + H, c = Math.max(28, Math.abs(ty - sy) / 2) * s;
       return { d: `M${ax},${sy}C${ax},${sy + c} ${bx},${ty - c} ${bx},${ty}`, mx: (ax + bx) / 2, my: (sy + ty) / 2 };
     }
-    const s = dx >= 0 ? 1 : -1, sx = s > 0 ? A.x + W : A.x, tx = s > 0 ? B.x : B.x + W, c = Math.max(30, Math.abs(tx - sx) / 2) * s;
+    const s = dx >= 0 ? 1 : -1, sx = s > 0 ? a.x + a.w : a.x, tx = s > 0 ? b.x : b.x + b.w, c = Math.max(30, Math.abs(tx - sx) / 2) * s;
     return { d: `M${sx},${ay}C${sx + c},${ay} ${tx - c},${by} ${tx},${by}`, mx: (sx + tx) / 2, my: (ay + by) / 2 };
   }
 
@@ -357,8 +369,8 @@
       <div class="hint"><b>drag</b> nodes or space · <b>⌘-scroll</b>/pinch zoom · <b>F</b> fit · <b>Esc</b> clear</div>` : ''}`;
   }
 
-  const hopBtn = (o, mark, sub) => `<button class="hop ${o.sev}" data-sel="${esc(o.id)}"><span class="hi">${mark}</span><span><div class="hn">${esc(kindL(o.kind))} · ${esc(o.t)}</div><div class="he">${esc(sub)}</div></span></button>`;
-  const head = (lbl, sev) => `<div class="insp-k"><span class="lbl">${lbl}</span><span style="display:flex;gap:6px;align-items:center">${sev ? `<span class="pill ${sev}">${SEV[sev]}</span>` : ''}<button class="btn sm ghost" data-act="close" title="Close (Esc)">✕</button></span></div>`;
+  const hopBtn = (o, mark, sub) => `<button class="hop ${o.sev}" data-sel="${esc(o.id)}"><span class="hi">${mark}</span><span><div class="hn">${GF.icon(o.kind, 'sm')} ${esc(kindL(o.kind))} · ${esc(o.t)}</div><div class="he">${esc(sub)}</div></span></button>`;
+  const head = (lbl, sev, kind) => `<div class="insp-k"><span class="lbl ilbl">${kind ? GF.icon(kind) : ''}${lbl}</span><span style="display:flex;gap:6px;align-items:center">${sev ? `<span class="pill ${sev}">${SEV[sev]}</span>` : ''}<button class="btn sm ghost" data-act="close" title="Close (Esc)">✕</button></span></div>`;
 
   function nodeView(n) {
     const G = T.G, ins = [], outs = [];
@@ -366,7 +378,7 @@
     const mark = (e) => (e.st === 'unk' ? '??' : e.st === 'ok' ? '—' : '▲');
     const issues = G.issues.filter((i) => i.path.includes(n.id));
     const pos = n.lane === 'main' ? `Hop <b>${pad2(n.col + 1)}</b> of 10 · ${STAGES[n.col].l}` : n.lane === 'cfg' ? 'Attachment lane' : 'Placement lane';
-    return `<div class="insp-h">${head(esc(kindL(n.kind)), n.sev)}<div class="insp-t">${esc(n.t)}</div><div class="insp-p">${pos}${n.ns ? ' · ns/' + esc(n.ns) : ''}</div></div>
+    return `<div class="insp-h">${head(esc(kindL(n.kind)), n.sev, n.kind)}<div class="insp-t">${esc(n.t)}</div><div class="insp-p">${pos}${n.ns ? ' · ns/' + esc(n.ns) : ''}</div></div>
       <dl class="kv">${(n.facts || []).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
       ${issues.length ? `<div class="insp-s"><span class="lbl">On issue path</span>${issues.map((i) => `<button class="hop ${i.sev}" data-issue="${i.id}"><span class="hi">${i.root === n.id ? 'RT' : '··'}</span><span><div class="hn">${esc(i.title)}</div><div class="he">${T.issue === i.id ? 'tracing' : 'click to trace'}</div></span></button>`).join('')}</div>` : ''}
       <div class="insp-s"><span class="lbl">Links in · ${ins.length}</span>${ins.length ? ins.map((e) => hopBtn(G.byId[e.a], mark(e), e.ev)).join('') : '<p class="dim">Start of the chain.</p>'}</div>
@@ -400,7 +412,8 @@
   function drawBar() {
     const L = T.layers;
     el('hudBar').innerHTML = `<button class="btn sm ghost" data-act="zout" title="Zoom out (-)">−</button><span class="zv" id="zv">${Math.round(T.v.k * 100)}%</span><button class="btn sm ghost" data-act="zin" title="Zoom in (+)">+</button>
-      <button class="btn sm" data-act="fit" title="Fit everything (F)">Fit</button><button class="btn sm" data-act="rechain" title="Move every node back to the chain layout">Re-chain</button><span class="sep"></span>
+      <button class="btn sm" data-act="fit" title="Fit everything (F)">Fit</button><button class="btn sm" data-act="rechain" title="Move every node back to the chain layout">Re-chain</button>
+      <button class="btn sm" data-act="sizeall" title="Shrink every visible node to its icon, or expand them back to cards">${allSmall() ? 'Expand all' : 'Shrink all'}</button><span class="sep"></span>
       <button class="btn sm${L.cfg ? ' on' : ''}" data-layer="cfg">K8s config</button><button class="btn sm${L.infra ? ' on' : ''}" data-layer="infra">Placement</button><button class="btn sm${L.aws ? ' on' : ''}" data-layer="aws">AWS edge</button>
       <span class="sep"></span><button class="btn sm${T.mini ? ' on' : ''}" data-act="mini">Map</button>`;
   }
@@ -458,11 +471,11 @@
   const saveView = () => { if (T.k) T.views[T.k] = Object.assign({}, T.v); };
 
   function drawMini() {
-    const box = el('mini'), cv = el('miniC');
-    if (!box || !T.G) return;
-    box.style.display = T.mini ? '' : 'none';
+    const mbox = el('mini'), cv = el('miniC');
+    if (!mbox || !T.G) return;
+    mbox.style.display = T.mini ? '' : 'none';
     if (!T.mini) return;
-    const dpr = window.devicePixelRatio || 1, cw = box.clientWidth, chh = box.clientHeight;
+    const dpr = window.devicePixelRatio || 1, cw = mbox.clientWidth, chh = mbox.clientHeight;
     if (cv.width !== cw * dpr || cv.height !== chh * dpr) { cv.width = cw * dpr; cv.height = chh * dpr; }
     const g = cv.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, cw, chh);
@@ -479,7 +492,8 @@
     const m = T.mm, path = pathSet();
     ns.forEach((n) => {
       g.fillStyle = n.id === T.sel ? '#d6f53d' : n.sev === 'crit' ? '#ff4b3a' : n.sev === 'warn' ? '#f4b740' : path && path.has(n.id) ? '#b8b5aa' : '#4b4a43';
-      g.fillRect(m.ox + (n.x - m.x0) * m.s, m.oy + (n.y - m.y0) * m.s, Math.max(2, W * m.s), Math.max(1.5, H * m.s));
+      const bx = box(n);
+      g.fillRect(m.ox + (bx.x - m.x0) * m.s, m.oy + (n.y - m.y0) * m.s, Math.max(2, bx.w * m.s), Math.max(1.5, H * m.s));
     });
     g.strokeStyle = '#eceae1'; g.lineWidth = 1;
     g.strokeRect(m.ox + (vx0 - m.x0) * m.s + 0.5, m.oy + (vy0 - m.y0) * m.s + 0.5, (vx1 - vx0) * m.s, (vy1 - vy0) * m.s);
@@ -493,7 +507,14 @@
   }
   let pend = 0;
   const schedule = () => { if (!pend) pend = requestAnimationFrame(() => { pend = 0; drawWires(); drawMini(); }); };
-  const place = (n) => { const d = T.els[n.id]; if (d) { d.style.left = n.x + 'px'; d.style.top = n.y + 'px'; } };
+  const place = (n) => { const d = T.els[n.id]; if (d) { d.style.left = box(n).x + 'px'; d.style.top = n.y + 'px'; } };
+  const smallKey = () => 'goldfish.pad.small.v1:' + T.k;
+  const allSmall = () => { const vs = T.G.nodes.filter(vis); return vs.length > 0 && vs.every((n) => T.small[n.id]); };
+  function resize(ids, force) {
+    ids.forEach((id) => { const on = force == null ? !T.small[id] : force; if (on) T.small[id] = 1; else delete T.small[id]; });
+    LS.set(smallKey(), T.small);
+    drawNodes(); drawWires(); drawMini(); drawBar();
+  }
   function savePos(n) { const s = LS.get(posKey()) || {}; s[n.id] = [n.x, n.y]; LS.set(posKey(), s); }
 
   function setSel(id, edge) {
@@ -534,7 +555,7 @@
   }
 
   function onDown(e) {
-    if (e.button !== 0 || e.target.closest('.hud')) return;
+    if (e.button !== 0 || e.target.closest('.hud') || e.target.closest('.tg')) return;
     const pad = el('pad'), hit = e.target.closest('.hit'), nEl = e.target.closest('.n');
     if (hit) { setSel(null, +hit.dataset.e); return; }
     const sx = e.clientX, sy = e.clientY;
@@ -569,10 +590,11 @@
   }
 
   function onClick(e) {
-    const b = e.target.closest('[data-act],[data-layer],[data-issue],[data-sel]');
+    const b = e.target.closest('[data-act],[data-layer],[data-issue],[data-sel],[data-tg]');
     if (!b || !el('pad').contains(b)) return;
     const d = b.dataset;
     if (d.layer) { T.layers[d.layer] = !T.layers[d.layer]; if (T.sel && !vis(T.G.byId[T.sel])) T.sel = null; T.edge = null; drawBar(); refresh(); return; }
+    if (d.tg) { T.tgAt = performance.now(); T.tgId = d.tg; return resize([d.tg]); }
     if (d.issue) return setIssue(d.issue);
     if (d.sel) return jump(d.sel);
     const acts = {
@@ -581,6 +603,7 @@
       hudIss: () => { T.hudIss = !T.hudIss; drawIssues(); },
       close: () => { if (T.sel || T.edge != null) setSel(null); else setIssue(T.issue); },
       clearIssue: () => setIssue(T.issue),
+      sizeall: () => resize(T.G.nodes.filter(vis).map((n) => n.id), !allSmall()),
     };
     if (acts[d.act]) acts[d.act]();
   }
@@ -593,9 +616,11 @@
     pad.addEventListener('gesturestart', (e) => { e.preventDefault(); T.g0 = T.v.k; });
     pad.addEventListener('gesturechange', (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, (T.g0 * e.scale) / T.v.k); });
     pad.addEventListener('dblclick', (e) => {
-      if (e.target.closest('.hud')) return;
       const n = e.target.closest('.n');
-      if (n) centerOn(n.dataset.id, Math.max(T.v.k, 1)); else fit();
+      if (e.target.closest('.hud') || e.target.closest('.tg')) return;
+      // The second click of a double-click on a toggle must not toggle again or fit the view.
+      if (performance.now() - (T.tgAt || 0) < 450 && (!n || n.dataset.id === T.tgId)) return;
+      if (n) resize([n.dataset.id]); else fit();
     });
     el('stg').addEventListener('click', (e) => {
       const b = e.target.closest('[data-stage]');

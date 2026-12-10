@@ -56,7 +56,8 @@ Rules:
 | ⌘/Ctrl + scroll, or pinch | Zooms around the pointer (20%–240%) |
 | `F`, double-click empty space | Fit the visible chain |
 | `0` · `+` · `−` | 100% · zoom in · zoom out |
-| Double-click a node | Centers it at 100% or more |
+| Click a node's `−` / `+`, or double-click the node | Shrinks it to an icon tile or expands it back to a card; saved per cluster and scope |
+| Shrink all / Expand all | Turns every visible node into an icon tile, or back into cards |
 | Arrow keys (Shift ×5) | Nudge the selected node by 8px |
 | `Esc` | Clear the selection, then the issue trace |
 | Click a wire | Shows the evidence behind that link |
@@ -66,6 +67,25 @@ Rules:
 | Layer toggles | K8s config, Placement, and AWS edge lanes; tracing reveals hidden lanes it needs |
 
 Below 70% zoom the nodes switch to a far level of detail: larger titles, pod names shortened to their unique suffix, and state shown in the title color.
+
+## Object icons
+
+Every node carries a 16 × 16 line icon in its card, and the icon alone identifies it once the node is shrunk to a tile. The stage bar, inspector, link lists, and search results use the same icons. Icons take the node's state color.
+
+| Object | Icon | Object | Icon |
+| --- | --- | --- | --- |
+| Namespace | dashed boundary with a label tab | Target group | target with crosshair |
+| Deployment | circular rollout arrow around a replica | Listener rule | funnel (host and path conditions) |
+| StatefulSet | three ordered, numbered replicas | ALB | balance scale |
+| Pod | Kubernetes cube | Route 53 | globe |
+| Service | one address fanning out to three pods | Node | chip with pins |
+| EndpointSlice | address list with a hollow not-ready row | Subnet | CIDR block split into ranges |
+| Ingress | arrow entering a gate | VPC | cloud boundary |
+| HPA | replica with arrows pushing outward | ConfigMap | sliders |
+| Secret | key | PVC | volume cylinder |
+| ACM certificate | rosette with a check | WAF | shield with a brick wall |
+
+The glyphs live in [`icons.js`](icons.js) as SVG paths, ready to port to CoreGraphics paths in the native app.
 
 ## Routing contract (no duplicated content)
 
@@ -82,8 +102,8 @@ Below 70% zoom the nodes switch to a far level of detail: larger titles, pod nam
 - Hit-test nodes before wires, and give wires a 14pt hit stroke.
 - Store layouts in `~/Library/Application Support/Goldfish/layouts/<cluster>/<scope>.json`.
 - Load fonts by CoreText name: `DIN Condensed`, `SF Mono`.
-- Layout constants: column 212pt, row 74pt, node 168 × 58pt, lane gap 84pt.
+- Layout constants: column 236pt, row 74pt, card 192 × 58pt, icon tile 64 × 58pt centered in its card slot, lane gap 84pt.
 
 ## Verified
 
-A headless Brave run drove the prototype through the DevTools protocol and passed 47 checks with no JavaScript errors. The checks covered node drag with live wires and saved positions, background pan, wheel pan, ⌘-scroll zoom, fit, issue tracing, Re-chain, wire evidence, row-to-chain routing, all 10 resource tabs, all 5 AWS tabs, Compare clusters, the namespace scope, terminal Tab completion, mutation confirmation, sudo prompt, multiple tabs, the Add Cluster conflict flow, search, and non-EKS empty states.
+A headless Brave run drove the prototype through the DevTools protocol and passed 56 checks with no JavaScript errors. The checks covered an icon on every node and a distinct icon per object kind, shrink and expand by button, double-click, and Shrink all, node drag with live wires and saved positions, background pan, wheel pan, ⌘-scroll zoom, fit, issue tracing, Re-chain, wire evidence, row-to-chain routing, all 10 resource tabs, all 5 AWS tabs, Compare clusters, the namespace scope, terminal Tab completion, mutation confirmation, sudo prompt, multiple tabs, the Add Cluster conflict flow, search, and non-EKS empty states.

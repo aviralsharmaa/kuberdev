@@ -314,7 +314,7 @@
     items.push({ k: 'Action', nm: 'Add cluster', run: openAdd }, { k: 'Action', nm: 'Open terminal', run: () => termToggle(true) });
     GF.clusters.forEach((x) => items.push({ k: 'Context', nm: `${x.name} · ${x.provider} ${x.region}`, run: () => switchCluster(x.id) }));
     c.issues.forEach((i) => items.push({ k: 'Issue', nm: i.title, sev: i.sev, run: () => go('topology/chain', { issue: i.id }) }));
-    G.nodes.forEach((n) => items.push({ k: GF.kindL(n.kind), nm: n.t + (n.ns ? '  · ns/' + n.ns : ''), sev: n.sev, run: () => go('topology/chain', { focus: n.id }) }));
+    G.nodes.forEach((n) => items.push({ k: GF.kindL(n.kind), kind: n.kind, nm: n.t + (n.ns ? '  · ns/' + n.ns : ''), sev: n.sev, run: () => go('topology/chain', { focus: n.id }) }));
     return items;
   }
   function openSearch() { SR.items = searchIndex(); SR.i = 0; el('searchOv').classList.add('open'); el('sq').value = ''; drawSearch(); setTimeout(() => el('sq').focus(), 0); }
@@ -324,7 +324,7 @@
     const terms = q.split(/\s+/), rank = (x) => (x.nm.toLowerCase().indexOf(terms[0]) === 0 ? 0 : 1);
     SR.hits = (q ? SR.items.filter((x) => terms.every((w) => (x.k + ' ' + x.nm).toLowerCase().indexOf(w) >= 0)).sort((a, b) => rank(a) - rank(b)) : SR.items.filter((x) => x.k === 'Issue' || x.k === 'Action')).slice(0, 40);
     SR.i = Math.min(SR.i, Math.max(0, SR.hits.length - 1));
-    el('sres').innerHTML = SR.hits.length ? SR.hits.map((x, i) => `<button class="sr${i === SR.i ? ' on' : ''}" data-sr="${i}"><span class="k">${esc(x.k)}</span>
+    el('sres').innerHTML = SR.hits.length ? SR.hits.map((x, i) => `<button class="sr${i === SR.i ? ' on' : ''}" data-sr="${i}"><span class="k">${x.kind ? GF.icon(x.kind, 'sm') + ' ' : ''}${esc(x.k)}</span>
       <span class="nm">${x.sev && x.sev !== 'ok' ? `<span class="st ${x.sev}"></span> ` : ''}${esc(x.nm)}</span><span class="go">${/Page|Action|Context/.test(x.k) ? 'Open' : 'Trace'} →</span></button>`).join('')
       : '<div class="iss-none">No match. Try a pod, service, ALB, or certificate name.</div>';
     const on = el('sres').querySelector('.sr.on');

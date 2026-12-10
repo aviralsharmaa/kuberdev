@@ -2,7 +2,7 @@
 
 ## Signal Graphite prototype (latest)
 
-Direction 08 replaces the navy, orange, and teal palette with warm graphite, where color only ever means state: phosphor lime for live and selected, sodium amber for degraded, and signal red for failing. Topology is now a chain from namespace to the internet edge on a freepad canvas: drag nodes, pan, zoom, trace issue paths, and click any link to see its evidence.
+Direction 08 replaces the navy, orange, and teal palette with warm graphite, where color only ever means state: phosphor lime for live and selected, sodium amber for degraded, and signal red for failing. Topology is now a chain from namespace to the internet edge on a freepad canvas: drag nodes, pan, zoom, shrink any node to its type icon and expand it back, trace issue paths, and click any link to see its evidence.
 
 ```bash
 open design-options/futuristic-ui/index.html

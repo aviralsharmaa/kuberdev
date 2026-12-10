@@ -2,7 +2,13 @@
   "$schema": "https://design-tokens.github.io/community-group/format/",
   "name": "Goldfish Signal Graphite",
   "intent": "Instrument-panel monochrome where color only ever means state",
-  "principles": ["color is a signal, not decoration", "shape backs every color", "hairlines over cards", "every link shows its evidence", "chain from namespace to the internet edge"],
+  "principles": [
+    "color is a signal, not decoration",
+    "shape backs every color",
+    "hairlines over cards",
+    "every link shows its evidence",
+    "chain from namespace to the internet edge"
+  ],
   "color": {
     "canvas": "#0B0B0A",
     "panel": "#111110",
@@ -25,25 +31,116 @@
     "family": "SF Pro Text",
     "monoFamily": "SF Mono",
     "numeralFamily": "DIN Condensed",
-    "pageTitle": { "family": "DIN Condensed", "size": 32, "weight": 700, "case": "upper" },
-    "kpi": { "family": "DIN Condensed", "size": 46, "weight": 700 },
-    "label": { "family": "SF Mono", "size": 10, "weight": 600, "tracking": 0.14, "case": "upper" },
-    "body": { "size": 13, "weight": 400, "lineHeight": 19 },
-    "data": { "family": "SF Mono", "size": 11.5, "weight": 400 },
-    "nodeTitle": { "size": 11.5, "weight": 600 },
-    "nodeTitleFar": { "size": 17, "weight": 600 }
+    "pageTitle": {
+      "family": "DIN Condensed",
+      "size": 32,
+      "weight": 700,
+      "case": "upper"
+    },
+    "kpi": {
+      "family": "DIN Condensed",
+      "size": 46,
+      "weight": 700
+    },
+    "label": {
+      "family": "SF Mono",
+      "size": 10,
+      "weight": 600,
+      "tracking": 0.14,
+      "case": "upper"
+    },
+    "body": {
+      "size": 13,
+      "weight": 400,
+      "lineHeight": 19
+    },
+    "data": {
+      "family": "SF Mono",
+      "size": 11.5,
+      "weight": 400
+    },
+    "nodeTitle": {
+      "size": 11.5,
+      "weight": 600
+    },
+    "nodeTitleFar": {
+      "size": 17,
+      "weight": 600
+    }
   },
-  "radius": { "control": 2, "panel": 0 },
+  "radius": {
+    "control": 2,
+    "panel": 0
+  },
   "status": {
-    "nominal": { "glyph": "hollow-square", "color": "textSecondary" },
-    "degraded": { "glyph": "triangle", "color": "warning" },
-    "failing": { "glyph": "filled-square-blink", "color": "critical" },
-    "unresolved": { "glyph": "dashed-square", "color": "textFaint", "wire": "dotted" }
+    "nominal": {
+      "glyph": "hollow-square",
+      "color": "textSecondary"
+    },
+    "degraded": {
+      "glyph": "triangle",
+      "color": "warning"
+    },
+    "failing": {
+      "glyph": "filled-square-blink",
+      "color": "critical"
+    },
+    "unresolved": {
+      "glyph": "dashed-square",
+      "color": "textFaint",
+      "wire": "dotted"
+    }
   },
   "topology": {
-    "column": 212, "row": 74, "node": { "width": 168, "height": 58 }, "laneGap": 84,
-    "zoom": { "min": 0.2, "max": 2.4, "farDetailBelow": 0.7 },
-    "hops": ["Namespace", "Workload", "Pods", "Service", "EndpointSlice", "Ingress", "Target group", "Listener rule", "ALB", "Route 53"],
-    "lanes": { "attachments": ["HPA", "ConfigMap", "Secret metadata", "PVC", "ACM", "WAF"], "placement": ["Node", "Subnet", "VPC"] }
+    "column": 236,
+    "row": 74,
+    "node": {
+      "width": 192,
+      "height": 58
+    },
+    "laneGap": 84,
+    "zoom": {
+      "min": 0.2,
+      "max": 2.4,
+      "farDetailBelow": 0.7
+    },
+    "hops": [
+      "Namespace",
+      "Workload",
+      "Pods",
+      "Service",
+      "EndpointSlice",
+      "Ingress",
+      "Target group",
+      "Listener rule",
+      "ALB",
+      "Route 53"
+    ],
+    "lanes": {
+      "attachments": [
+        "HPA",
+        "ConfigMap",
+        "Secret metadata",
+        "PVC",
+        "ACM",
+        "WAF"
+      ],
+      "placement": [
+        "Node",
+        "Subnet",
+        "VPC"
+      ]
+    },
+    "tile": {
+      "width": 64,
+      "height": 58,
+      "icon": 22
+    }
+  },
+  "icons": {
+    "grid": 16,
+    "stroke": 1.35,
+    "color": "currentColor (takes the node state color)",
+    "source": "futuristic-ui/icons.js"
   }
 }
