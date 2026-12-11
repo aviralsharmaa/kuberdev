@@ -46,7 +46,9 @@ The application and repository contain no Swift, SwiftUI, Electron, React, HTML,
 - A setup guide on first launch: it checks for kubectl and a kubeconfig, adds other kubeconfig files by path or with the file panel (paths only, never copied), walks through Teleport `tsh` sign-in, gives the commands that write a kubeconfig for EKS, GKE and AKS (or a template to fill in), and tours the sections. Reopen it from Settings
 - Multi-cluster manager in Settings · Clusters: every context, the kubeconfig file it comes from, and ⌘1–⌘9 to switch
 - Settings as a page: General (appearance, icon, updates, setup guide), Clusters, Environment (the tools found, the AWS profile and region, what Kuberdev may change, the session log) and Plugins
-- Rail sections that fold to their heading, kept for the next launch
+- Rail sections that fold to their heading, kept for the next launch; collapsed, the rail shows an icon per section with a red dot where something fails
+- Text in every page and in the chain inspector selects and copies (⌘C); Copy writes an object, an issue or a table row out as text to paste into a chat or a ticket
+- A terminal in the app's own colors, dark or light, following the appearance
 - Slack plugin: an incoming webhook, a Send to Slack button on any issue, and optional alerts when a new failing issue appears
 - SigNoz plugin: an object's logs and traces in SigNoz from the chain inspector, and its error logs over the last 15 minutes counted with an API key
 - Mandatory Kubernetes-to-AWS topology: a chain from namespace to the internet edge that opens one hop at a time, with issue paths, an inspector, a table fallback, and bounded multi-cluster comparison
@@ -86,12 +88,12 @@ All ten are in [`resources/logos/`](resources/logos/): the SVG drawings, PNG cop
 
 ## Updates
 
-When it starts, and every six hours while it stays open, Kuberdev asks GitHub for the newest release. If there is one, a notice shows what changed, taken from [CHANGELOG.md](CHANGELOG.md). **Install and restart** downloads the DMG, checks its SHA-256 and the app's signature, replaces the app where it is, and starts it again. If any check fails, the installed app is left as it was.
+When it starts, and every six hours while it stays open, Kuberdev asks GitHub for the newest release. If there is one, it downloads the DMG in the background to `~/Library/Caches/Kuberdev` and checks its SHA-256. When the download is ready, a macOS notification and a notice show what changed, taken from [CHANGELOG.md](CHANGELOG.md). **Install and restart** (in either) checks the app's signature, replaces the app where it is, and starts it again, in a few seconds. Nothing is installed until you choose to. If any check fails, the installed app is left as it was.
 
 - The only request goes to github.com, for a small text file. It carries the app's version and nothing about your clusters, accounts, or Mac.
 - A download is accepted only from this repository's releases.
 - An app that cannot replace itself (run from the disk image, or in a folder it may not write to) opens the release page instead.
-- Settings has the switch for the automatic check and a button to check now.
+- Settings has the switch for automatic updates and a button to check now. With it off, the notice still offers the update and downloads it when you choose Install.
 
 ## Session log
 

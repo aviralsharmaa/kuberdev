@@ -12,6 +12,7 @@ const topology = @import("topology.zig");
 const chain = @import("chain_view.zig");
 const plugins = @import("plugins.zig");
 const plugin_jobs = @import("plugin_jobs.zig");
+const copy_text = @import("copy_text.zig");
 const app = @import("app_state.zig");
 const log = @import("log.zig");
 
@@ -1468,6 +1469,9 @@ fn inspector(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     // It ends above the toolbar.
     var body = ui.div(c).column().wFull().maxH(v.pad.h - 82).scrollY();
     defer body.end();
+    // Its text selects and copies (⌘C), as a page's does.
+    ui.column(c, .{ .width = .fill, .selectable = true });
+    defer ui.end(c);
     if (v.edge) |ei| {
         if (ei < g.edges.len) edgeView(s, c, g, &g.edges[ei]);
     } else if (v.sel) |i| {
@@ -1475,7 +1479,9 @@ fn inspector(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     } else if (curIssue(v, g)) |iss| issueView(s, c, g, iss);
 }
 
-fn inspHead(s: *app.State, c: *ui.Context, kind: ?topology.Kind, label_text: []const u8, sev: ?topology.Sev, title: []const u8, sub: []const u8) void {
+/// The inspector's head. With `copyable`, a Copy button; true when it was clicked.
+fn inspHead(s: *app.State, c: *ui.Context, kind: ?topology.Kind, label_text: []const u8, sev: ?topology.Sev, title: []const u8, sub: []const u8, copyable: bool) bool {
+    var copy_clicked = false;
     var h = ui.div(c).column().wFull().px(16).py(14).gap(9).border(th.rule);
     defer h.end();
     {
@@ -1486,6 +1492,14 @@ fn inspHead(s: *app.State, c: *ui.Context, kind: ?topology.Kind, label_text: []c
         th.label(c, label_text, th.bone3);
         left.end();
         var right = ui.div(c).row().gap(6).itemsCenter();
+        if (copyable) {
+            var cp = ui.div(c).row().gap(5).px(6).py(2).itemsCenter().control().hover(th.ink2);
+            copy_clicked = cp.clicked();
+            ui.icon(c, "doc.on.doc", .{ .size = 11, .color = th.sig });
+            ui.text(c, "COPY", .{ .size = 9.5, .weight = .semibold, .mono = true, .color = th.sig });
+            ui.tooltip(c, cp.interaction(), "Copy as text, to paste into a chat or a ticket");
+            cp.end();
+        }
         if (sev) |sv| th.pill(c, sv, sv.label());
         var x = ui.div(c).px(6).py(2).control().hover(th.ink2);
         if (x.clicked()) {
@@ -1500,6 +1514,7 @@ fn inspHead(s: *app.State, c: *ui.Context, kind: ?topology.Kind, label_text: []c
     }
     ui.text(c, title, .{ .size = 15, .weight = .semibold, .color = th.bone, .wrap = true });
     ui.text(c, sub, .{ .size = 10.5, .mono = true, .color = th.bone4, .wrap = true });
+    return copy_clicked;
 }
 
 fn section(c: *ui.Context, title: []const u8) ui.Div {
@@ -1565,7 +1580,10 @@ fn nodeView(s: *app.State, c: *ui.Context, g: *topology.Graph, i: u32) void {
         .cfg => c.print("Attachment lane{s}{s}", .{ if (n.namespace.len > 0) " · ns/" else "", n.namespace }),
         .infra => "Placement lane",
     };
-    inspHead(s, c, n.kind, n.kind.label(), n.sev, n.title, pos);
+    if (inspHead(s, c, n.kind, n.kind.label(), n.sev, n.title, pos, true)) {
+        var out: std.Io.Writer.Allocating = .init(c.alloc());
+        if (copy_text.node(&out.writer, g, i, s.kube.context())) s.copyText(c, out.written(), n.kind.label()) else |_| {}
+    }
     if (n.detail.len > 0) says(c, if (n.aws) "What AWS says" else "What Kubernetes says", n.sev, n.detail);
     if (n.facts.len > 0) {
         var kv = ui.div(c).column().wFull().px(16).py(12).gap(7).border(th.rule);
@@ -1680,7 +1698,7 @@ fn hasNextOnScreen(s: *app.State, g: *topology.Graph, i: u32) bool {
 fn edgeView(s: *app.State, c: *ui.Context, g: *topology.Graph, e: *const topology.Edge) void {
     const a = &g.nodes[e.a];
     const b = &g.nodes[e.b];
-    inspHead(s, c, null, "Evidence link", e.sev, c.print("{s} → {s}", .{ a.title, b.title }), c.print("{s} → {s}", .{ a.kind.label(), b.kind.label() }));
+    _ = inspHead(s, c, null, "Evidence link", e.sev, c.print("{s} → {s}", .{ a.title, b.title }), c.print("{s} → {s}", .{ a.kind.label(), b.kind.label() }), false);
     {
         var sec = section(c, "Why these are linked");
         defer sec.end();
@@ -1694,7 +1712,10 @@ fn edgeView(s: *app.State, c: *ui.Context, g: *topology.Graph, e: *const topolog
 }
 
 fn issueView(s: *app.State, c: *ui.Context, g: *topology.Graph, iss: *const topology.Issue) void {
-    inspHead(s, c, null, "Issue path", iss.sev, iss.title, c.print("Breaks at {s} · {d} hops traced", .{ stageName(g, iss), iss.path.len }));
+    if (inspHead(s, c, null, "Issue path", iss.sev, iss.title, c.print("Breaks at {s} · {d} hops traced", .{ stageName(g, iss), iss.path.len }), true)) {
+        var out: std.Io.Writer.Allocating = .init(c.alloc());
+        if (copy_text.issue(&out.writer, g, iss, s.kube.context())) s.copyText(c, out.written(), "the issue") else |_| {}
+    }
     if (iss.detail.len > 0) says(c, if (iss.root < g.nodes.len and g.nodes[iss.root].aws) "What AWS says" else "What Kubernetes says", iss.sev, iss.detail);
     {
         var sec = section(c, "Sequence");

@@ -199,8 +199,8 @@ fn rail(s: *app.State, c: *ui.Context) void {
     var body = ui.div(c).column().wFull().grow().scrollY();
     {
         defer body.end();
-        if (section(s, c, "01", "Overview", s.route == .overview, null)) s.go(.overview);
-        if (section(s, c, "02", "Resources", s.route == .resources, .resources)) s.go(.resources);
+        if (section(s, c, "gf.nav.overview", "Overview", s.route == .overview, null, false)) s.go(.overview);
+        if (section(s, c, "gf.nav.resources", "Resources", s.route == .resources, .resources, resAlert(s))) s.go(.resources);
         if (open(s, .resources)) for (app.res_labels, 0..) |label, i| {
             const tab: app.ResTab = @enumFromInt(i);
             const cnt = resCount(s, tab);
@@ -210,7 +210,7 @@ fn rail(s: *app.State, c: *ui.Context) void {
             }
         };
         gap(c);
-        if (section(s, c, "03", "Topology", s.route == .topology, .topology)) s.go(.topology);
+        if (section(s, c, "gf.nav.topology", "Topology", s.route == .topology, .topology, topoAlert(s))) s.go(.topology);
         if (open(s, .topology)) {
             var n_issues: usize = 0;
             var isev: topology.Sev = .ok;
@@ -228,7 +228,7 @@ fn rail(s: *app.State, c: *ui.Context) void {
             }
         }
         gap(c);
-        if (section(s, c, "04", "AWS", s.route == .aws, .aws)) s.go(.aws);
+        if (section(s, c, "gf.nav.aws", "AWS", s.route == .aws, .aws, false)) s.go(.aws);
         if (open(s, .aws)) for (app.aws_labels, 0..) |label, i| {
             const tab: app.AwsTab = @enumFromInt(i);
             if (subItem(c, label, awsCount(s, tab), .ok, s.route == .aws and s.aws_tab == tab)) {
@@ -244,7 +244,7 @@ fn rail(s: *app.State, c: *ui.Context) void {
         var up = ui.div(c).row().gap(6).px(4).py(2).itemsCenter().control();
         defer up.end();
         if (up.clicked()) s.update_open = true;
-        th.mono(c, if (s.rail_min) "↑" else c.print("update · {s} is out", .{m.version()}), 10.5, th.warn);
+        th.mono(c, if (s.rail_min) "↑" else if (s.update_ready) c.print("update · {s} ready to install", .{m.version()}) else c.print("update · {s} is out", .{m.version()}), 10.5, if (s.update_ready) th.sig else th.warn);
     }
     // Collapse and Settings share the last line (stacked when the rail is collapsed). Settings
     // lives here rather than in the top bar, which a long context name already fills.
@@ -276,15 +276,36 @@ fn gap(c: *ui.Context) void {
 
 /// A section heading: a click opens its page. The chevron beside it folds its pages away or
 /// brings them back (sections with pages only, and only in the wide rail).
-fn section(s: *app.State, c: *ui.Context, ix: []const u8, label: []const u8, on: bool, fold: ?app.RailSection) bool {
+fn section(s: *app.State, c: *ui.Context, icon: []const u8, label: []const u8, on: bool, fold: ?app.RailSection, alert: bool) bool {
+    if (s.rail_min) {
+        // Collapsed: the icon alone, a lime edge on the open section, a red dot where something
+        // fails (the counts are hidden), and the name on hover.
+        var b = ui.div(c).row().wFull().h(46).center().control().bg(if (on) th.ink2 else th.ink0).hover(th.ink1);
+        defer b.end();
+        const clicked = b.clicked();
+        if (on) {
+            var edge = ui.div(c).absolute().offset(0, 10).size(2, 26).bg(th.sig);
+            edge.end();
+        }
+        ui.icon(c, icon, .{ .size = 20, .color = if (on) th.sig else th.bone3 });
+        if (alert) {
+            var badge = ui.div(c).absolute().offset(rail_min_w / 2 + 6, 10).size(7, 7).roundedFull().bg(th.crit).border(th.ink0);
+            badge.end();
+        }
+        ui.tooltip(c, b.interaction(), label);
+        return clicked;
+    }
     var h = ui.div(c).row().wFull().itemsCenter().hover(th.ink1);
     defer h.end();
-    var head = ui.div(c).row().grow().gap(10).pl(16).py(8).itemsCenter().control();
+    var head = ui.div(c).row().grow().gap(11).pl(16).py(9).itemsCenter().control();
     const clicked = head.clicked();
-    th.mono(c, ix, 10.5, if (on) th.sig else th.bone4);
-    if (!s.rail_min) th.label(c, label, if (on) th.bone else th.bone3);
+    if (on) {
+        var edge = ui.div(c).absolute().offset(0, 8).size(2, 18).bg(th.sig);
+        edge.end();
+    }
+    ui.icon(c, icon, .{ .size = 16, .color = if (on) th.sig else th.bone3 });
+    th.label(c, label, if (on) th.bone else th.bone3);
     head.end();
-    if (s.rail_min) return clicked;
     if (fold) |r| {
         const closed = s.rail_closed.contains(r);
         var chev = ui.div(c).w(36).h(32).center().control();
@@ -295,6 +316,21 @@ fn section(s: *app.State, c: *ui.Context, ix: []const u8, label: []const u8, on:
     // A folded section opens again when its heading is clicked.
     if (clicked) if (fold) |r| if (s.rail_closed.contains(r)) s.toggleRailSection(r);
     return clicked;
+}
+
+/// Something in Resources is failing: a red dot on its icon in the collapsed rail.
+fn resAlert(s: *app.State) bool {
+    if (!s.rail_min) return false;
+    for (std.meta.tags(app.ResTab)) |t| if (resCount(s, t).sev == .crit) return true;
+    return false;
+}
+
+/// An issue path is failing: a red dot on Topology's icon in the collapsed rail.
+fn topoAlert(s: *app.State) bool {
+    if (!s.rail_min) return false;
+    const g = s.fullGraph() orelse return false;
+    for (g.issues) |iss| if (iss.sev == .crit) return true;
+    return false;
 }
 
 fn subItem(c: *ui.Context, label: []const u8, count: ?usize, sev: topology.Sev, on: bool) bool {
@@ -388,7 +424,7 @@ fn mainArea(s: *app.State, c: *ui.Context) void {
 
 fn page(s: *app.State, c: *ui.Context) void {
     if (s.setup.open) {
-        ui.scroll(c, .{ .width = .fill, .height = .fill, .padding = .{ .top = 22, .left = 28, .right = 28, .bottom = 48 }, .gap = 0, .background = th.ink0 });
+        ui.scroll(c, .{ .width = .fill, .height = .fill, .padding = .{ .top = 22, .left = 28, .right = 28, .bottom = 48 }, .gap = 0, .background = th.ink0, .selectable = true });
         defer ui.end(c);
         setup.draw(s, c);
         return;
@@ -397,7 +433,7 @@ fn page(s: *app.State, c: *ui.Context) void {
         ui_topology.draw(s, c);
         return;
     }
-    ui.scroll(c, .{ .width = .fill, .height = .fill, .padding = .{ .top = 22, .left = 28, .right = 28, .bottom = 48 }, .gap = 0, .background = th.ink0 });
+    ui.scroll(c, .{ .width = .fill, .height = .fill, .padding = .{ .top = 22, .left = 28, .right = 28, .bottom = 48 }, .gap = 0, .background = th.ink0, .selectable = true });
     defer ui.end(c);
     switch (s.route) {
         .overview => overview.draw(s, c),
@@ -466,6 +502,7 @@ fn contextMenu(s: *app.State, c: *ui.Context) void {
 fn updateNotice(s: *app.State, c: *ui.Context) void {
     const m = &(s.update_latest orelse return);
     const busy = s.update_phase == .installing;
+    const fetching = s.update_phase == .downloading;
     var back = ui.div(c).absolute().wFull().hFull().column().itemsCenter().pt(110).bg(th.ink0.alpha(0.74));
     defer back.end();
     if (back.clicked() and !busy) s.update_open = false;
@@ -475,7 +512,7 @@ fn updateNotice(s: *app.State, c: *ui.Context) void {
     {
         var head = ui.div(c).row().wFull().px(18).py(11).itemsCenter().justifyBetween().border(th.rule);
         defer head.end();
-        th.label(c, "Update available", th.warn);
+        th.label(c, if (s.update_ready) "Update ready" else "Update available", if (s.update_ready) th.sig else th.warn);
         th.mono(c, if (m.date().len > 0) c.print("released {s}", .{m.date()}) else "", 10, th.bone4);
     }
     {
@@ -516,11 +553,16 @@ fn updateNotice(s: *app.State, c: *ui.Context) void {
             .downloading => "Downloading…",
             .verifying => "Checking the download…",
             .installing => "Installing…",
-        } else if (can_install) "Kuberdev restarts when it is done." else "Opens the release page. Drag the new app onto Applications.";
-        ui.text(c, text, .{ .size = 11.5, .color = if (busy) th.sig else th.bone3, .wrap = true });
+        } else if (fetching)
+            "Downloading in the background. Keep working: a notification says when it is ready."
+        else if (s.update_ready)
+            "Downloaded and checked. Installing takes a few seconds, then Kuberdev restarts."
+        else if (can_install) "Kuberdev restarts when it is done." else "Opens the release page. Drag the new app onto Applications.";
+        ui.text(c, text, .{ .size = 11.5, .color = if (busy or s.update_ready) th.sig else th.bone3, .wrap = true });
     }
     if (busy) return;
     if (th.button(c, "Later", false)) s.update_open = false;
+    if (fetching) return;
     if (can_install) {
         if (th.button(c, if (s.update_error.len > 0) "Try again" else "Install and restart", true)) s.installUpdate();
     } else if (th.button(c, "Open release page", true)) {

@@ -963,3 +963,33 @@ test "prod-use1: the chain filter keeps chosen namespaces and states, and the wa
     };
     try std.testing.expectEqual(roots, sh.count);
 }
+
+test "prod-use1: Copy writes the failing pod and its issue as text" {
+    const copy_text = @import("copy_text.zig");
+    const a = std.testing.allocator;
+    var kube = prodKube();
+    defer kube.deinit();
+    var cloud = prodCloud();
+    defer cloud.deinit();
+    var g = try topo.buildAt(a, &kube, &cloud, "", now_unix);
+    defer g.deinit();
+
+    const pod = try copy_text.object(a, &g, "pod:payments/payments-api-7d9f-qq4c", "prod-use1");
+    defer a.free(pod);
+    try std.testing.expect(std.mem.startsWith(u8, pod, "### Pod payments/payments-api-7d9f-qq4c · Failing\nKubernetes context: prod-use1 · hop 3 of the chain"));
+    try std.testing.expect(std.mem.indexOf(u8, pod, "OOMKilled") != null);
+    try std.testing.expect(std.mem.indexOf(u8, pod, "On issue paths:\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, pod, "Links out:\n") != null);
+
+    var out: std.Io.Writer.Allocating = .init(a);
+    defer out.deinit();
+    try copy_text.issue(&out.writer, &g, &issueById(&g, "crash:payments/payments-api").?, "prod-use1");
+    const text = out.written();
+    try std.testing.expect(std.mem.startsWith(u8, text, "### Issue · Failing · "));
+    try std.testing.expect(std.mem.indexOf(u8, text, "3. Pod payments/payments-api-7d9f-qq4c (where it breaks)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, text, "\nImpact: ") != null);
+
+    const off = try copy_text.object(a, &g, "cm:payments/not-there", "prod-use1");
+    defer a.free(off);
+    try std.testing.expectEqualStrings("cm:payments/not-there (Kubernetes context prod-use1; not on the chain)\n", off);
+}

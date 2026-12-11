@@ -32,6 +32,12 @@ const icons = [_]struct { []const u8, []const u8 }{
     .{ "gf.pvc", head ++ "<ellipse cx=\"8\" cy=\"4\" rx=\"5\" ry=\"1.8\"/><path d=\"M3 4v8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8V4\"/><path d=\"M3 8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8\"/>" ++ tail },
     .{ "gf.acm", head ++ "<circle cx=\"8\" cy=\"6.4\" r=\"4.1\"/><path d=\"M5.8 9.8l-1 4.7L8 13l3.2 1.5-1-4.7\"/><path d=\"M6.3 6.5l1.2 1.2 2.2-2.3\"/>" ++ tail },
     .{ "gf.waf", head ++ "<path d=\"M8 1.8l5 1.9v4.1c0 3.2-2.1 5.6-5 6.4-2.9-.8-5-3.2-5-6.4V3.7z\"/><path d=\"M5.2 6.6h5.6M5.2 9.2h5.6M8 6.6v2.6M6.4 9.2v2M9.6 9.2v2\"/>" ++ tail },
+    // The rail's sections: a gauge (Overview), a list in the Gada's seven-sided head (Resources),
+    // a hop forking in two (Topology), a cloud over a load balancer's fork (AWS).
+    .{ "gf.nav.overview", head ++ "<path d=\"M2.6 11.4a5.4 5.4 0 0 1 10.8 0\"/><path d=\"M8 11.4l2.9-4\"/><path d=\"M2.4 13.6h11.2\"/><path d=\"M4.1 7.4l.7.6M8 5.4v.9\"/>" ++ dot("8", "11.4") ++ tail },
+    .{ "gf.nav.resources", head ++ "<path d=\"M8 2.2l4.85 2.33 1.19 5.25-3.35 4.21H5.31L1.96 9.78l1.19-5.25z\"/><path d=\"M5.6 7.3h4.8M5.6 9.4h4.8M5.6 11.5h2.8\"/>" ++ tail },
+    .{ "gf.nav.topology", head ++ "<rect x=\"1.8\" y=\"6.6\" width=\"2.8\" height=\"2.8\" rx=\".6\"/><rect x=\"11.4\" y=\"2.4\" width=\"2.8\" height=\"2.8\" rx=\".6\"/><rect x=\"11.4\" y=\"10.8\" width=\"2.8\" height=\"2.8\" rx=\".6\"/><path d=\"M4.6 8h3.2M7.8 8V3.8h3.6M7.8 8v4.2h3.6\"/>" ++ tail },
+    .{ "gf.nav.aws", head ++ "<path d=\"M4.5 10.6h7.1a2.6 2.6 0 0 0 .2-5.2 3.8 3.8 0 0 0-7.3-.9A3 3 0 0 0 4.5 10.6z\"/><path d=\"M8 10.6v2.2M8 12.8l-2.2 1.2M8 12.8l2.2 1.2\"/>" ++ tail },
     // The shell: Settings and the rail's collapse.
     .{ "gf.settings", head ++ "<circle cx=\"8\" cy=\"8\" r=\"2.2\"/><path d=\"M8 1.6v1.8M8 12.6v1.8M1.6 8h1.8M12.6 8h1.8M3.5 3.5l1.3 1.3M11.2 11.2l1.3 1.3M3.5 12.5l1.3-1.3M11.2 4.8l1.3-1.3\"/><circle cx=\"8\" cy=\"8\" r=\"4.6\"/>" ++ tail },
     .{ "gf.sidebar", head ++ "<rect x=\"1.8\" y=\"2.6\" width=\"12.4\" height=\"10.8\" rx=\"1.4\"/><path d=\"M6 2.6v10.8M10.4 6.2L8.6 8l1.8 1.8\"/>" ++ tail },

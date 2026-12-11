@@ -4,6 +4,7 @@
 const std = @import("std");
 const ui = @import("myzig").ui;
 const app = @import("../app_state.zig");
+const copy_text = @import("../copy_text.zig");
 const th = @import("../ui_theme.zig");
 const topology = @import("../topology.zig");
 const km = @import("../kube_model.zig");
@@ -158,11 +159,28 @@ pub fn body(c: *ui.Context, text: []const u8) void {
 /// The last cell of a row that opens in the chain: "TRACE →" on hover, or a dim "NOT LINKED"
 /// when the chain has no such hop (a click then says why).
 pub fn traceCell(s: *app.State, c: *ui.Context, tb: *Table, id: []const u8) void {
+    const hover = tb.hovered();
+    // A full-width row with a spacer: the cell's own right alignment undercounts the icon.
+    var r = ui.div(c).row().wFull().gap(4).itemsCenter();
+    defer r.end();
+    var spacer = ui.div(c).grow();
+    spacer.end();
+    if (hover) copyIcon(s, c, id);
     if (!onChain(s, id)) {
-        ui.text(c, "NOT LINKED", .{ .size = 9, .weight = .semibold, .mono = true, .color = if (tb.hovered()) th.bone2 else th.bone4 });
+        ui.text(c, "NOT LINKED", .{ .size = 9, .weight = .semibold, .mono = true, .color = if (hover) th.bone2 else th.bone4 });
         return;
     }
-    if (tb.hovered()) ui.text(c, "TRACE →", .{ .size = 9.5, .weight = .semibold, .mono = true, .color = th.sig });
+    if (hover) ui.text(c, "TRACE →", .{ .size = 9.5, .weight = .semibold, .mono = true, .color = th.sig });
+}
+
+/// Copies the row's object as text (its chain write-up when it is on the chain). Shown while the
+/// row is hovered, before "TRACE →".
+fn copyIcon(s: *app.State, c: *ui.Context, id: []const u8) void {
+    var b = ui.div(c).px(3).py(2).control().hover(th.ink3);
+    defer b.end();
+    ui.icon(c, "doc.on.doc", .{ .size = 11, .color = th.bone2 });
+    ui.tooltip(c, b.interaction(), "Copy as text");
+    if (b.clicked()) if (copy_text.object(c.alloc(), s.fullGraph(), id, s.kube.context())) |text| s.copyText(c, text, "the row") else |_| {};
 }
 
 fn onChain(s: *app.State, id: []const u8) bool {

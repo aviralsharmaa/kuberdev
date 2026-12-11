@@ -126,6 +126,10 @@ const Pace = struct {
 };
 var pace: Pace = .{};
 
+fn onNotification(s: *app.State, r: myzig.NotificationResponse) void {
+    s.notificationClicked(r);
+}
+
 fn pageName(s: *const app.State) []const u8 {
     return switch (s.route) {
         .overview => "overview",
@@ -223,21 +227,21 @@ pub fn main(init: std.process.Init) !void {
         log.info("tools", "kubectl {s} · aws {s}", .{ if (kubectl) |*l| l.path() else "NOT FOUND", if (aws_cli) |*l| l.path() else "NOT FOUND" });
     }
     gf_icons.install();
-    const application = myzig.App.create(init, .{ .name = "Kuberdev" }) catch |e| {
-        log.err("app", "could not start the application: {s}", .{@errorName(e)});
-        end_reason = "failed to start";
-        return e;
-    };
-    defer application.destroy();
+    // The state first: the app hands it notification clicks (an update's Install button).
     const state = try init.gpa.create(app.State);
     state.* = app.State.init(init.gpa, init.io);
     state.term_open = open_terminal;
     state.version = version;
-    state.application = application;
-    defer {
+    defer init.gpa.destroy(state);
+    const application = myzig.App.create(init, .{ .name = "Kuberdev", .on_notification = .of(state, onNotification) }) catch |e| {
+        log.err("app", "could not start the application: {s}", .{@errorName(e)});
+        end_reason = "failed to start";
         state.deinit();
-        init.gpa.destroy(state);
-    }
+        return e;
+    };
+    defer application.destroy();
+    state.application = application;
+    defer state.deinit();
     try mainthread.init();
     const window = application.newWindow(.{
         .title = "Kuberdev",
