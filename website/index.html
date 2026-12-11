@@ -37,10 +37,11 @@
     <a href="#route"><i>02</i> Route</a>
     <a href="#overview"><i>03</i> Overview</a>
     <a href="#aws"><i>04</i> AWS</a>
-    <a href="#appearance"><i>05</i> Appearance</a>
-    <a href="#safety"><i>06</i> Safety</a>
-    <a href="#updates"><i>07</i> Updates</a>
-    <a href="#install"><i>08</i> Install</a>
+    <a href="#share"><i>05</i> Share</a>
+    <a href="#appearance"><i>06</i> Appearance</a>
+    <a href="#safety"><i>07</i> Safety</a>
+    <a href="#updates"><i>08</i> Updates</a>
+    <a href="#install"><i>09</i> Install</a>
   </nav>
   <div class="bar-end">
     <div class="seg" role="group" aria-label="Appearance">
@@ -121,9 +122,9 @@
     <p>Click an issue, a search result or a table row and Kuberdev shows that object's whole way in, and nothing else: workload, pod, service, endpoints, ingress, target group, listener rule, load balancer, DNS record.</p>
   </header>
   <div class="route">
-    <figure class="window"><img loading="lazy" src="assets/shots/route-kubernetes.png" width="2452" height="488" alt="The first five hops of a route: namespace web, deployment storefront, a storefront pod, the storefront service and its EndpointSlice."></figure>
+    <figure class="window"><img loading="lazy" src="assets/shots/route-kubernetes.png" width="2196" height="432" alt="The first five hops of a route: namespace web, deployment storefront, a storefront pod, the storefront service and its EndpointSlice."></figure>
     <p class="joint"><span>continues into AWS</span></p>
-    <figure class="window"><img loading="lazy" src="assets/shots/route-aws.png" width="2424" height="180" alt="The last five hops: the storefront ingress, its target group with 8 of 8 healthy targets, the HTTPS listener rule, the public load balancer and the shop.acme.example DNS record."></figure>
+    <figure class="window"><img loading="lazy" src="assets/shots/route-aws.png" width="2224" height="144" alt="The last five hops: the storefront ingress, its target group with 8 of 8 healthy targets, the HTTPS listener rule, the public load balancer and the shop.acme.example DNS record."></figure>
   </div>
 </section>
 
@@ -142,7 +143,7 @@
       <li><b>Pods, nodes and restarts.</b> Live CPU and memory, requests and limits, OOMKilled and restart alerts.</li>
       <li><b>Signals, worst first.</b> Crashing pods, endpoints that are not ready, unhealthy targets, nodes under pressure, certificates about to expire.</li>
       <li><b>Every resource page.</b> Pods, Nodes, Namespaces, Network, ConfigMaps, Secret metadata, Events, Storage, Autoscaling and Workloads, with search on <kbd>⌘K</kbd>.</li>
-      <li><b>A terminal in the window.</b> Tabs, completion, and a confirmation before any command that changes the cluster.</li>
+      <li><b>A terminal in the window.</b> Tabs, completion, the app&#x27;s own colors in dark and light, and a confirmation before any command that changes the cluster.</li>
     </ul>
   </div>
 </section>
@@ -164,9 +165,37 @@
   </div>
 </section>
 
+<section class="feature" id="share">
+  <header class="sec">
+    <p class="crumb">05 / <em>Copy and plugins</em></p>
+    <h2>Take the problem with you</h2>
+    <p>What Kuberdev found is plain text you can take elsewhere: paste it into Claude or another assistant, a ticket or a channel, and the reader sees what you see.</p>
+  </header>
+  <div class="split">
+    <figure class="window">
+      <img loading="lazy" src="assets/shots/inspector.png" width="1508" height="1520" alt="The inspector for the payments-worker deployment, with a Copy button at the top, its image and replicas, the issue path with two crashing pods, its links in and out, and read-only commands.">
+    </figure>
+    <ul class="points">
+      <li><b>Copy on any object or issue.</b> The inspector&#x27;s Copy writes what Kubernetes or AWS says, the facts, the links in and out and read-only commands to look further.</li>
+      <li><b>Copy on any row.</b> Hover a row in a table and copy that object the same way.</li>
+      <li><b>Select any text.</b> Drag across a page and press <kbd>⌘C</kbd>.</li>
+    </ul>
+  </div>
+  <div class="split flip">
+    <figure class="window">
+      <img loading="lazy" src="assets/shots/plugins.png" width="1740" height="1440" alt="Settings, Plugins tab: Slack switched on with a hidden webhook URL and alerts on new failing issues, and SigNoz switched on with its address and a hidden API key.">
+    </figure>
+    <ul class="points">
+      <li><b>Slack.</b> Send an issue to a channel through an incoming webhook, or let Kuberdev post new failing issues as they appear, at most one message a minute.</li>
+      <li><b>SigNoz.</b> Open a pod, workload, namespace or node in SigNoz&#x27;s logs, and a workload or Service in its traces. With an API key, a pod shows its error logs from the last 15 minutes.</li>
+      <li><b>Off until you turn them on.</b> Both live in Settings, Plugins, and each has a test button.</li>
+    </ul>
+  </div>
+</section>
+
 <section class="feature" id="appearance">
   <header class="sec">
-    <p class="crumb">05 / <em>Appearance</em></p>
+    <p class="crumb">06 / <em>Appearance</em></p>
     <h2>Dark and light</h2>
     <p>The same instrument panel on graphite or on warm paper. Color only ever means state: lime is live, amber is degraded, red is failing. Drag the line, or use the Dark and Light buttons at the top of this page.</p>
   </header>
@@ -189,23 +218,23 @@
 
 <section class="feature" id="safety">
   <header class="sec">
-    <p class="crumb">06 / <em>Privacy and safety</em></p>
+    <p class="crumb">07 / <em>Privacy and safety</em></p>
     <h2>It looks, it does not touch</h2>
     <p>Kuberdev is built for production clusters, so the defaults are the cautious ones.</p>
   </header>
   <div class="cards">
     <article><p class="label">Read-only</p><h3>Nothing changes unless you say so</h3><p>Everything Kuberdev loads on its own is a <code>kubectl get</code> or an <code>aws describe</code>. A command that would change the cluster asks first.</p></article>
     <article><p class="label">Secrets</p><h3>Values never leave the cluster</h3><p>Secrets and ConfigMaps are read as the API server's own table: name, type, key count and age. Their contents are never downloaded.</p></article>
-    <article><p class="label">Credentials</p><h3>Your tools, your sign-in</h3><p>It uses the <code>kubectl</code> and AWS CLI already on your Mac. It keeps kubeconfig paths and context names only: no tokens, certificates or access keys.</p></article>
-    <article><p class="label">Logs</p><h3>A session log you can read</h3><p>Every launch writes load timings, page timings and any crash trace to <code>~/Library/Logs/Kuberdev</code>. No tokens, Secret values or credentials go into it.</p></article>
+    <article><p class="label">Credentials</p><h3>Your tools, your sign-in</h3><p>It uses the <code>kubectl</code> and AWS CLI already on your Mac. It keeps kubeconfig paths and context names only: no tokens, certificates or access keys. A Slack webhook or SigNoz key stays in a file only you can read.</p></article>
+    <article><p class="label">Logs</p><h3>A session log you can read</h3><p>Every launch writes load timings, page timings and any crash trace to <code>~/Library/Logs/Kuberdev</code>. No tokens, Secret values, webhooks or keys go into it.</p></article>
   </div>
 </section>
 
 <section class="feature" id="updates">
   <header class="sec">
-    <p class="crumb">07 / <em>Updates</em></p>
+    <p class="crumb">08 / <em>Updates</em></p>
     <h2>New versions come to you</h2>
-    <p>Kuberdev checks for a new release when it starts. When there is one it shows what changed, and one button installs it: the download is checked, the app is replaced where it is, and it starts again.</p>
+    <p>Kuberdev checks for a new release when it starts and every six hours. A new version downloads in the background, a notification says it is ready and shows what changed, and installing takes a few seconds: the app is replaced where it is and starts again.</p>
   </header>
   <div class="updates">
     <!-- changelog:start -->
@@ -293,13 +322,13 @@
   <ul class="points three">
     <li><b>Checked before it is installed.</b> The download must match its SHA-256 and pass the signature check. If it does not, the installed app is left as it was.</li>
     <li><b>Only GitHub is asked.</b> The request carries the app's version and nothing about your clusters, accounts or Mac.</li>
-    <li><b>Yours to switch off.</b> Settings has the switch for the automatic check and a button to check now.</li>
+    <li><b>Yours to switch off.</b> Settings has a switch for automatic updates and a button to check now. Nothing is installed until you say so.</li>
   </ul>
 </section>
 
 <section class="feature" id="install">
   <header class="sec">
-    <p class="crumb">08 / <em>Install</em></p>
+    <p class="crumb">09 / <em>Install</em></p>
     <h2>Three steps</h2>
   </header>
   <ol class="steps">

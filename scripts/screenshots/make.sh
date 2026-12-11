@@ -32,11 +32,15 @@ shot() {
   [[ -f "$WORK/shots/$name" ]] || { echo "No screenshot for $name" >&2; exit 1; }
 }
 
-shot chain.png "frames:4;drag:1174,426>1174,426;frames:5;shortcut:f;frames:10" KUBERDEV_ROUTE=topology KUBERDEV_NS=payments
-shot route.png "frames:4;click:shop.acme.example;frames:10;click:HIDE;frames:2;click:MAP;frames:2;click:✕;frames:2;click:« COLLAPSE;frames:2;resize:2640x700;frames:4;shortcut:f;frames:10" KUBERDEV_ROUTE=aws/dns KUBERDEV_NS=web
+shot chain.png "frames:4;drag:1174,349>1174,349;frames:5;shortcut:f;frames:10" KUBERDEV_ROUTE=topology KUBERDEV_NS=payments
+shot route.png "frames:4;click:shop.acme.example;frames:10;click:MAP;frames:2;click:✕;frames:2;click:COLLAPSE;frames:2;resize:2640x700;frames:4;shortcut:f;frames:10" KUBERDEV_ROUTE=aws/dns KUBERDEV_NS=web
 shot overview-dark.png "frames:6" KUBERDEV_ROUTE=overview KUBERDEV_THEME=dark
 shot overview-light.png "frames:6" KUBERDEV_ROUTE=overview KUBERDEV_THEME=light
-shot settings.png "frames:4;click:⚙ SETTINGS;frames:6" KUBERDEV_ROUTE=overview KUBERDEV_THEME=dark
+shot settings.png "frames:4;click:SETTINGS;frames:6" KUBERDEV_ROUTE=overview KUBERDEV_THEME=dark
+shot inspector.png "frames:4;click:payments-worker;frames:6" KUBERDEV_ROUTE=topology KUBERDEV_NS=payments
+# Made-up plugin settings (example.com, a placeholder webhook), for the Plugins tab only.
+printf 'slack\ton\nslack_alerts\ton\nslack_webhook\thttps://hooks.slack.com/services/T0000000/B0000000/example\nsignoz\ton\nsignoz_url\thttps://signoz.acme.example\nsignoz_key\texample-key-0000\n' > "$WORK/plugins.tsv"
+shot plugins.png "frames:6" KUBERDEV_ROUTE=settings/plugins KUBERDEV_PLUGINS="$WORK/plugins.tsv"
 shot aws.png "resize:1180x760;frames:8" KUBERDEV_ROUTE=aws/tg
 shot pods-light.png "frames:6" KUBERDEV_ROUTE=resources/pods KUBERDEV_THEME=light
 
