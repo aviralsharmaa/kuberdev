@@ -8,6 +8,14 @@ The app shows a release's lines in its update notice, so each one is a short sen
 changed for the person using it. Changes that are merged but not yet released wait in
 [changes/](changes/README.md).
 
+## [0.13.1] - 2026-12-11
+
+### Fixed
+
+- Long errors wrap inside their box, and a failed Teleport or AWS sign-in shows what tsh or aws said.
+- Overview says when the cluster cannot be reached instead of calling it nominal; cluster cards keep long names inside.
+- In a narrow window, table columns narrow together, so names stay readable and no column runs past the edge.
+
 ## [0.13.0] - 2026-12-11
 
 ### Added
@@ -90,6 +98,7 @@ changed for the person using it. Changes that are merged but not yet released wa
 - Long names no longer run out of cards, tables and the top bar.
 - A crash in the topology view.
 
+[0.13.1]: https://github.com/aviralsharmaa/kuberdev/releases/tag/v0.13.1
 [0.13.0]: https://github.com/aviralsharmaa/kuberdev/releases/tag/v0.13.0
 [0.12.0]: https://github.com/aviralsharmaa/kuberdev/releases/tag/v0.12.0
 [0.11.0]: https://github.com/aviralsharmaa/kuberdev/releases/tag/v0.11.0
