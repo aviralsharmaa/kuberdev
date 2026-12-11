@@ -179,9 +179,60 @@ pub const Stage = enum(u8) { downloading, verifying, installing };
 
 pub const InstallError = error{ DownloadFailed, ChecksumMismatch, NotAKuberdevImage, BadSignature, CopyFailed, SwapFailed };
 
-/// Downloads the release, checks it, and puts it in place of the app at `bundle`. The running app
-/// keeps working until it is restarted. On any error the installed app is left as it was.
+/// Where a release's disk image is kept once downloaded and checked:
+/// ~/Library/Caches/Kuberdev/Kuberdev-<version>.dmg.
+pub fn cachedImage(buf: []u8, version: []const u8) ?[]const u8 {
+    const home = std.c.getenv("HOME") orelse return null;
+    return std.fmt.bufPrint(buf, "{s}/Library/Caches/Kuberdev/Kuberdev-{s}.dmg", .{ std.mem.span(home), version }) catch null;
+}
+
+/// Downloads the release's disk image to `dest` and checks its SHA-256. An image already there
+/// that passes the check is kept, so a download survives a restart. Other versions' images in the
+/// folder are removed. On any error nothing is left at `dest`.
+pub fn download(gpa: std.mem.Allocator, io: std.Io, m: *const Manifest, dest: []const u8, stage: *std.atomic.Value(Stage), cancel: *const std.atomic.Value(bool)) !void {
+    const cwd = std.Io.Dir.cwd();
+    stage.store(.verifying, .release);
+    if (checkSha256(gpa, io, dest, m.sha256())) return else |_| {}
+    cwd.deleteFile(io, dest) catch {};
+    const dir = std.fs.path.dirname(dest) orelse return error.DownloadFailed;
+    try cwd.createDirPath(io, dir);
+    removeOtherImages(io, dir, std.fs.path.basename(dest));
+    var part_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const part = try std.fmt.bufPrint(&part_buf, "{s}.part", .{dest});
+    defer cwd.deleteFile(io, part) catch {};
+    stage.store(.downloading, .release);
+    {
+        var r = try process.runCancelable(gpa, io, "/usr/bin/curl", &.{
+            "--fail",     "--silent", "--show-error",  "--location",
+            "--proto",    "=https",   "--proto-redir", "=https",
+            "--max-time", "600",      "--output",      part,
+            m.dmg(),
+        }, .{ .timeout_ms = 610_000, .cancel = cancel });
+        defer r.deinit(gpa);
+        if (r.code != 0) return error.DownloadFailed;
+    }
+    stage.store(.verifying, .release);
+    try checkSha256(gpa, io, part, m.sha256());
+    std.Io.Dir.renameAbsolute(part, dest, io) catch return error.DownloadFailed;
+}
+
+fn removeOtherImages(io: std.Io, dir_path: []const u8, keep: []const u8) void {
+    var dir = std.Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true }) catch return;
+    defer dir.close(io);
+    var it = dir.iterate();
+    while (it.next(io) catch null) |e| {
+        if (!std.mem.startsWith(u8, e.name, "Kuberdev-") or std.mem.eql(u8, e.name, keep)) continue;
+        if (std.mem.endsWith(u8, e.name, ".dmg") or std.mem.endsWith(u8, e.name, ".dmg.part")) dir.deleteFile(io, e.name) catch {};
+    }
+}
+
+/// Puts the release in place of the app at `bundle`: downloads and checks it first unless the
+/// cached image is already there and good. The running app keeps working until it is restarted.
+/// On any error the installed app is left as it was. The cached image is removed once installed.
 pub fn install(gpa: std.mem.Allocator, io: std.Io, m: *const Manifest, bundle: []const u8, stage: *std.atomic.Value(Stage), cancel: *const std.atomic.Value(bool)) !void {
+    var dmg_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const dmg = cachedImage(&dmg_buf, m.version()) orelse return error.DownloadFailed;
+    try download(gpa, io, m, dmg, stage, cancel);
     var work_buf: [512]u8 = undefined;
     const tmp = if (std.c.getenv("TMPDIR")) |t| std.mem.trimEnd(u8, std.mem.span(t), "/") else "/tmp";
     const work = try std.fmt.bufPrint(&work_buf, "{s}/kuberdev-update-{d}", .{ tmp, std.c.getpid() });
@@ -189,24 +240,9 @@ pub fn install(gpa: std.mem.Allocator, io: std.Io, m: *const Manifest, bundle: [
     cwd.deleteTree(io, work) catch {};
     try cwd.createDirPath(io, work);
     defer cwd.deleteTree(io, work) catch {};
-
-    var dmg_buf: [560]u8 = undefined;
-    const dmg = try std.fmt.bufPrint(&dmg_buf, "{s}/Kuberdev.dmg", .{work});
-    stage.store(.downloading, .release);
-    {
-        var r = try process.runCancelable(gpa, io, "/usr/bin/curl", &.{
-            "--fail",     "--silent", "--show-error",  "--location",
-            "--proto",    "=https",   "--proto-redir", "=https",
-            "--max-time", "600",      "--output",      dmg,
-            m.dmg(),
-        }, .{ .timeout_ms = 610_000, .cancel = cancel });
-        defer r.deinit(gpa);
-        if (r.code != 0) return error.DownloadFailed;
-    }
-    stage.store(.verifying, .release);
-    try checkSha256(gpa, io, dmg, m.sha256());
     stage.store(.installing, .release);
     try installImage(gpa, io, dmg, work, bundle, cancel);
+    cwd.deleteFile(io, dmg) catch {};
 }
 
 fn checkSha256(gpa: std.mem.Allocator, io: std.Io, path: []const u8, want_hex: []const u8) !void {
@@ -406,4 +442,36 @@ var never: std.atomic.Value(bool) = .init(false);
 fn expectFile(io: std.Io, dir: std.Io.Dir, sub_path: []const u8, want: []const u8) !void {
     var buf: [64]u8 = undefined;
     try std.testing.expectEqualStrings(want, try dir.readFile(io, sub_path, &buf));
+}
+
+test "a downloaded image that passes its checksum is kept, with no network" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(root);
+    const bytes = "not really a disk image";
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(bytes, &digest, .{});
+    const text = try std.mem.replaceOwned(u8, gpa, good, "d26c3c0237127661f814809e1bc5dadaa10c4192be9be458e56a5a8d96498ed0", &std.fmt.bytesToHex(digest, .lower));
+    defer gpa.free(text);
+    const m = try parse(text);
+    const dest = try std.fs.path.join(gpa, &.{ root, "Kuberdev-0.10.1.dmg" });
+    defer gpa.free(dest);
+    try tmp.dir.writeFile(io, .{ .sub_path = "Kuberdev-0.10.1.dmg", .data = bytes });
+    var stage: std.atomic.Value(Stage) = .init(.downloading);
+    // The URL is never fetched: the image is there and good.
+    try download(gpa, io, &m, dest, &stage, &never);
+    const kept = try tmp.dir.readFileAlloc(io, "Kuberdev-0.10.1.dmg", gpa, .limited(1024));
+    defer gpa.free(kept);
+    try std.testing.expectEqualStrings(bytes, kept);
+
+    // Older images in the folder go when a new one is downloaded.
+    try tmp.dir.writeFile(io, .{ .sub_path = "Kuberdev-0.9.0.dmg", .data = "old" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "notes.txt", .data = "mine" });
+    removeOtherImages(io, root, "Kuberdev-0.10.1.dmg");
+    try std.testing.expectError(error.FileNotFound, tmp.dir.access(io, "Kuberdev-0.9.0.dmg", .{}));
+    try tmp.dir.access(io, "notes.txt", .{});
+    try tmp.dir.access(io, "Kuberdev-0.10.1.dmg", .{});
 }

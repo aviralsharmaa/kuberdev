@@ -6,19 +6,34 @@ const process = @import("process.zig");
 
 pub const max_tabs = 8;
 
-const kuberdev_terminal_theme: terminal.Theme = blk: {
-    var theme = terminal.Theme.dark;
-    theme.background = 0x020617;
-    theme.foreground = 0xf8fafc;
-    theme.cursor = 0xf97316;
-    theme.cursor_text = 0x020617;
-    theme.selection = 0x1e3a8a;
-    theme.selection_text = 0xf8fafc;
-    theme.palette[3] = 0xf97316;
-    theme.palette[9] = 0xef4444;
-    theme.palette[11] = 0xfdba74;
-    theme.palette[12] = 0x60a5fa;
-    break :blk theme;
+/// The terminal in the app's own colors (ui_theme.zig's palettes), dark and light: the drawer's
+/// ink as background, bone text, a lime cursor, and the state colors for red and yellow, so a
+/// shell reads as part of the page. The terminal follows the appearance as it changes.
+const dark_terminal: terminal.Theme = .{
+    .background = 0x0b0b0a, // ink0
+    .foreground = 0xeceae1, // bone
+    .cursor = 0xd6f53d, // sig
+    .cursor_text = 0x0b0b0a,
+    .selection = 0x3a4219, // sig over ink0
+    .selection_text = 0xeceae1,
+    .palette = .{
+        0x34332e, 0xff4b3a, 0xa6d93b, 0xf4b740, 0x6ea8fe, 0xc792ea, 0x5fd3c4, 0xb8b5aa,
+        0x858277, 0xff7a6b, 0xd6f53d, 0xffd27a, 0x9cc3ff, 0xdeb3f5, 0x8ee6da, 0xeceae1,
+    },
+};
+
+const light_terminal: terminal.Theme = .{
+    .background = 0xf4f3ee, // ink0
+    .foreground = 0x1a1916, // bone
+    .cursor = 0x4a7a0a, // sig
+    .cursor_text = 0xfbfaf6,
+    .selection = 0xd8e4b4, // sig over ink0
+    .selection_text = 0x1a1916,
+    // "White" stays readable on the light ink: programs print it as plain text.
+    .palette = .{
+        0x1a1916, 0xcf2a1b, 0x3f6b08, 0xb45309, 0x1f5fbf, 0x8e3fb0, 0x0f7d74, 0x6e6b61,
+        0x7d7a70, 0xe0442f, 0x4a7a0a, 0xc26a00, 0x2b6fd6, 0xa24fc4, 0x13958b, 0x45433c,
+    },
 };
 
 pub const Workspace = struct {
@@ -101,7 +116,8 @@ pub const Workspace = struct {
         tab.title_len = initial_title.len;
         if (tab.title_len == 0) tab.setTitle("Shell");
         tab.term = try terminal.Terminal.create(w.gpa, w.io, .{
-            .dark_theme = kuberdev_terminal_theme,
+            .theme = light_terminal,
+            .dark_theme = dark_terminal,
             .on_event = .{ .ctx = tab, .func = Tab.onEvent },
             .scrollback = 16 * 1024 * 1024,
             .font_size = 12.5,

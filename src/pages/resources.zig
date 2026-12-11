@@ -261,7 +261,7 @@ fn rebuild(s: *app.State, tab: app.ResTab, cache: *Cache, q: []const u8) void {
 // ---------------------------------------------------------------- tabs
 
 fn pods(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *Maps) void {
-    const cols = [_]cm.Col{ .{ .title = "Name" }, .{ .title = "Namespace", .w = 130 }, .{ .title = "Status", .w = 200 }, .{ .title = "Restarts", .w = 74, .right = true }, .{ .title = "CPU", .w = 64, .right = true }, .{ .title = "Memory / limit", .w = 210 }, .{ .title = "Node", .w = 170 }, .{ .title = "Age", .w = 52 }, .{ .title = "", .w = 76, .right = true } };
+    const cols = [_]cm.Col{ .{ .title = "Name" }, .{ .title = "Namespace", .w = 130 }, .{ .title = "Status", .w = 200 }, .{ .title = "Restarts", .w = 74, .right = true }, .{ .title = "CPU", .w = 64, .right = true }, .{ .title = "Memory / limit", .w = 210 }, .{ .title = "Node", .w = 170 }, .{ .title = "Age", .w = 52 }, .{ .title = "", .w = 100, .right = true } };
     const now = cm.nowUnix(s);
     var tb = cm.table(c, &s.res_table[0], &cols, rows.len, cm.tableHeight(rows.len, cap));
     while (tb.next()) |r| {
@@ -291,7 +291,7 @@ fn pods(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *Maps) v
 }
 
 fn nodes(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *Maps) void {
-    const cols = [_]cm.Col{ .{ .title = "Name" }, .{ .title = "Zone", .w = 120 }, .{ .title = "Instance", .w = 120 }, .{ .title = "CPU", .w = 120 }, .{ .title = "Memory", .w = 120 }, .{ .title = "Pods", .w = 84, .right = true }, .{ .title = "Condition", .w = 170 }, .{ .title = "Age", .w = 52 }, .{ .title = "", .w = 76, .right = true } };
+    const cols = [_]cm.Col{ .{ .title = "Name" }, .{ .title = "Zone", .w = 120 }, .{ .title = "Instance", .w = 120 }, .{ .title = "CPU", .w = 120 }, .{ .title = "Memory", .w = 120 }, .{ .title = "Pods", .w = 84, .right = true }, .{ .title = "Condition", .w = 170 }, .{ .title = "Age", .w = 52 }, .{ .title = "", .w = 100, .right = true } };
     const now = cm.nowUnix(s);
     var tb = cm.table(c, &s.res_table[1], &cols, rows.len, cm.tableHeight(rows.len, cap));
     while (tb.next()) |r| {
@@ -322,7 +322,7 @@ fn nodes(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *Maps) 
 }
 
 fn namespaces(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *Maps) void {
-    const cols = [_]cm.Col{ .{ .title = "Name" }, .{ .title = "Status", .w = 210 }, .{ .title = "Workloads", .w = 96, .right = true }, .{ .title = "Pods", .w = 80, .right = true }, .{ .title = "Issue paths", .w = 104, .right = true }, .{ .title = "Age", .w = 60 }, .{ .title = "", .w = 76, .right = true } };
+    const cols = [_]cm.Col{ .{ .title = "Name" }, .{ .title = "Status", .w = 210 }, .{ .title = "Workloads", .w = 96, .right = true }, .{ .title = "Pods", .w = 80, .right = true }, .{ .title = "Issue paths", .w = 104, .right = true }, .{ .title = "Age", .w = 60 }, .{ .title = "", .w = 100, .right = true } };
     const now = cm.nowUnix(s);
     var tb = cm.table(c, &s.res_table[2], &cols, rows.len, cm.tableHeight(rows.len, cap));
     while (tb.next()) |r| {
@@ -354,7 +354,7 @@ fn portsText(c: *ui.Context, ports: []const u16) []const u8 {
 }
 
 fn services(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *Maps) void {
-    const cols = [_]cm.Col{ .{ .title = "Service" }, .{ .title = "Namespace", .w = 130 }, .{ .title = "Type", .w = 104 }, .{ .title = "Cluster IP", .w = 150 }, .{ .title = "Ports", .w = 100 }, .{ .title = "Endpoints", .w = 120 }, .{ .title = "Port-forward", .w = 380 }, .{ .title = "", .w = 76, .right = true } };
+    const cols = [_]cm.Col{ .{ .title = "Service" }, .{ .title = "Namespace", .w = 130 }, .{ .title = "Type", .w = 104 }, .{ .title = "Cluster IP", .w = 150 }, .{ .title = "Ports", .w = 100 }, .{ .title = "Endpoints", .w = 120 }, .{ .title = "Port-forward", .w = 380 }, .{ .title = "", .w = 100, .right = true } };
     var tb = cm.table(c, &s.res_table[3], &cols, rows.len, cm.tableHeight(rows.len, cap));
     while (tb.next()) |r| {
         const n = &s.kube.network_items[rows[r]];
@@ -380,7 +380,7 @@ fn services(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *Map
 }
 
 fn ingresses(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *Maps) void {
-    const cols = [_]cm.Col{ .{ .title = "Ingress" }, .{ .title = "Namespace", .w = 130 }, .{ .title = "Host", .w = 200 }, .{ .title = "Paths", .w = 260 }, .{ .title = "Load balancer", .w = 200 }, .{ .title = "Status", .w = 190 }, .{ .title = "", .w = 76, .right = true } };
+    const cols = [_]cm.Col{ .{ .title = "Ingress" }, .{ .title = "Namespace", .w = 130 }, .{ .title = "Host", .w = 200 }, .{ .title = "Paths", .w = 260 }, .{ .title = "Load balancer", .w = 200 }, .{ .title = "Status", .w = 190 }, .{ .title = "", .w = 100, .right = true } };
     var tb = cm.table(c, &s.res_table2[3], &cols, rows.len, cm.tableHeight(rows.len, cap));
     while (tb.next()) |r| {
         const n = &s.kube.ingress_items[rows[r]];
@@ -416,7 +416,7 @@ fn lbName(s: *const app.State, host: []const u8) []const u8 {
 }
 
 fn configMaps(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
-    const cols = [_]cm.Col{ .{ .title = "Name" }, .{ .title = "Namespace", .w = 150 }, .{ .title = "Keys", .w = 70, .right = true }, .{ .title = "Used by", .w = 320 }, .{ .title = "", .w = 76, .right = true } };
+    const cols = [_]cm.Col{ .{ .title = "Name" }, .{ .title = "Namespace", .w = 150 }, .{ .title = "Keys", .w = 70, .right = true }, .{ .title = "Used by", .w = 320 }, .{ .title = "", .w = 100, .right = true } };
     var tb = cm.table(c, &s.res_table[4], &cols, rows.len, cm.tableHeight(rows.len, cap));
     while (tb.next()) |r| {
         const n = &s.kube.config_map_items[rows[r]];
@@ -434,7 +434,7 @@ fn configMaps(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
 }
 
 fn secrets(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
-    const cols = [_]cm.Col{ .{ .title = "Name" }, .{ .title = "Namespace", .w = 150 }, .{ .title = "Type", .w = 260 }, .{ .title = "Keys", .w = 64, .right = true }, .{ .title = "Used by", .w = 220 }, .{ .title = "Values", .w = 110 }, .{ .title = "", .w = 76, .right = true } };
+    const cols = [_]cm.Col{ .{ .title = "Name" }, .{ .title = "Namespace", .w = 150 }, .{ .title = "Type", .w = 260 }, .{ .title = "Keys", .w = 64, .right = true }, .{ .title = "Used by", .w = 220 }, .{ .title = "Values", .w = 110 }, .{ .title = "", .w = 100, .right = true } };
     var tb = cm.table(c, &s.res_table[5], &cols, rows.len, cm.tableHeight(rows.len, cap));
     while (tb.next()) |r| {
         const n = &s.kube.secret_items[rows[r]];
@@ -472,7 +472,7 @@ fn eventTarget(c: *ui.Context, e: *const km.Event) []const u8 {
 }
 
 fn events(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
-    const cols = [_]cm.Col{ .{ .title = "Age", .w = 56 }, .{ .title = "Type", .w = 104 }, .{ .title = "Reason", .w = 190 }, .{ .title = "Object", .w = 280 }, .{ .title = "Namespace", .w = 130 }, .{ .title = "Message" }, .{ .title = "", .w = 76, .right = true } };
+    const cols = [_]cm.Col{ .{ .title = "Age", .w = 56 }, .{ .title = "Type", .w = 104 }, .{ .title = "Reason", .w = 190 }, .{ .title = "Object", .w = 280 }, .{ .title = "Namespace", .w = 130 }, .{ .title = "Message" }, .{ .title = "", .w = 100, .right = true } };
     const now = cm.nowUnix(s);
     var tb = cm.table(c, &s.res_table[6], &cols, rows.len, cm.tableHeight(rows.len, cap));
     while (tb.next()) |r| {
@@ -496,7 +496,7 @@ fn events(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
 }
 
 fn storage(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
-    const cols = [_]cm.Col{ .{ .title = "Claim" }, .{ .title = "Namespace", .w = 130 }, .{ .title = "Status", .w = 110 }, .{ .title = "Capacity", .w = 90 }, .{ .title = "Class", .w = 120 }, .{ .title = "Volume", .w = 280 }, .{ .title = "Used by", .w = 200 }, .{ .title = "", .w = 76, .right = true } };
+    const cols = [_]cm.Col{ .{ .title = "Claim" }, .{ .title = "Namespace", .w = 130 }, .{ .title = "Status", .w = 110 }, .{ .title = "Capacity", .w = 90 }, .{ .title = "Class", .w = 120 }, .{ .title = "Volume", .w = 280 }, .{ .title = "Used by", .w = 200 }, .{ .title = "", .w = 100, .right = true } };
     var tb = cm.table(c, &s.res_table[7], &cols, rows.len, cm.tableHeight(rows.len, cap));
     while (tb.next()) |r| {
         const n = &s.kube.storage_items[rows[r]];
@@ -518,7 +518,7 @@ fn storage(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
 }
 
 fn hpas(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
-    const cols = [_]cm.Col{ .{ .title = "HPA" }, .{ .title = "Namespace", .w = 130 }, .{ .title = "Target", .w = 240 }, .{ .title = "Replicas", .w = 120 }, .{ .title = "Metric", .w = 240 }, .{ .title = "State", .w = 160 }, .{ .title = "", .w = 76, .right = true } };
+    const cols = [_]cm.Col{ .{ .title = "HPA" }, .{ .title = "Namespace", .w = 130 }, .{ .title = "Target", .w = 240 }, .{ .title = "Replicas", .w = 120 }, .{ .title = "Metric", .w = 240 }, .{ .title = "State", .w = 160 }, .{ .title = "", .w = 100, .right = true } };
     var tb = cm.table(c, &s.res_table[8], &cols, rows.len, cm.tableHeight(rows.len, cap));
     while (tb.next()) |r| {
         const n = &s.kube.autoscaler_items[rows[r]];
@@ -551,7 +551,7 @@ fn hpas(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
 }
 
 fn vpas(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
-    const cols = [_]cm.Col{ .{ .title = "VPA" }, .{ .title = "Namespace", .w = 130 }, .{ .title = "Target", .w = 240 }, .{ .title = "Mode", .w = 100 }, .{ .title = "Recommendation", .w = 260 }, .{ .title = "", .w = 76, .right = true } };
+    const cols = [_]cm.Col{ .{ .title = "VPA" }, .{ .title = "Namespace", .w = 130 }, .{ .title = "Target", .w = 240 }, .{ .title = "Mode", .w = 100 }, .{ .title = "Recommendation", .w = 260 }, .{ .title = "", .w = 100, .right = true } };
     var tb = cm.table(c, &s.res_table2[8], &cols, rows.len, cm.tableHeight(rows.len, cap));
     while (tb.next()) |r| {
         const n = &s.kube.autoscaler_items[rows[r]];
@@ -572,7 +572,7 @@ fn vpas(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
 }
 
 fn workloads(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
-    const cols = [_]cm.Col{ .{ .title = "Name" }, .{ .title = "Kind", .w = 110 }, .{ .title = "Namespace", .w = 130 }, .{ .title = "Ready", .w = 100 }, .{ .title = "Image", .w = 300 }, .{ .title = "Strategy", .w = 130 }, .{ .title = "Age", .w = 52 }, .{ .title = "", .w = 76, .right = true } };
+    const cols = [_]cm.Col{ .{ .title = "Name" }, .{ .title = "Kind", .w = 110 }, .{ .title = "Namespace", .w = 130 }, .{ .title = "Ready", .w = 100 }, .{ .title = "Image", .w = 300 }, .{ .title = "Strategy", .w = 130 }, .{ .title = "Age", .w = 52 }, .{ .title = "", .w = 100, .right = true } };
     const now = cm.nowUnix(s);
     var tb = cm.table(c, &s.res_table[9], &cols, rows.len, cm.tableHeight(rows.len, cap));
     while (tb.next()) |r| {

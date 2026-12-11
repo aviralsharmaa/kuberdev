@@ -103,7 +103,7 @@ fn general(s: *app.State, c: *ui.Context) void {
     {
         var box = card(c, "Updates");
         defer box.end();
-        const status = if (s.update_phase == .checking) "Checking for a newer version…" else switch (s.update_status) {
+        const status = if (s.update_phase == .checking) "Checking for a newer version…" else if (s.update_phase == .downloading) c.print("Downloading {s} in the background…", .{s.update_latest.?.version()}) else if (s.update_ready) c.print("{s} is downloaded and ready to install.", .{s.update_latest.?.version()}) else switch (s.update_status) {
             .unknown => if (s.update_auto) "Checks GitHub for a newer version when it starts." else "The automatic check is off.",
             .current => "This is the newest version.",
             .available => c.print("{s} is out.", .{s.update_latest.?.version()}),
@@ -114,11 +114,13 @@ fn general(s: *app.State, c: *ui.Context) void {
             defer r.end();
             var pick = ui.div(c).row().gap(6).itemsCenter();
             defer pick.end();
-            if (s.update_latest != null and th.button(c, "What's new", true)) s.update_open = true;
+            if (s.update_ready) {
+                if (th.button(c, "Install and restart", true)) s.installUpdate();
+            } else if (s.update_latest != null and th.button(c, "What's new", true)) s.update_open = true;
             if (th.button(c, "Check now", false) and s.update_phase == .idle) s.checkForUpdates(true);
         }
         {
-            var r = row(c, "Check automatically", "When Kuberdev starts. It asks before installing anything.");
+            var r = row(c, "Update automatically", "Checks when Kuberdev starts and every six hours, downloads a newer version in the background, and asks before installing it.");
             defer r.end();
             if (th.toggle(c, if (s.update_auto) "On" else "Off", s.update_auto)) s.setUpdateAuto(!s.update_auto);
         }

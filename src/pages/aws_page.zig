@@ -63,7 +63,7 @@ fn traceIf(s: *app.State, tb: *cm.Table, id: []const u8) void {
 fn loadBalancers(s: *app.State, c: *ui.Context, room: f32) void {
     const inv = &s.cloud.inventory;
     if (inv.load_balancers.len == 0) return cm.empty(c, "No load balancers in this region.");
-    const cols = [_]cm.Col{ .{ .title = "Load balancer" }, .{ .title = "Scheme", .w = 120 }, .{ .title = "DNS name", .w = 260 }, .{ .title = "Listeners", .w = 150 }, .{ .title = "Certificate", .w = 170 }, .{ .title = "WAF", .w = 120 }, .{ .title = "Security group", .w = 170 }, .{ .title = "Ingress group", .w = 140 }, .{ .title = "", .w = 76, .right = true } };
+    const cols = [_]cm.Col{ .{ .title = "Load balancer" }, .{ .title = "Scheme", .w = 120 }, .{ .title = "DNS name", .w = 260 }, .{ .title = "Listeners", .w = 150 }, .{ .title = "Certificate", .w = 170 }, .{ .title = "WAF", .w = 120 }, .{ .title = "Security group", .w = 170 }, .{ .title = "Ingress group", .w = 140 }, .{ .title = "", .w = 100, .right = true } };
     var tb = cm.table(c, &s.aws_table[0], &cols, inv.load_balancers.len, cm.tableHeight(inv.load_balancers.len, room));
     while (tb.next()) |r| {
         const lb = &inv.load_balancers[r];
@@ -114,7 +114,7 @@ fn health(inv: *const am.Inventory, arn: []const u8) [2]usize {
 fn targetGroups(s: *app.State, c: *ui.Context, room: f32) void {
     const inv = &s.cloud.inventory;
     if (inv.target_groups.len == 0) return cm.empty(c, "No target groups in this region.");
-    const cols = [_]cm.Col{ .{ .title = "Target group" }, .{ .title = "Ingress", .w = 260 }, .{ .title = "Target type", .w = 110 }, .{ .title = "Port", .w = 70, .right = true }, .{ .title = "Health", .w = 150 }, .{ .title = "", .w = 76, .right = true } };
+    const cols = [_]cm.Col{ .{ .title = "Target group" }, .{ .title = "Ingress", .w = 260 }, .{ .title = "Target type", .w = 110 }, .{ .title = "Port", .w = 70, .right = true }, .{ .title = "Health", .w = 150 }, .{ .title = "", .w = 100, .right = true } };
     var tb = cm.table(c, &s.aws_table[1], &cols, inv.target_groups.len, cm.tableHeight(inv.target_groups.len, room));
     while (tb.next()) |r| {
         const tg = &inv.target_groups[r];
@@ -144,7 +144,7 @@ fn targetGroups(s: *app.State, c: *ui.Context, room: f32) void {
 fn certificates(s: *app.State, c: *ui.Context, room: f32) void {
     const inv = &s.cloud.inventory;
     if (inv.certificates.len == 0) return cm.empty(c, "No ACM certificates in this region.");
-    const cols = [_]cm.Col{ .{ .title = "Domain" }, .{ .title = "Status", .w = 120 }, .{ .title = "Expires", .w = 150 }, .{ .title = "Renewal", .w = 130 }, .{ .title = "In use by", .w = 280 }, .{ .title = "", .w = 76, .right = true } };
+    const cols = [_]cm.Col{ .{ .title = "Domain" }, .{ .title = "Status", .w = 120 }, .{ .title = "Expires", .w = 150 }, .{ .title = "Renewal", .w = 130 }, .{ .title = "In use by", .w = 280 }, .{ .title = "", .w = 100, .right = true } };
     const now = cm.nowUnix(s);
     var tb = cm.table(c, &s.aws_table[2], &cols, inv.certificates.len, cm.tableHeight(inv.certificates.len, room));
     while (tb.next()) |r| {
@@ -182,7 +182,7 @@ fn network(s: *app.State, c: *ui.Context, room: f32) void {
     if (inv.subnets.len == 0) {
         cm.empty(c, "No subnets in this region.");
     } else {
-        const cols = [_]cm.Col{ .{ .title = "Subnet" }, .{ .title = "Name", .w = 220 }, .{ .title = "CIDR", .w = 150 }, .{ .title = "Zone", .w = 120 }, .{ .title = "IP use", .w = 230 }, .{ .title = "", .w = 76, .right = true } };
+        const cols = [_]cm.Col{ .{ .title = "Subnet" }, .{ .title = "Name", .w = 220 }, .{ .title = "CIDR", .w = 150 }, .{ .title = "Zone", .w = 120 }, .{ .title = "IP use", .w = 230 }, .{ .title = "", .w = 100, .right = true } };
         var tb = cm.table(c, &s.aws_table[3], &cols, inv.subnets.len, cm.tableHeight(inv.subnets.len, @max(170, room * 0.55)));
         while (tb.next()) |r| {
             const sn = &inv.subnets[r];
@@ -235,7 +235,7 @@ fn network(s: *app.State, c: *ui.Context, room: f32) void {
 fn records(s: *app.State, c: *ui.Context, room: f32) void {
     const inv = &s.cloud.inventory;
     if (inv.records.len == 0) return cm.empty(c, "No alias or CNAME records in the hosted zones this profile can read.");
-    const cols = [_]cm.Col{ .{ .title = "Record" }, .{ .title = "Type", .w = 80 }, .{ .title = "Zone", .w = 220 }, .{ .title = "Alias target", .w = 340 }, .{ .title = "", .w = 76, .right = true } };
+    const cols = [_]cm.Col{ .{ .title = "Record" }, .{ .title = "Type", .w = 80 }, .{ .title = "Zone", .w = 220 }, .{ .title = "Alias target", .w = 340 }, .{ .title = "", .w = 100, .right = true } };
     var tb = cm.table(c, &s.aws_table[4], &cols, inv.records.len, cm.tableHeight(inv.records.len, room));
     while (tb.next()) |r| {
         const rec = &inv.records[r];

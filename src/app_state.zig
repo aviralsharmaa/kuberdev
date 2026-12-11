@@ -136,7 +136,9 @@ pub const State = struct {
     application: ?*myzig.App = null,
     update_auto: bool = true,
     update_latest: ?update.Manifest = null,
-    update_phase: enum { idle, checking, installing } = .idle,
+    update_phase: enum { idle, checking, downloading, installing } = .idle,
+    /// The newer release is downloaded and checked: installing only swaps the app and restarts.
+    update_ready: bool = false,
     update_stage: std.atomic.Value(update.Stage) = .init(.downloading),
     /// The last check's outcome, for Settings: "" before the first one.
     update_status: enum { unknown, current, available, not_reached } = .unknown,
@@ -350,6 +352,13 @@ pub const State = struct {
     pub fn toastText(s: *const State) ?[]const u8 {
         if (s.toast_len == 0 or s.nowMs() > s.toast_until_ms) return null;
         return s.toast_buf[0..s.toast_len];
+    }
+
+    /// Copies a block of text (an object or an issue written out), naming it in the toast.
+    pub fn copyText(s: *State, c: *ui.Context, text: []const u8, what: []const u8) void {
+        c.clipboard.write(c.clipboard.ctx, text);
+        var buf: [160]u8 = undefined;
+        s.toast(std.fmt.bufPrint(&buf, "Copied {s} as text · paste it into a chat or a ticket", .{what}) catch "Copied");
     }
 
     pub fn copy(s: *State, c: *ui.Context, text: []const u8) void {
@@ -824,7 +833,7 @@ pub const State = struct {
 
     const UpdateJob = struct {
         state: *State,
-        install: bool,
+        kind: enum { check, download, install } = .check,
         /// Asked for by the person (Settings), so the answer is said out loud either way.
         manual: bool = false,
         url: []const u8 = update.manifest_url,
@@ -835,14 +844,23 @@ pub const State = struct {
 
         fn run(job: *UpdateJob) void {
             const s = job.state;
-            if (job.install) {
-                update.install(s.gpa, s.io, &job.manifest, job.bundle_buf[0..job.bundle_len], &s.update_stage, &s.closing) catch |e| {
+            switch (job.kind) {
+                .install => update.install(s.gpa, s.io, &job.manifest, job.bundle_buf[0..job.bundle_len], &s.update_stage, &s.closing) catch |e| {
                     job.failed = e;
-                };
-            } else if (update.fetch(s.gpa, s.io, job.url, s.version, &s.closing)) |m| {
-                job.manifest = m;
-            } else |e| {
-                job.failed = e;
+                },
+                .download => {
+                    var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+                    if (update.cachedImage(&buf, job.manifest.version())) |dest| {
+                        update.download(s.gpa, s.io, &job.manifest, dest, &s.update_stage, &s.closing) catch |e| {
+                            job.failed = e;
+                        };
+                    } else job.failed = error.DownloadFailed;
+                },
+                .check => if (update.fetch(s.gpa, s.io, job.url, s.version, &s.closing)) |m| {
+                    job.manifest = m;
+                } else |e| {
+                    job.failed = e;
+                },
             }
             if (!mainthread.post(job, deliver)) job.finish();
         }
@@ -856,12 +874,21 @@ pub const State = struct {
         fn deliver(raw: ?*anyopaque) callconv(.c) void {
             const job: *UpdateJob = @ptrCast(@alignCast(raw));
             const s = job.state;
-            defer job.finish();
             if (s.update_worker) |t| t.join();
             s.update_worker = null;
             s.update_phase = .idle;
-            if (s.closing.load(.acquire)) return;
-            if (job.install) s.installed(job.failed) else s.checked(&job.manifest, job.failed, job.manual);
+            if (s.closing.load(.acquire)) return job.finish();
+            const kind = job.kind;
+            const failed = job.failed;
+            const manual = job.manual;
+            const manifest = job.manifest;
+            // Done before what follows, which may start the next job (a check starts the download).
+            job.finish();
+            switch (kind) {
+                .install => s.installed(failed),
+                .download => s.downloaded(failed),
+                .check => s.checked(&manifest, failed, manual),
+            }
             s.redraw();
         }
     };
@@ -873,7 +900,11 @@ pub const State = struct {
         const job = s.gpa.create(UpdateJob) catch return;
         job.* = job_value;
         s.update_done.store(false, .release);
-        s.update_phase = if (job.install) .installing else .checking;
+        s.update_phase = switch (job.kind) {
+            .check => .checking,
+            .download => .downloading,
+            .install => .installing,
+        };
         s.update_worker = std.Thread.spawn(.{}, UpdateJob.run, .{job}) catch {
             s.update_phase = .idle;
             job.finish();
@@ -887,7 +918,7 @@ pub const State = struct {
         const override = process.environmentValue("KUBERDEV_UPDATE_URL");
         if (s.ephemeral and override == null) return;
         log.info("update", "checking for a newer version than {s}", .{s.version});
-        s.startUpdateJob(.{ .state = s, .install = false, .manual = manual, .url = override orelse update.manifest_url });
+        s.startUpdateJob(.{ .state = s, .manual = manual, .url = override orelse update.manifest_url });
     }
 
     fn checked(s: *State, m: *const update.Manifest, failed: ?anyerror, manual: bool) void {
@@ -906,10 +937,17 @@ pub const State = struct {
             return;
         }
         log.info("update", "{s} is out · released {s} · needs macOS {s}", .{ m.version(), m.date(), m.minMacos() });
+        const same = if (s.update_latest) |*old| std.mem.eql(u8, old.version(), m.version()) else false;
+        if (!same) s.update_ready = false;
         s.update_latest = m.*;
         s.update_status = .available;
         const seen = std.mem.eql(u8, s.update_seen_buf[0..s.update_seen_len], m.version());
-        if (manual or !seen) s.update_open = true;
+        // With automatic updates, it downloads first and speaks up once it is ready to install.
+        if (s.update_auto and s.updateInstallable() and !s.update_ready) {
+            s.downloadUpdate();
+            var tb: [96]u8 = undefined;
+            if (manual) s.toast(std.fmt.bufPrint(&tb, "{s} is out · downloading it in the background", .{m.version()}) catch "Downloading the update");
+        } else if (manual or !seen) s.update_open = true;
         if (!seen) {
             s.update_seen_len = m.version().len;
             @memcpy(s.update_seen_buf[0..s.update_seen_len], m.version());
@@ -929,11 +967,59 @@ pub const State = struct {
         return update.replaceable(s.io, update.bundleOf(buf[0..n]) orelse return false);
     }
 
+    /// Downloads the newer release and checks it, in the background; `downloaded` says when.
+    fn downloadUpdate(s: *State) void {
+        const m = s.update_latest orelse return;
+        log.info("update", "downloading {s} in the background", .{m.version()});
+        s.update_stage.store(.downloading, .release);
+        s.startUpdateJob(.{ .state = s, .kind = .download, .manifest = m });
+    }
+
+    fn downloaded(s: *State, failed: ?anyerror) void {
+        const m = &(s.update_latest orelse return);
+        if (failed) |e| {
+            // Not said out loud: the notice still offers to install, which downloads again.
+            log.warn("update", "background download of {s} failed: {s}", .{ m.version(), @errorName(e) });
+            return;
+        }
+        log.info("update", "{s} downloaded and checked · ready to install", .{m.version()});
+        s.update_ready = true;
+        s.update_open = true;
+        s.notifyUpdateReady();
+    }
+
+    /// A macOS notification with an Install button: the app may be in the background when the
+    /// download finishes. Its click comes back through `notificationClicked`.
+    fn notifyUpdateReady(s: *State) void {
+        // A scripted run never posts to Notification Center (the first post asks for permission).
+        if (s.ephemeral) return;
+        const a = s.application orelse return;
+        const m = &(s.update_latest orelse return);
+        var title: [64]u8 = undefined;
+        a.notify(.{
+            .id = "update",
+            .title = std.fmt.bufPrint(&title, "Kuberdev {s} is ready", .{m.version()}) catch "Kuberdev update ready",
+            .body = "Downloaded and checked. Install now and Kuberdev restarts in a few seconds.",
+            .actions = &.{ .{ .id = "install", .title = "Install and restart" }, .{ .id = "later", .title = "Later" } },
+        }) catch |e| log.info("update", "no notification: {s}", .{@errorName(e)});
+    }
+
+    /// A click on a notification: Install installs; the notification itself shows the notice.
+    pub fn notificationClicked(s: *State, r: myzig.NotificationResponse) void {
+        if (!std.mem.eql(u8, r.id, "update") or s.update_latest == null) return;
+        if (std.mem.eql(u8, r.action, "install")) {
+            log.info("update", "install chosen from the notification", .{});
+            s.installUpdate();
+        } else if (!std.mem.eql(u8, r.action, "later")) s.update_open = true;
+        s.redraw();
+    }
+
     /// Downloads, checks and installs the newer release, then restarts the app.
     pub fn installUpdate(s: *State) void {
         const m = s.update_latest orelse return;
         if (!s.update_done.load(.acquire)) return s.toast("Still checking for updates. Try again in a moment.");
-        var job: UpdateJob = .{ .state = s, .install = true, .manifest = m };
+        if (s.update_phase == .downloading) return s.toast("Still downloading the update. It installs from the notice once it is ready.");
+        var job: UpdateJob = .{ .state = s, .kind = .install, .manifest = m };
         const n = std.process.executablePath(s.io, &job.bundle_buf) catch return;
         const bundle = update.bundleOf(job.bundle_buf[0..n]) orelse return;
         job.bundle_len = bundle.len;
