@@ -1,6 +1,57 @@
 const std = @import("std");
 
-pub const Tool = enum { kubectl, aws };
+pub const Tool = enum { kubectl, aws, tsh, gcloud, az };
+
+/// The environment children are started with, once set: this process's, with a PATH that
+/// finds the tools kubeconfig exec plugins call (Finder gives apps only the system folders)
+/// and the KUBECONFIG of the files added in the setup. Null: this process's own.
+var child_environ: std.atomic.Value(?*const std.process.Environ.Map) = .init(null);
+
+/// Sets the environment later children get. The map must outlive every child started with it.
+pub fn setChildEnvironment(map: ?*const std.process.Environ.Map) void {
+    child_environ.store(map, .release);
+}
+
+/// The folders tools are looked for in, after the app's own bundle: the same list for the
+/// PATH children get, so an exec plugin finds what Kuberdev itself found.
+pub fn searchPath(a: std.mem.Allocator, home: []const u8, inherited: []const u8) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    for (home_directories) |d| try out.print(a, "{s}/{s}:", .{ home, d });
+    for (standard_directories) |d| try out.print(a, "{s}:", .{d});
+    var it = std.mem.tokenizeScalar(u8, inherited, ':');
+    while (it.next()) |d| {
+        var have = std.mem.tokenizeScalar(u8, out.items, ':');
+        const dup = while (have.next()) |h| {
+            if (std.mem.eql(u8, h, d)) break true;
+        } else false;
+        if (!dup) try out.print(a, "{s}:", .{d});
+    }
+    if (out.items.len > 0) out.items.len -= 1;
+    return out.toOwnedSlice(a);
+}
+
+const home_directories = [_][]const u8{
+    ".local/bin",
+    "bin",
+    ".rd/bin",
+    "Library/Application Support/Kuberdev/bin",
+    "google-cloud-sdk/bin",
+};
+
+const standard_directories = [_][]const u8{
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    "/opt/local/bin",
+    "/usr/bin",
+    "/bin",
+    "/usr/sbin",
+    "/sbin",
+    "/Applications/Docker.app/Contents/Resources/bin",
+    "/Applications/OrbStack.app/Contents/Resources/bin",
+    "/Applications/Rancher Desktop.app/Contents/Resources/resources/darwin/bin",
+    "/usr/local/aws-cli",
+    "/opt/homebrew/share/google-cloud-sdk/bin",
+};
 
 pub const Located = struct {
     buffer: [std.Io.Dir.max_path_bytes]u8 = undefined,
@@ -20,10 +71,7 @@ pub const Located = struct {
 };
 
 pub fn locate(io: std.Io, tool: Tool) ?Located {
-    const name = switch (tool) {
-        .kubectl => "kubectl",
-        .aws => "aws",
-    };
+    const name = @tagName(tool);
 
     // Packaged helpers are resolved relative to Contents/MacOS, independent
     // of the process working directory and Finder's restricted PATH.
@@ -36,12 +84,6 @@ pub fn locate(io: std.Io, tool: Tool) ?Located {
     } else |_| {}
 
     if (environment("HOME")) |home| {
-        const home_directories = [_][]const u8{
-            ".local/bin",
-            "bin",
-            ".rd/bin",
-            "Library/Application Support/Kuberdev/bin",
-        };
         for (home_directories) |directory| {
             var candidate_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
             if (join(&candidate_buffer, &.{ home, directory, name })) |candidate| {
@@ -50,19 +92,6 @@ pub fn locate(io: std.Io, tool: Tool) ?Located {
         }
     }
 
-    const standard_directories = [_][]const u8{
-        "/opt/homebrew/bin",
-        "/usr/local/bin",
-        "/opt/local/bin",
-        "/usr/bin",
-        "/bin",
-        "/usr/sbin",
-        "/sbin",
-        "/Applications/Docker.app/Contents/Resources/bin",
-        "/Applications/OrbStack.app/Contents/Resources/bin",
-        "/Applications/Rancher Desktop.app/Contents/Resources/resources/darwin/bin",
-        "/usr/local/aws-cli",
-    };
     for (standard_directories) |directory| {
         var candidate_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
         if (join(&candidate_buffer, &.{ directory, name })) |candidate| {
@@ -185,6 +214,7 @@ pub fn runCancelable(gpa: std.mem.Allocator, io: std.Io, executable_path: []cons
         .stdin = .ignore,
         .stdout = .pipe,
         .stderr = .pipe,
+        .environ_map = child_environ.load(.acquire),
     });
     defer child.kill(io);
 
@@ -232,6 +262,14 @@ test "joins executable search paths" {
     var buffer: [256]u8 = undefined;
     try std.testing.expectEqualStrings("/opt/homebrew/bin/kubectl", join(&buffer, &.{ "/opt/homebrew/bin", "kubectl" }).?);
     try std.testing.expectEqualStrings("Users/me/.local/bin/aws", join(&buffer, &.{ "Users/me", ".local/bin", "aws" }).?);
+}
+
+test "children get the search path, then the folders they already had" {
+    const p = try searchPath(std.testing.allocator, "/Users/me", "/usr/bin:/custom/bin");
+    defer std.testing.allocator.free(p);
+    try std.testing.expect(std.mem.startsWith(u8, p, "/Users/me/.local/bin:"));
+    try std.testing.expect(std.mem.endsWith(u8, p, ":/custom/bin"));
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, p, ":/usr/bin:"));
 }
 
 test "runs without a shell" {

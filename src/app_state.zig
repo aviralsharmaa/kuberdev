@@ -16,6 +16,7 @@ const process = @import("process.zig");
 const th = @import("ui_theme.zig");
 const logos = @import("logos.zig");
 const update = @import("update.zig");
+const kubeconfigs = @import("kubeconfigs.zig");
 
 pub const Route = enum { overview, resources, topology, aws, clusters };
 pub const ResTab = enum { pods, nodes, namespaces, network, configmaps, secrets, events, storage, autoscaling, workloads };
@@ -31,12 +32,34 @@ pub const Pending = struct {
     stage: ?topology.Stage = null,
 };
 
-/// Add Cluster dialog (clusters page). Paths and context names only, never credentials.
-pub const AddState = struct {
+pub const SetupStep = enum { welcome, kubeconfig, teleport, create, tour };
+pub const Provider = enum { eks, gke, aks, other };
+
+/// The setup guide (pages/setup.zig): shown on the first launch, and from Clusters.
+pub const SetupState = struct {
     open: bool = false,
-    step: u8 = 0,
-    source: enum { scan, file, eks } = .scan,
-    file_path: ui.TextBuffer = .{},
+    step: SetupStep = .welcome,
+    path: ui.TextBuffer = .{},
+    proxy: ui.TextBuffer = .{},
+    kube_cluster: ui.TextBuffer = .{},
+    provider: Provider = .eks,
+    name: ui.TextBuffer = .{},
+    region: ui.TextBuffer = .{},
+    extra: ui.TextBuffer = .{},
+    /// What `refreshSetup` found, in `arena`: the kubeconfig files in use, other kubeconfigs in
+    /// ~/.kube, and where each tool is.
+    arena: ?std.heap.ArenaAllocator = null,
+    at_gen: u64 = 0,
+    sources: []const Source = &.{},
+    found: []const kubeconfigs.Found = &.{},
+    tools: [std.meta.tags(process.Tool).len]?[]const u8 = @splat(null),
+};
+
+/// A kubeconfig file kubectl reads: by itself (`default`, `env`), or because it was added here.
+pub const Source = struct {
+    path: []const u8,
+    origin: enum { default, env, added },
+    check: kubeconfigs.Check,
 };
 
 pub const State = struct {
@@ -114,7 +137,15 @@ pub const State = struct {
     update_seen_len: usize = 0,
     update_done: std.atomic.Value(bool) = .init(true),
     update_worker: ?std.Thread = null,
-    add: AddState = .{},
+    setup: SetupState = .{},
+    /// The setup has been seen once (it opens by itself until then).
+    setup_done: bool = false,
+    /// Kubeconfig files added in the setup (absolute paths), kept in kubeconfigs.txt.
+    kubeconfigs: std.ArrayList([]u8) = .empty,
+    /// This process's environment at launch, and every environment children were given since
+    /// (kept until exit: a child may still be starting with an older one).
+    base_env: ?*const std.process.Environ.Map = null,
+    child_envs: std.ArrayList(*std.process.Environ.Map) = .empty,
 
     // Search (⌘K).
     search_open: bool = false,
@@ -161,6 +192,15 @@ pub const State = struct {
         s.terminals.deinit();
         s.kube.deinit();
         s.cloud.deinit();
+        process.setChildEnvironment(null);
+        for (s.child_envs.items) |m| {
+            m.deinit();
+            s.gpa.destroy(m);
+        }
+        s.child_envs.deinit(s.gpa);
+        for (s.kubeconfigs.items) |p| s.gpa.free(p);
+        s.kubeconfigs.deinit(s.gpa);
+        if (s.setup.arena) |*a| a.deinit();
     }
 
     pub fn nowMs(s: *const State) i64 {
@@ -241,6 +281,7 @@ pub const State = struct {
     pub fn go(s: *State, route: Route) void {
         s.route = route;
         s.ctx_menu_open = false;
+        if (s.setup.open) s.closeSetup();
     }
 
     /// Opens an object in the chain. Widens the scope to all namespaces when the object is
@@ -305,8 +346,8 @@ pub const State = struct {
         s.toast(std.fmt.bufPrint(&buf, "Copied · {s}", .{text}) catch "Copied");
     }
 
-    /// Types a command into the terminal drawer, opening it. Mutations need confirmation in the
-    /// terminal itself; Kuberdev only ever offers read-only commands here.
+    /// Runs a read-only command in the terminal drawer, opening it. Mutations need confirmation
+    /// in the terminal itself; Kuberdev only ever offers read-only commands here.
     pub fn runInTerminal(s: *State, cmd: []const u8) void {
         if (command_parser.parse(cmd)) |parsed| {
             if (parsed.requires_confirmation) {
@@ -318,8 +359,206 @@ pub const State = struct {
         log.info("term", "run {s}", .{cmd});
         s.term_open = true;
         s.terminals.ensureTab();
-        s.terminals.feed(cmd);
-        s.terminals.feed("\n");
+        s.terminals.send(cmd);
+        s.terminals.send("\r");
+    }
+
+    /// Types a command into the terminal drawer without running it: the person reads it and
+    /// presses Return. For the setup's commands, which sign in or write a kubeconfig.
+    pub fn typeInTerminal(s: *State, cmd: []const u8) void {
+        log.info("term", "typed {s}", .{cmd});
+        s.term_open = true;
+        s.terminals.ensureTab();
+        s.terminals.send(cmd);
+        s.toast("Typed in the terminal below · press Return to run it");
+    }
+
+    // ---- setup and kubeconfig files ----
+
+    fn homeDir() []const u8 {
+        return process.environmentValue("HOME") orelse "";
+    }
+
+    pub fn openSetup(s: *State, step: SetupStep) void {
+        s.setup.open = true;
+        s.setup.step = step;
+        s.settings_open = false;
+        s.ctx_menu_open = false;
+        s.refreshSetup();
+    }
+
+    /// Closes the setup; it no longer opens by itself.
+    pub fn closeSetup(s: *State) void {
+        s.setup.open = false;
+        if (!s.setup_done) {
+            s.setup_done = true;
+            s.saveSettings();
+        }
+    }
+
+    /// The kubeconfig files kubectl reads now, checked again after each cluster load.
+    pub fn kubeSources(s: *State) []const Source {
+        if (s.setup.arena == null or s.setup.at_gen != s.gen) s.refreshSetup();
+        return s.setup.sources;
+    }
+
+    pub fn tool(s: *const State, t: process.Tool) ?[]const u8 {
+        return s.setup.tools[@backingInt(t)];
+    }
+
+    /// Checks the kubeconfig files in use and in ~/.kube, and finds the tools, again.
+    pub fn refreshSetup(s: *State) void {
+        if (s.setup.arena) |*a| a.deinit();
+        s.setup.arena = std.heap.ArenaAllocator.init(s.gpa);
+        s.setup.at_gen = s.gen;
+        const a = s.setup.arena.?.allocator();
+        const env = if (s.base_env) |m| m.get("KUBECONFIG") orelse "" else process.environmentValue("KUBECONFIG") orelse "";
+        var list: std.ArrayList(Source) = .empty;
+        const defaults = kubeconfigs.defaults(a, homeDir(), env) catch &.{};
+        for (defaults) |p| list.append(a, .{ .path = p, .origin = if (env.len > 0) .env else .default, .check = kubeconfigs.check(a, s.io, p) }) catch {};
+        for (s.kubeconfigs.items) |p| {
+            if (kubeconfigs.contains(defaults, p)) continue;
+            list.append(a, .{ .path = p, .origin = .added, .check = kubeconfigs.check(a, s.io, p) }) catch {};
+        }
+        s.setup.sources = list.items;
+        var used: std.ArrayList([]const u8) = .empty;
+        for (list.items) |x| used.append(a, x.path) catch {};
+        s.setup.found = kubeconfigs.found(a, s.io, homeDir(), used.items) catch &.{};
+        for (std.meta.tags(process.Tool), 0..) |t, i| {
+            s.setup.tools[i] = if (process.locate(s.io, t)) |*l| a.dupe(u8, l.path()) catch null else null;
+        }
+    }
+
+    /// Adds a kubeconfig file by path ("~/" allowed) after checking it is one; reloads.
+    pub fn addKubeconfig(s: *State, raw: []const u8) bool {
+        var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        var tbuf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        var msg: [std.Io.Dir.max_path_bytes + 96]u8 = undefined;
+        const path = kubeconfigs.expand(&buf, homeDir(), raw) orelse return false;
+        if (path.len == 0) {
+            s.toast("Type the path of a kubeconfig file, or choose one");
+            return false;
+        }
+        if (!std.fs.path.isAbsolute(path)) {
+            s.toast("Use the full path, like ~/.kube/staging.yaml");
+            return false;
+        }
+        const shown = kubeconfigs.tilde(&tbuf, homeDir(), path);
+        for (s.kubeSources()) |x| if (std.mem.eql(u8, x.path, path)) {
+            s.toast(std.fmt.bufPrint(&msg, "Already in use · {s}", .{shown}) catch "Already in use");
+            return false;
+        };
+        if (s.kubeconfigs.items.len >= kubeconfigs.max_added) {
+            s.toast("Up to 32 files can be added. Remove one first.");
+            return false;
+        }
+        var cbuf: [32]u8 = undefined;
+        const ch = kubeconfigs.check(s.gpa, s.io, path);
+        if (ch != .contexts) {
+            s.toast(std.fmt.bufPrint(&msg, "Not added · {s}: {s}", .{ shown, ch.text(&cbuf) }) catch "Not added");
+            return false;
+        }
+        const owned = s.gpa.dupe(u8, path) catch return false;
+        s.kubeconfigs.append(s.gpa, owned) catch {
+            s.gpa.free(owned);
+            return false;
+        };
+        log.info("setup", "added a kubeconfig with {d} contexts", .{ch.contexts});
+        s.kubeconfigsChanged(s.kube.context());
+        s.toast(std.fmt.bufPrint(&msg, "Added {s} · {s} · reloading", .{ shown, ch.text(&cbuf) }) catch "Added");
+        return true;
+    }
+
+    pub fn removeKubeconfig(s: *State, path: []const u8) void {
+        for (s.kubeconfigs.items, 0..) |p, i| if (std.mem.eql(u8, p, path)) {
+            s.gpa.free(s.kubeconfigs.orderedRemove(i));
+            log.info("setup", "removed an added kubeconfig", .{});
+            // Its contexts are gone: load kubectl's current context.
+            s.kubeconfigsChanged(null);
+            s.toast("Removed · Kuberdev no longer reads that file");
+            return;
+        };
+    }
+
+    /// Saves the list, gives children the new KUBECONFIG, and loads the cluster again.
+    fn kubeconfigsChanged(s: *State, context: ?[]const u8) void {
+        s.saveKubeconfigs();
+        s.applyEnvironment();
+        s.refreshSetup();
+        const ctx = if (context) |c| if (c.len > 0) s.gpa.dupe(u8, c) catch null else null else null;
+        defer if (ctx) |c| s.gpa.free(c);
+        s.startKube(ctx);
+    }
+
+    /// Opens the file panel after this frame, and adds what is chosen.
+    pub fn pickKubeconfig(s: *State) void {
+        _ = mainthread.post(s, pickMain);
+    }
+
+    fn pickMain(ctx: ?*anyopaque) callconv(.c) void {
+        const s: *State = @ptrCast(@alignCast(ctx.?));
+        var dbuf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        const dir = std.fmt.bufPrint(&dbuf, "{s}/.kube", .{homeDir()}) catch "";
+        const paths = (myzig.dialog.open(s.gpa, .{
+            .title = "Choose kubeconfig files",
+            .button = "Add",
+            .message = "Kuberdev keeps the path of each file. It never copies or changes them.",
+            .directory = dir,
+            .multiple = true,
+            .show_hidden = true,
+        }) catch null) orelse return;
+        defer myzig.dialog.freePaths(s.gpa, paths);
+        for (paths) |p| _ = s.addKubeconfig(p);
+        s.redraw();
+    }
+
+    pub fn loadKubeconfigs(s: *State) void {
+        var pbuf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        const path = kubeconfigs.listPath(&pbuf, homeDir()) orelse return;
+        const bytes = std.Io.Dir.cwd().readFileAlloc(s.io, path, s.gpa, .limited(64 << 10)) catch return;
+        defer s.gpa.free(bytes);
+        const list = kubeconfigs.parseList(s.gpa, bytes) catch return;
+        defer s.gpa.free(list);
+        for (list) |p| s.kubeconfigs.append(s.gpa, p) catch s.gpa.free(p);
+        if (list.len > 0) log.info("setup", "{d} added kubeconfig files", .{list.len});
+    }
+
+    fn saveKubeconfigs(s: *State) void {
+        if (s.ephemeral) return;
+        var pbuf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        const path = kubeconfigs.listPath(&pbuf, homeDir()) orelse return;
+        std.Io.Dir.cwd().createDirPath(s.io, std.fs.path.dirname(path) orelse return) catch return;
+        var out: std.ArrayList(u8) = .empty;
+        defer out.deinit(s.gpa);
+        out.appendSlice(s.gpa, "# Kubeconfig files Kuberdev reads besides ~/.kube/config or $KUBECONFIG. Paths only.\n") catch return;
+        for (s.kubeconfigs.items) |p| out.print(s.gpa, "{s}\n", .{p}) catch return;
+        std.Io.Dir.cwd().writeFile(s.io, .{ .sub_path = path, .data = out.items }) catch |e| log.warn("setup", "could not save the kubeconfig list: {s}", .{@errorName(e)});
+    }
+
+    /// The environment kubectl, aws and new terminal tabs get: the launch environment, a PATH
+    /// that finds exec plugins (aws, tsh, gke-gcloud-auth-plugin, kubelogin) when Finder
+    /// started the app, and KUBECONFIG with the added files.
+    pub fn applyEnvironment(s: *State) void {
+        const base = s.base_env orelse return;
+        const map = s.gpa.create(std.process.Environ.Map) catch return;
+        map.* = base.clone(s.gpa) catch {
+            s.gpa.destroy(map);
+            return;
+        };
+        s.child_envs.append(s.gpa, map) catch {
+            map.deinit();
+            s.gpa.destroy(map);
+            return;
+        };
+        if (process.searchPath(s.gpa, homeDir(), base.get("PATH") orelse "")) |path| {
+            defer s.gpa.free(path);
+            map.put("PATH", path) catch {};
+        } else |_| {}
+        const kc = kubeconfigs.value(s.gpa, homeDir(), base.get("KUBECONFIG") orelse "", s.kubeconfigs.items) catch null;
+        defer if (kc) |v| s.gpa.free(v);
+        if (kc) |v| map.put("KUBECONFIG", v) catch {};
+        process.setChildEnvironment(map);
+        s.terminals.setKubeconfig(kc);
     }
 
     // ---- loading ----
@@ -479,7 +718,8 @@ pub const State = struct {
     // ---- settings ----
 
     /// ~/Library/Application Support/Kuberdev/settings.tsv: one "name<TAB>value" per line.
-    /// Appearance, app icon and the update check only; never anything about clusters or credentials.
+    /// Appearance, app icon, the update check and whether the setup was seen; never anything
+    /// about clusters or credentials.
     fn settingsPath(buf: []u8) ?[]const u8 {
         const home = std.c.getenv("HOME") orelse return null;
         return std.fmt.bufPrint(buf, "{s}/Library/Application Support/Kuberdev/settings.tsv", .{std.mem.span(home)}) catch null;
@@ -500,6 +740,7 @@ pub const State = struct {
                 s.icon = i;
             };
             if (std.mem.eql(u8, name, "updates")) s.update_auto = !std.mem.eql(u8, value, "off");
+            if (std.mem.eql(u8, name, "setup")) s.setup_done = std.mem.eql(u8, value, "done");
             if (std.mem.eql(u8, name, "update_seen") and value.len <= s.update_seen_buf.len) {
                 @memcpy(s.update_seen_buf[0..value.len], value);
                 s.update_seen_len = value.len;
@@ -536,9 +777,10 @@ pub const State = struct {
             return;
         };
         defer file.close(s.io);
-        var buf: [256]u8 = undefined;
-        file.writeStreamingAll(s.io, std.fmt.bufPrint(&buf, "theme\t{s}\nicon\t{s}\nupdates\t{s}\nupdate_seen\t{s}\n", .{
-            @tagName(th.mode), logos.all[s.icon].slug, if (s.update_auto) "on" else "off", s.update_seen_buf[0..s.update_seen_len],
+        var buf: [512]u8 = undefined;
+        file.writeStreamingAll(s.io, std.fmt.bufPrint(&buf, "theme\t{s}\nicon\t{s}\nupdates\t{s}\nupdate_seen\t{s}\nsetup\t{s}\n", .{
+            @tagName(th.mode),                       logos.all[s.icon].slug,              if (s.update_auto) "on" else "off",
+            s.update_seen_buf[0..s.update_seen_len], if (s.setup_done) "done" else "new",
         }) catch return) catch {};
     }
 

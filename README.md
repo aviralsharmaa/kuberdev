@@ -43,7 +43,8 @@ The application and repository contain no Swift, SwiftUI, Electron, React, HTML,
 - Kubeconfig context switching, namespace filters, text search, clickable row context, and exact Service port-forward commands
 - Live CPU and memory metrics, requests and limits, OOMKilled and restart alerts, owner context, Service-to-Pod mapping, HPA/VPA context, and donut charts
 - AWS load balancers, listeners, listener rules, target groups, target health, ACM, VPCs, subnets, security groups, regional and CloudFront WAF, and Route 53
-- Multi-cluster manager with safe kubeconfig-source import, context preview, conflict handling, and per-cluster state
+- A setup guide on first launch: it checks for kubectl and a kubeconfig, adds other kubeconfig files by path or with the file panel (paths only, never copied), walks through Teleport `tsh` sign-in, gives the commands that write a kubeconfig for EKS, GKE and AKS (or a template to fill in), and tours the sections. Reopen it from Clusters or Settings
+- Multi-cluster manager: every context, the kubeconfig file it comes from, and ⌘1–⌘9 to switch
 - Mandatory Kubernetes-to-AWS topology: a chain from namespace to the internet edge that opens one hop at a time, with issue paths, an inspector, a table fallback, and bounded multi-cluster comparison
 - Kubernetes Ingress-to-AWS load-balancer deployment links
 - Issues that quote Kubernetes and AWS exactly: the reason and container, the exit code and what it means, the message, recent warning events, and each unhealthy target's health-check reason. Where the chain stops, the card says why
@@ -94,7 +95,7 @@ Every launch writes `~/Library/Logs/Kuberdev/kuberdev.log`, and the nine launche
 
 - A Mac with Apple silicon or an Intel processor, running macOS 13 (Ventura) or newer. Zig and the bundled terminal library both need macOS 13, so older versions cannot open the app.
 - Zig 0.17.1 for source builds
-- `kubectl` and a configured kubeconfig for Kubernetes inventory
+- `kubectl` and a kubeconfig for Kubernetes inventory (the setup guide helps create or add one)
 - Metrics Server for live CPU and memory values
 - AWS CLI v2 and an authenticated profile for AWS inventory
 

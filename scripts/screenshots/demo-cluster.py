@@ -2,7 +2,7 @@
 """Stand-in kubectl and aws for screenshots: answers Kuberdev's read-only calls with a made-up
 cluster ("prod-use1", an online shop). Nothing here is real and nothing is contacted.
 Usage: demo.py kubectl <args...>   |   demo.py aws <args...>"""
-import json, random, sys, time, hashlib
+import json, os, random, sys, time, hashlib
 
 R = random.Random(11)
 NOW = time.time()
@@ -404,7 +404,17 @@ def kube_raw(path):
     return None
 
 
+def fresh_mac():
+    """DEMO_FRESH=1: a Mac with no kubeconfig yet, until a file in $KUBECONFIG exists (the setup adds one)."""
+    return os.environ.get("DEMO_FRESH") and not any(os.path.isfile(p) for p in os.environ.get("KUBECONFIG", "").split(":") if p)
+
+
 def kubectl(args):
+    if "config" in args and fresh_mac():
+        if "current-context" in args:
+            sys.stderr.write("error: current-context is not set\n")
+            sys.exit(1)
+        return json.dumps({"apiVersion": "v1", "kind": "Config", "clusters": None, "contexts": None, "current-context": "", "users": None})
     if "config" in args:
         if "current-context" in args:
             return "prod-use1\n"

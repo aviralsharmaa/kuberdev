@@ -402,7 +402,7 @@ fn fitStage(v: *View, g: *const topology.Graph, stage: topology.Stage) void {
 
 fn keys(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     const v = &s.topo;
-    if (s.search_open or s.add.open) return;
+    if (s.search_open or s.setup.open) return;
     const midx = v.pad.w / 2;
     const midy = v.pad.h / 2;
     if (c.shortcut(.{ .key = 'f' })) viewFor(v, g, null, min_k, 1.05);
