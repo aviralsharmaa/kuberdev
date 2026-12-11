@@ -23,6 +23,14 @@ pub fn build(b: *std.Build) void {
         },
     });
 
+    // The version lives in build.zig.zon only; the app reads it from here.
+    const options = b.addOptions();
+    options.addOption([]const u8, "version", @import("build.zig.zon").version);
+
+    // Ghostty's terminal library, the build for the CPU being built for (both are pinned in
+    // vendor/myzig-terminal/src/myzig-plugin.json).
+    const ghostty_vt = if (target.result.cpu.arch == .x86_64) "resources/libghostty-vt-x86_64.dylib" else "resources/libghostty-vt.dylib";
+
     const root = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
         .target = target,
@@ -32,10 +40,12 @@ pub fn build(b: *std.Build) void {
             .{ .name = "myzig", .module = myzig },
             .{ .name = "mainthread", .module = mainthread },
             .{ .name = "terminal", .module = terminal },
+            .{ .name = "build_options", .module = options.createModule() },
         },
     });
 
-    // The release script builds for an older macOS than the build machine's (-Dtarget=aarch64-macos.13.0).
+    // The release script builds for an older macOS than the build machine's, and for both CPUs
+    // (-Dtarget=aarch64-macos.13.0, -Dtarget=x86_64-macos.13.0).
     // Zig then stops looking in the system SDK on its own, so the frameworks and libobjc are pointed out here.
     if (!target.query.isNativeOs() and target.result.os.tag == .macos and b.graph.host.result.os.tag == .macos) {
         const sdk = std.mem.trimEnd(u8, b.run(&.{ "xcrun", "--sdk", "macosx", "--show-sdk-path" }), "\n");
@@ -49,7 +59,7 @@ pub fn build(b: *std.Build) void {
     });
     exe.dead_strip_dylibs = true;
     b.installArtifact(exe);
-    b.installBinFile("resources/libghostty-vt.dylib", "libghostty-vt.dylib");
+    b.installBinFile(ghostty_vt, "libghostty-vt.dylib");
 
     const run = b.addRunArtifact(exe);
     run.addPassthruArgs();
@@ -57,7 +67,7 @@ pub fn build(b: *std.Build) void {
 
     const tests = b.addTest(.{ .root_module = root });
     const run_tests = b.addRunArtifact(tests);
-    run_tests.setEnvironmentVariable("MYZIG_GHOSTTY_VT", "resources/libghostty-vt.dylib");
+    run_tests.setEnvironmentVariable("MYZIG_GHOSTTY_VT", ghostty_vt);
     b.step("test", "Run Kuberdev Zig tests").dependOn(&run_tests.step);
 
     const kuberdev_core_module = b.createModule(.{
@@ -80,7 +90,7 @@ pub fn build(b: *std.Build) void {
 
     const terminal_tests = b.addTest(.{ .root_module = terminal });
     const run_terminal_tests = b.addRunArtifact(terminal_tests);
-    run_terminal_tests.setEnvironmentVariable("MYZIG_GHOSTTY_VT", "resources/libghostty-vt.dylib");
+    run_terminal_tests.setEnvironmentVariable("MYZIG_GHOSTTY_VT", ghostty_vt);
     b.step("test-terminal", "Run native PTY and Ghostty terminal tests").dependOn(&run_terminal_tests.step);
 
     // Read-only live measurement of the Kubernetes loader: `zig build load-report -- <context>`.

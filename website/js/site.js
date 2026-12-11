@@ -1,5 +1,5 @@
 // Kuberdev site: appearance switch, the working model of the chain, the dark/light
-// comparison, the icon picker and the copy buttons. No dependencies.
+// comparison, the icon picker, the copy buttons and the newest release. No dependencies.
 (function () {
   "use strict";
   var root = document.documentElement;
@@ -114,6 +114,26 @@
     b.addEventListener("click", function () { pick(it[0], it[1]); });
     grid.append(b);
   });
+
+  // ---- the newest release, from GitHub: the page is right the moment a release is out, before
+  // the site itself is published again. Without an answer the page keeps what it was built with.
+  if (window.fetch && document.querySelector("[data-live]")) {
+    fetch("https://api.github.com/repos/aviralsharmaa/kuberdev/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (release) {
+        var dmg = release && (release.assets || []).filter(function (a) { return /\.dmg$/.test(a.name); })[0];
+        if (!dmg || !/^https:\/\/github\.com\/aviralsharmaa\/kuberdev\/releases\/download\//.test(dmg.browser_download_url)) return;
+        var mb = (dmg.size / 1e6).toFixed(1);
+        var each = function (name, fn) { document.querySelectorAll('[data-live="' + name + '"]').forEach(fn); };
+        each("dmg", function (a) { a.href = dmg.browser_download_url; });
+        each("dmg-name", function (e) { e.textContent = dmg.name; });
+        each("size", function (e) { e.textContent = mb + " MB"; });
+        each("size-num", function (e) { e.firstChild.textContent = mb; });
+        each("version", function (e) { e.textContent = "Kuberdev " + release.tag_name.replace(/^v/, ""); });
+        if (/^sha256:[0-9a-f]{64}$/.test(dmg.digest || "")) each("sha256", function (e) { e.textContent = dmg.digest.slice(7); });
+      })
+      .catch(function () {});
+  }
 
   // ---- copy buttons
   document.querySelectorAll("[data-copy]").forEach(function (b) {

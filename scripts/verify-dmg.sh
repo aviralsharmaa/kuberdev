@@ -3,8 +3,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-OUT_DIR="${KUBERDEV_OUT_DIR:-${CLUSTER_OUT_DIR:-$ROOT_DIR/dist/macos-aarch64}}"
-DMG_FILE="$OUT_DIR/Kuberdev-0.10.0-arm64.dmg"
+OUT_DIR="${KUBERDEV_OUT_DIR:-${CLUSTER_OUT_DIR:-$ROOT_DIR/dist/macos}}"
+EXPECTED_VERSION="$(sed -n 's/^    \.version = "\(.*\)",$/\1/p' "$ROOT_DIR/build.zig.zon")"
+DMG_FILE="$OUT_DIR/Kuberdev-$EXPECTED_VERSION.dmg"
 REQUIRE_RELEASE="${REQUIRE_RELEASE:-0}"
 MOUNT_POINT="$(mktemp -d -t kuberdev-zig-dmg-mount)"
 MOUNTED=0
@@ -31,9 +32,11 @@ BUNDLE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$PLIST")"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
 [[ "$BUNDLE_ID" == "com.aviral.kuberdev" ]] || { echo "Unexpected bundle ID: $BUNDLE_ID" >&2; exit 1; }
 [[ "$BUNDLE_NAME" == "Kuberdev" ]] || { echo "Unexpected bundle name: $BUNDLE_NAME" >&2; exit 1; }
-[[ "$VERSION" == "0.10.0" ]] || { echo "Unexpected version: $VERSION" >&2; exit 1; }
-[[ " $(lipo -archs "$EXECUTABLE") " == *" arm64 "* ]] || { echo "Kuberdev is not arm64." >&2; exit 1; }
-[[ " $(lipo -archs "$GHOSTTY") " == *" arm64 "* ]] || { echo "Ghostty runtime is not arm64." >&2; exit 1; }
+[[ "$VERSION" == "$EXPECTED_VERSION" ]] || { echo "Unexpected version: $VERSION" >&2; exit 1; }
+for arch in arm64 x86_64; do
+  [[ " $(lipo -archs "$EXECUTABLE") " == *" $arch "* ]] || { echo "Kuberdev has no $arch code." >&2; exit 1; }
+  [[ " $(lipo -archs "$GHOSTTY") " == *" $arch "* ]] || { echo "Ghostty runtime has no $arch code." >&2; exit 1; }
+done
 codesign --verify --strict "$GHOSTTY"
 
 if find "$APP/Contents" -type f \( -name '*.swift' -o -name '*.js' -o -name '*.jsx' -o -name '*.ts' -o -name '*.tsx' -o -name '*.html' -o -name 'app.asar' \) -print -quit | grep -q .; then
@@ -48,12 +51,16 @@ otool -L "$EXECUTABLE" | grep -q '/AppKit.framework/'
 otool -L "$EXECUTABLE" | grep -q '/Metal.framework/'
 
 SMOKE_OUTPUT="$("$EXECUTABLE" --kuberdev-smoke-test)"
-[[ "$SMOKE_OUTPUT" == "Kuberdev native Zig macOS application 0.10.0" ]] || { echo "Native smoke test failed: $SMOKE_OUTPUT" >&2; exit 1; }
-TOOL_OUTPUT="$(env PATH='/usr/bin:/bin' "$EXECUTABLE" --kuberdev-tool-diagnostics)"
-if grep -q '=missing' <<<"$TOOL_OUTPUT"; then
-  echo "Finder-safe tool discovery failed: $TOOL_OUTPUT" >&2
-  exit 1
-fi
+[[ "$SMOKE_OUTPUT" == "Kuberdev native Zig macOS application $EXPECTED_VERSION" ]] || { echo "Native smoke test failed: $SMOKE_OUTPUT" >&2; exit 1; }
+# With Finder's short PATH the app must still find each tool this machine has.
+# A build machine without kubectl or aws (CI) has nothing to find.
+TOOL_OUTPUT="$(env PATH='/usr/bin:/bin' "$EXECUTABLE" --kuberdev-tool-diagnostics || true)"
+for tool in kubectl aws; do
+  if command -v "$tool" >/dev/null && grep -q "^$tool=missing" <<<"$TOOL_OUTPUT"; then
+    echo "Finder-safe tool discovery failed: $TOOL_OUTPUT" >&2
+    exit 1
+  fi
+done
 codesign --verify --deep --strict "$APP"
 SIGNATURE="$(codesign -dvv "$APP" 2>&1 || true)"
 if [[ "$REQUIRE_RELEASE" == "1" ]]; then

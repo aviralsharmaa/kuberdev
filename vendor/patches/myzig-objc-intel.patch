@@ -1,0 +1,43 @@
+--- a/src/objc.zig
++++ b/src/objc.zig
+@@ -5,6 +5,7 @@
+ //! `defineClass` registers classes at run time whose methods are Zig
+ //! functions, routed back to Zig objects through one pointer ivar.
+ const std = @import("std");
++const builtin = @import("builtin");
+ 
+ pub const Object = *opaque {};
+ pub const SEL = *opaque {};
+@@ -27,6 +28,14 @@
+ extern "c" fn sel_registerName(name: [*:0]const u8) SEL;
+ extern "c" fn objc_msgSend() void;
+ extern "c" fn objc_msgSendSuper() void;
++// Intel Macs return a struct over 16 bytes (an NSRect) through a pointer the caller passes first,
++// and the runtime has separate entry points for those calls. Apple silicon has no such variants.
++extern "c" fn objc_msgSend_stret() void;
++extern "c" fn objc_msgSendSuper_stret() void;
++
++fn returnsThroughMemory(comptime R: type) bool {
++    return builtin.cpu.arch == .x86_64 and @typeInfo(R) == .@"struct" and @sizeOf(R) > 16;
++}
+ extern "c" fn objc_allocateClassPair(superclass: Class, name: [*:0]const u8, extra: usize) ?Class;
+ extern "c" fn objc_registerClassPair(cls: Class) void;
+ extern "c" fn class_addMethod(cls: Class, name: SEL, imp: *const anyopaque, types: [*:0]const u8) BOOL;
+@@ -59,7 +68,7 @@
+         break :blk p;
+     };
+     const F = @Fn(&params, &@splat(.{}), R, .{ .@"callconv" = .c });
+-    const f: *const F = @ptrCast(&objc_msgSend);
++    const f: *const F = if (comptime returnsThroughMemory(R)) @ptrCast(&objc_msgSend_stret) else @ptrCast(&objc_msgSend);
+     return @call(.auto, f, .{ target, sel(selector) } ++ args);
+ }
+ 
+@@ -78,7 +87,7 @@
+         break :blk p;
+     };
+     const F = @Fn(&params, &@splat(.{}), R, .{ .@"callconv" = .c });
+-    const f: *const F = @ptrCast(&objc_msgSendSuper);
++    const f: *const F = if (comptime returnsThroughMemory(R)) @ptrCast(&objc_msgSendSuper_stret) else @ptrCast(&objc_msgSendSuper);
+     const s: Super = .{ .receiver = target, .super_class = superclass };
+     return @call(.auto, f, .{ &s, sel(selector) } ++ args);
+ }

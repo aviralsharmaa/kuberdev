@@ -51,7 +51,7 @@ The application and repository contain no Swift, SwiftUI, Electron, React, HTML,
 - Ten app icons to choose from in Settings, each joining Lord Kuber, the developer, and the cluster; the Gada prompt is the default
 - A session log for every launch, with page timings and crash traces and no tokens, Secret values, or credentials
 - An update notice when a new version is out, with what changed and a one-click install
-- Native arm64 `.app` and DMG packaging with optional Developer ID signing and notarization
+- One `.app` and DMG for Apple silicon and Intel Macs, with optional Developer ID signing and notarization
 
 Kuberdev requests Kubernetes Secret metadata only. It never asks `kubectl` for Secret `data` or `stringData` fields. Secrets and ConfigMaps are both read as the API server's own table (name, type, key count, age), so their contents are never downloaded to this machine.
 
@@ -91,7 +91,7 @@ Every launch writes `~/Library/Logs/Kuberdev/kuberdev.log`, and the nine launche
 
 ## Requirements
 
-- Apple Silicon Mac running macOS 13 (Ventura) or newer
+- A Mac with Apple silicon or an Intel processor, running macOS 13 (Ventura) or newer. Zig and the bundled terminal library both need macOS 13, so older versions cannot open the app.
 - Zig 0.17.1 for source builds
 - `kubectl` and a configured kubeconfig for Kubernetes inventory
 - Metrics Server for live CPU and memory values
@@ -128,16 +128,25 @@ make verify
 
 Outputs:
 
-- `dist/macos-aarch64/Kuberdev.app`
-- `dist/macos-aarch64/Kuberdev-0.10.0-arm64.dmg`
+- `dist/macos/Kuberdev.app`
+- `dist/macos/Kuberdev-<version>.dmg`
+
+The app is built twice, for Apple silicon and for Intel, and the two are joined into one universal
+app. The Intel build uses myzig with the patch in `vendor/patches/` (Intel Macs need a different
+Objective-C call for methods that return a large struct); `scripts/build-app.sh` applies it.
 
 ## Release
 
-1. Set the new version in `scripts/build-app.sh`, `scripts/build-dmg.sh`, `scripts/verify-dmg.sh`, `build.zig.zon`, `src/main.zig`, and this file.
-2. Add the version to `CHANGELOG.md` in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) form: a `## [<version>] - <date>` heading, `### Added`, `### Changed` or `### Fixed`, one short line per change written for the person using the app, and the version's link at the end of the file. At most 8 lines of 140 characters, because the update notice shows them as they are.
-3. Run the tests, then `./scripts/build-release.sh`. It builds the DMG, writes its checksum, `update.txt`, and `release-notes.md` from the changelog, and brings `website/index.html` up to the release. It stops if the changelog has no entry.
-4. Publish the DMG, the checksum, and `update.txt` in one GitHub release (the command is at the top of the script). Installed copies learn about a release from its `update.txt`; without it they are never told.
-5. Publish the website: `netlify deploy --prod` from `website/`.
+Changes reach `main` through pull requests only, and releases are published from `main` by CI.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the steps; in short:
+
+1. Each pull request adds a line to `changes/` for what people will notice.
+2. CI (`.github/workflows/ci.yml`) builds, runs the four test suites, builds the DMG as a release
+   would, and checks the changelog line.
+3. A release is a pull request with the output of `scripts/bump-version.py X.Y.Z`. Merging it runs
+   `.github/workflows/release.yml`, which tests, builds the DMG with `scripts/build-release.sh`,
+   and publishes the GitHub release with the DMG, its checksum, `update.txt` and notes taken from
+   `CHANGELOG.md`, then the website. Installed copies learn about the release from `update.txt`.
 
 The default package is ad-hoc signed for local use. Public distribution requires a Developer ID Application certificate and Apple notarization credentials:
 

@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Brings website/index.html up to a release: the version, the download link, its size and
-checksum, the oldest macOS, and the Updates section, which is rebuilt from CHANGELOG.md (the
-newest release as the app's notice shows it, and the four before it).
+"""Brings website/index.html up to a release: the version, the download link, the oldest macOS,
+the Updates section, which is rebuilt from CHANGELOG.md (the newest release as the app's notice
+shows it, and the four before it), and, once the DMG is built, its size and checksum.
 
-Run by scripts/build-release.sh:  update-website.py VERSION SHA256 SIZE_MB MIN_MACOS
+  update-website.py VERSION MIN_MACOS                 scripts/bump-version.py, in a release PR
+  update-website.py VERSION MIN_MACOS SHA256 SIZE_MB  scripts/build-release.sh, with the built DMG
+
+Without a checksum the page says it is published with the release; js/site.js fills in the
+live values from GitHub either way.
 """
 import html
 import pathlib
@@ -11,7 +15,11 @@ import re
 import sys
 
 root = pathlib.Path(__file__).resolve().parent.parent
-version, sha, size_mb, min_macos = sys.argv[1:5]
+if len(sys.argv) not in (3, 5):
+    sys.exit(__doc__)
+version, min_macos = sys.argv[1:3]
+sha, size_mb = sys.argv[3:5] if len(sys.argv) == 5 else (None, None)
+dmg = f"Kuberdev-{version}.dmg"
 
 # CHANGELOG.md → [(version, date, [(group, [line, ...]), ...]), ...], newest first.
 releases = []
@@ -61,15 +69,17 @@ page = root / "website" / "index.html"
 text = page.read_text()
 swaps = [
     (r"<!-- changelog:start -->.*?<!-- changelog:end -->", lambda m: "<!-- changelog:start -->\n" + block + "\n    <!-- changelog:end -->", 1),
-    (r"releases/download/v\d+\.\d+\.\d+/Kuberdev-\d+\.\d+\.\d+-arm64\.dmg", f"releases/download/v{version}/Kuberdev-{version}-arm64.dmg", 2),
-    (r"Kuberdev-\d+\.\d+\.\d+-arm64\.dmg <small>[\d.]+ MB</small>", f"Kuberdev-{version}-arm64.dmg <small>{size_mb} MB</small>", 1),
-    (r"Download for Apple Silicon <small>[\d.]+ MB</small>", f"Download for Apple Silicon <small>{size_mb} MB</small>", 1),
-    (r'<code class="wrap">[0-9a-f]{64}</code>', f'<code class="wrap">{sha}</code>', 1),
-    (r"(<em>Kuberdev )\d+\.\d+\.\d+(</em>)", rf"\g<1>{version}\g<2>", 1),
-    (r'(alt=""> Kuberdev )\d+\.\d+\.\d+(</p>)', rf"\g<1>{version}\g<2>", 1),
+    (r"releases/download/v\d+\.\d+\.\d+/Kuberdev-[\d.]+(?:-arm64)?\.dmg", f"releases/download/v{version}/{dmg}", 2),
+    (r'(<span data-live="dmg-name">)[^<]*(</span>)', rf"\g<1>{dmg}\g<2>", 1),
+    (r'(data-live="version">Kuberdev )[^<]*(<)', rf"\g<1>{version}\g<2>", 2),
+    (r'(<code class="wrap" data-live="sha256">)[^<]*(</code>)', rf"\g<1>{sha or 'published with the release'}\g<2>", 1),
     (r"<li>macOS [\d.]+ or newer</li>", f"<li>macOS {min_macos.removesuffix('.0')} or newer</li>", 1),
-    (r'(<p class="num">)[\d.]+(<small>MB</small>)', rf"\g<1>{size_mb}\g<2>", 1),
 ]
+if size_mb:
+    swaps += [
+        (r'(<small data-live="size">)[^<]*(</small>)', rf"\g<1>{size_mb} MB\g<2>", 2),
+        (r'(<p class="num" data-live="size-num">)[\d.]+(<small>MB</small>)', rf"\g<1>{size_mb}\g<2>", 1),
+    ]
 for pattern, new, want in swaps:
     text, count = re.subn(pattern, new, text, flags=re.S)
     if count != want:

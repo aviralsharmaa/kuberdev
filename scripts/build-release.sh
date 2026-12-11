@@ -1,32 +1,33 @@
 #!/bin/bash
 # Builds everything a release needs, in one folder:
 #
-#   Kuberdev-<version>-arm64.dmg          the app
-#   Kuberdev-<version>-arm64.dmg.sha256   its checksum
-#   update.txt                            what installed copies read to learn about the release
-#   release-notes.md                      the text for the GitHub release
+#   Kuberdev-<version>.dmg          the app, one build for Apple silicon and Intel
+#   Kuberdev-<version>.dmg.sha256   its checksum
+#   update.txt                      what installed copies read to learn about the release
+#   release-notes.md                the text for the GitHub release
 #
-# It also brings website/index.html up to the release (version, download, checksum, changelog);
-# publish that with `netlify deploy --prod` from website/ once the release is out.
+# It also brings website/index.html up to the release (version, download, checksum, changelog).
+# .github/workflows/release.yml runs it when a new version reaches main, publishes the release and,
+# when the repository has a Netlify token, the website.
 #
 # The notes in update.txt and release-notes.md are this version's lines from CHANGELOG.md. A
 # release cannot be built without them, and they have to be short: the app shows them in a small
 # notice. Publish all three files together, or installed copies never hear about the release:
 #
 #   gh release create v<version> --title "Kuberdev <version>" --notes-file release-notes.md \
-#     Kuberdev-<version>-arm64.dmg Kuberdev-<version>-arm64.dmg.sha256 update.txt
+#     Kuberdev-<version>.dmg Kuberdev-<version>.dmg.sha256 update.txt
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-OUT_DIR="${KUBERDEV_OUT_DIR:-$ROOT_DIR/dist/macos-aarch64}"
+OUT_DIR="${KUBERDEV_OUT_DIR:-$ROOT_DIR/dist/macos}"
 MAX_NOTES=8
 MAX_NOTE_LENGTH=140
 
 cd "$ROOT_DIR"
-VERSION="$(sed -n 's/^VERSION="\(.*\)"$/\1/p' scripts/build-app.sh)"
+VERSION="$(sed -n 's/^    \.version = "\(.*\)",$/\1/p' build.zig.zon)"
 MIN_MACOS="$(sed -n 's/^MIN_MACOS="\(.*\)"$/\1/p' scripts/build-app.sh)"
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "No version in scripts/build-app.sh." >&2; exit 1; }
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "No version in build.zig.zon." >&2; exit 1; }
 
 # "## [0.10.0] - 2026-12-11", then "### Added", "### Changed" or "### Fixed" and one "- " line
 # per change. The app gets the lines; the GitHub release gets the section as it is written.
@@ -45,7 +46,7 @@ done <<< "$NOTES"
 
 KUBERDEV_OUT_DIR="$OUT_DIR" "$SCRIPT_DIR/build-dmg.sh"
 
-DMG_NAME="Kuberdev-$VERSION-arm64.dmg"
+DMG_NAME="Kuberdev-$VERSION.dmg"
 SHA="$(shasum -a 256 "$OUT_DIR/$DMG_NAME" | awk '{ print $1 }')"
 SIZE_MB="$(awk -v b="$(stat -f %z "$OUT_DIR/$DMG_NAME")" 'BEGIN { printf "%.1f", b / 1000000 }')"
 printf '%s  %s\n' "$SHA" "$DMG_NAME" > "$OUT_DIR/$DMG_NAME.sha256"
@@ -63,7 +64,7 @@ printf '%s  %s\n' "$SHA" "$DMG_NAME" > "$OUT_DIR/$DMG_NAME.sha256"
 {
   printf '## What changed\n\n%s\n' "$SECTION"
   printf '\n## Download\n\n'
-  printf '`%s` · Apple Silicon, macOS %s or newer · %s MB\n\n' "$DMG_NAME" "$MIN_MACOS" "$SIZE_MB"
+  printf '`%s` · Apple silicon and Intel, macOS %s or newer · %s MB\n\n' "$DMG_NAME" "$MIN_MACOS" "$SIZE_MB"
   printf 'SHA-256 `%s`\n\n' "$SHA"
   printf 'Have Kuberdev 0.10 or newer? It offers this update by itself: choose **Install and restart**.\n\n'
   printf '## How updates work\n\n'
@@ -77,7 +78,7 @@ printf '%s  %s\n' "$SHA" "$DMG_NAME" > "$OUT_DIR/$DMG_NAME.sha256"
   printf 'Every release is listed in the [changelog](https://github.com/aviralsharmaa/kuberdev/blob/main/CHANGELOG.md). More about the app at [kuberdev.in](https://kuberdev.in).\n'
 } > "$OUT_DIR/release-notes.md"
 
-/usr/bin/python3 "$SCRIPT_DIR/update-website.py" "$VERSION" "$SHA" "$SIZE_MB" "$MIN_MACOS"
+/usr/bin/python3 "$SCRIPT_DIR/update-website.py" "$VERSION" "$MIN_MACOS" "$SHA" "$SIZE_MB"
 
 echo "Release files for $VERSION in $OUT_DIR:"
 echo "  $DMG_NAME  $DMG_NAME.sha256  update.txt  release-notes.md"
