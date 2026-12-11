@@ -120,6 +120,7 @@ main { padding: 0 max(20px, calc(50vw - var(--page) / 2 + 20px)); overflow-x: cl
 .split { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 44px; align-items: center; }
 .split.flip > .window { order: 2; }
 .split.flip { grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); }
+.split + .split { margin-top: 64px; }
 .points { display: grid; gap: 0; border-top: 1px solid var(--rule2); }
 .points li { padding: 16px 0; border-bottom: 1px solid var(--rule2); color: var(--bone2); }
 .points b { color: var(--bone); display: block; font-weight: 600; }
@@ -218,6 +219,14 @@ main { padding: 0 max(20px, calc(50vw - var(--page) / 2 + 20px)); overflow-x: cl
 .foot a { color: var(--bone2); }
 
 /* ---------------------------------------------------------------- narrower windows */
+@media (max-width: 1320px) {
+  .nav a { padding: 8px 6px; }
+  .nav a i { margin-right: 3px; }
+}
+@media (max-width: 1240px) {
+  .nav a i { display: none; }
+}
+
 @media (max-width: 1080px) {
   .nav { display: none; }
   .hero { grid-template-columns: minmax(0, 1fr); padding-top: 48px; gap: 36px; }
