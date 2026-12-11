@@ -11,7 +11,7 @@ const ui_topology = @import("ui_topology.zig");
 const overview = @import("pages/overview.zig");
 const resources = @import("pages/resources.zig");
 const aws_page = @import("pages/aws_page.zig");
-const clusters = @import("pages/clusters.zig");
+const settings_page = @import("pages/settings.zig");
 const setup = @import("pages/setup.zig");
 const compare = @import("pages/compare.zig");
 
@@ -38,7 +38,6 @@ pub fn view(s: *app.State, c: *ui.Context) void {
         mainArea(s, c);
     }
     if (s.ctx_menu_open) contextMenu(s, c);
-    if (s.settings_open) settingsPanel(s, c);
     if (s.search_open) searchOverlay(s, c);
     if (s.update_open) updateNotice(s, c);
     if (s.toastText()) |msg| toast(c, msg);
@@ -50,7 +49,7 @@ fn shortcuts(s: *app.State, c: *ui.Context) void {
         s.search.set("");
         s.search_sel = 0;
     }
-    if (c.shortcut(.{ .key = ',', .cmd = true })) s.settings_open = !s.settings_open;
+    if (c.shortcut(.{ .key = ',', .cmd = true })) s.openSettings(s.settings_tab);
     if (c.shortcut(.{ .key = 'j', .cmd = true }) or c.shortcut(.{ .key = '`', .ctrl = true })) s.term_open = !s.term_open;
     if (c.shortcut(.{ .key = 'r', .cmd = true }) and !s.kube_loading) s.startKube(if (s.kube.context().len > 0) s.kube.context() else null);
     if (c.shortcut(.{ .key = 'r', .cmd = true, .shift = true }) and !s.cloud_loading) s.startCloud(s.cloud.selected_profile, s.cloud.region);
@@ -58,7 +57,7 @@ fn shortcuts(s: *app.State, c: *ui.Context) void {
         if (i < s.kube.context_items.len) s.switchContext(s.kube.context_items[i].name);
     };
     if (c.shortcut(.{ .key = ui.Shortcut.escape })) {
-        if (s.search_open) s.search_open = false else if (s.update_open) s.update_open = false else if (s.settings_open) s.settings_open = false else if (s.ctx_menu_open) s.ctx_menu_open = false else if (s.setup.open) s.closeSetup();
+        if (s.search_open) s.search_open = false else if (s.update_open) s.update_open = false else if (s.ctx_menu_open) s.ctx_menu_open = false else if (s.setup.open) s.closeSetup();
     }
 }
 
@@ -200,9 +199,9 @@ fn rail(s: *app.State, c: *ui.Context) void {
     var body = ui.div(c).column().wFull().grow().scrollY();
     {
         defer body.end();
-        if (section(s, c, "01", "Overview", s.route == .overview)) s.go(.overview);
-        if (section(s, c, "02", "Resources", s.route == .resources)) s.go(.resources);
-        if (!s.rail_min) for (app.res_labels, 0..) |label, i| {
+        if (section(s, c, "01", "Overview", s.route == .overview, null)) s.go(.overview);
+        if (section(s, c, "02", "Resources", s.route == .resources, .resources)) s.go(.resources);
+        if (open(s, .resources)) for (app.res_labels, 0..) |label, i| {
             const tab: app.ResTab = @enumFromInt(i);
             const cnt = resCount(s, tab);
             if (subItem(c, label, cnt.n, cnt.sev, s.route == .resources and s.res_tab == tab)) {
@@ -211,8 +210,8 @@ fn rail(s: *app.State, c: *ui.Context) void {
             }
         };
         gap(c);
-        if (section(s, c, "03", "Topology", s.route == .topology)) s.go(.topology);
-        if (!s.rail_min) {
+        if (section(s, c, "03", "Topology", s.route == .topology, .topology)) s.go(.topology);
+        if (open(s, .topology)) {
             var n_issues: usize = 0;
             var isev: topology.Sev = .ok;
             if (s.fullGraph()) |g| {
@@ -229,38 +228,20 @@ fn rail(s: *app.State, c: *ui.Context) void {
             }
         }
         gap(c);
-        if (section(s, c, "04", "AWS", s.route == .aws)) s.go(.aws);
-        if (!s.rail_min) for (app.aws_labels, 0..) |label, i| {
+        if (section(s, c, "04", "AWS", s.route == .aws, .aws)) s.go(.aws);
+        if (open(s, .aws)) for (app.aws_labels, 0..) |label, i| {
             const tab: app.AwsTab = @enumFromInt(i);
             if (subItem(c, label, awsCount(s, tab), .ok, s.route == .aws and s.aws_tab == tab)) {
                 s.go(.aws);
                 s.aws_tab = tab;
             }
         };
-        gap(c);
-        if (section(s, c, "05", "Clusters", s.route == .clusters)) s.go(.clusters);
-        if (!s.rail_min) {
-            if (subItem(c, "Sources", s.kube.context_items.len, .ok, s.route == .clusters)) s.go(.clusters);
-            if (subItem(c, "+ Add cluster", null, .ok, s.setup.open and s.setup.step == .kubeconfig)) s.openSetup(.kubeconfig);
-            if (subItem(c, "Setup guide", null, .ok, s.setup.open and s.setup.step != .kubeconfig)) s.openSetup(.welcome);
-        }
     }
     hline(c);
-    var foot = ui.div(c).column().wFull().px(16).pt(12).gap(4);
+    var foot = ui.div(c).column().wFull().px(if (s.rail_min) 8 else 12).pt(10).gap(6);
     defer foot.end();
-    if (!s.rail_min) {
-        const kube_text = if (s.kube.kubectl_found) "kubectl · found" else if (s.kube_loading or s.synced_at_ms == 0) "kubectl · checking" else "kubectl · not found";
-        th.mono(c, kube_text, 10.5, if (s.kube.kubectl_found or s.kube_loading) th.bone3 else th.crit);
-        const aws_text = if (s.cloud.aws_found) (if (s.cloud.inventory.load_balancers.len > 0 or s.cloud.region.len > 0) c.print("aws · {s}", .{if (s.cloud.region.len > 0) s.cloud.region else "found"}) else "aws · found") else if (s.cloud_loading) "aws · loading" else "aws · not found";
-        th.mono(c, aws_text, 10.5, if (s.cloud.aws_found or s.cloud_loading) th.bone3 else th.warn);
-        th.mono(c, "read-only unless you confirm", 10.5, th.bone4);
-        var logs = ui.div(c).row().gap(6).py(2).itemsCenter().control();
-        if (logs.clicked()) s.openLogs();
-        th.mono(c, "logs · open in Finder", 10.5, th.sig);
-        logs.end();
-    }
     if (s.update_latest) |*m| {
-        var up = ui.div(c).row().gap(6).py(2).itemsCenter().control();
+        var up = ui.div(c).row().gap(6).px(4).py(2).itemsCenter().control();
         defer up.end();
         if (up.clicked()) s.update_open = true;
         th.mono(c, if (s.rail_min) "↑" else c.print("update · {s} is out", .{m.version()}), 10.5, th.warn);
@@ -270,18 +251,22 @@ fn rail(s: *app.State, c: *ui.Context) void {
     const line = ui.div(c).wFull().gap(4).itemsCenter().justifyBetween();
     var last = if (s.rail_min) line.column() else line.row();
     defer last.end();
-    {
-        var col = ui.div(c).px(0).py(6).control();
-        defer col.end();
-        if (col.clicked()) s.rail_min = !s.rail_min;
-        th.label(c, if (s.rail_min) "»" else "« Collapse", th.bone4);
-    }
-    {
-        var set = ui.div(c).px(0).py(6).control();
-        defer set.end();
-        if (set.clicked()) s.settings_open = !s.settings_open;
-        th.label(c, if (s.rail_min) "⚙" else "⚙ Settings", if (s.settings_open) th.sig else th.bone3);
-    }
+    if (footButton(c, if (s.rail_min) "gf.sidebar.open" else "gf.sidebar", if (s.rail_min) "" else "Collapse", false)) s.rail_min = !s.rail_min;
+    if (footButton(c, "gf.settings", if (s.rail_min) "" else "Settings", s.route == .settings and !s.setup.open)) s.openSettings(s.settings_tab);
+}
+
+/// A rail section is drawn open: the rail is wide and the section is not folded.
+fn open(s: *const app.State, r: app.RailSection) bool {
+    return !s.rail_min and !s.rail_closed.contains(r);
+}
+
+/// Collapse or Settings at the rail's foot: an 18 pt icon and a label.
+fn footButton(c: *ui.Context, icon: []const u8, label: []const u8, on: bool) bool {
+    var b = ui.div(c).row().gap(8).px(8).h(34).itemsCenter().control().bg(if (on) th.ink2 else th.ink0).hover(th.ink1);
+    defer b.end();
+    ui.icon(c, icon, .{ .size = 18, .color = if (on) th.sig else th.bone2 });
+    if (label.len > 0) ui.text(c, th.upper(c, label), .{ .size = 11, .weight = .semibold, .mono = true, .color = if (on) th.sig else th.bone2 });
+    return b.clicked();
 }
 
 fn gap(c: *ui.Context) void {
@@ -289,12 +274,26 @@ fn gap(c: *ui.Context) void {
     g.end();
 }
 
-fn section(s: *app.State, c: *ui.Context, ix: []const u8, label: []const u8, on: bool) bool {
-    var h = ui.div(c).row().wFull().gap(10).px(16).py(8).itemsCenter().control().hover(th.ink1);
+/// A section heading: a click opens its page. The chevron beside it folds its pages away or
+/// brings them back (sections with pages only, and only in the wide rail).
+fn section(s: *app.State, c: *ui.Context, ix: []const u8, label: []const u8, on: bool, fold: ?app.RailSection) bool {
+    var h = ui.div(c).row().wFull().itemsCenter().hover(th.ink1);
     defer h.end();
-    const clicked = h.clicked();
+    var head = ui.div(c).row().grow().gap(10).pl(16).py(8).itemsCenter().control();
+    const clicked = head.clicked();
     th.mono(c, ix, 10.5, if (on) th.sig else th.bone4);
     if (!s.rail_min) th.label(c, label, if (on) th.bone else th.bone3);
+    head.end();
+    if (s.rail_min) return clicked;
+    if (fold) |r| {
+        const closed = s.rail_closed.contains(r);
+        var chev = ui.div(c).w(36).h(32).center().control();
+        defer chev.end();
+        if (chev.clicked()) s.toggleRailSection(r);
+        ui.icon(c, if (closed) "chevron.right" else "chevron.down", .{ .size = 12, .color = th.bone4 });
+    }
+    // A folded section opens again when its heading is clicked.
+    if (clicked) if (fold) |r| if (s.rail_closed.contains(r)) s.toggleRailSection(r);
     return clicked;
 }
 
@@ -405,7 +404,7 @@ fn page(s: *app.State, c: *ui.Context) void {
         .resources => resources.draw(s, c),
         .topology => compare.draw(s, c),
         .aws => aws_page.draw(s, c),
-        .clusters => clusters.draw(s, c),
+        .settings => settings_page.draw(s, c),
     }
 }
 
@@ -456,100 +455,9 @@ fn contextMenu(s: *app.State, c: *ui.Context) void {
     add.end();
     var manage = ui.div(c).row().wFull().gap(10).px(14).py(9).itemsCenter().control().hover(th.ink2);
     defer manage.end();
-    if (manage.clicked()) s.go(.clusters);
+    if (manage.clicked()) s.openSettings(.clusters);
     th.mono(c, "≡", 12, th.bone3);
     ui.text(c, "Manage sources · paths and context names only", .{ .size = 12, .mono = true, .color = th.bone2 });
-}
-
-/// Settings (the rail's last line, ⌘,): the appearance, the app icon, updates, and where the logs are.
-fn settingsPanel(s: *app.State, c: *ui.Context) void {
-    const w: f32 = 320;
-    var panel = ui.div(c).absolute().offset((if (s.rail_min) rail_min_w else rail_w) + 8, c.size.h - 455).w(w).column().bg(th.ink1).border(th.rule2);
-    defer panel.end();
-    _ = panel.interaction();
-    {
-        var head = ui.div(c).row().wFull().px(14).py(11).itemsCenter().justifyBetween().border(th.rule);
-        defer head.end();
-        th.label(c, "Settings", th.bone3);
-        var x = ui.div(c).px(6).py(2).control().hover(th.ink2);
-        if (x.clicked()) s.settings_open = false;
-        ui.text(c, "✕", .{ .size = 11, .color = th.bone3 });
-        x.end();
-    }
-    {
-        var row = ui.div(c).row().wFull().px(14).py(12).gap(8).itemsCenter().justifyBetween();
-        defer row.end();
-        var left = ui.div(c).column().gap(3);
-        ui.text(c, "Appearance", .{ .size = 12.5, .color = th.bone });
-        th.mono(c, "kept for the next launch", 10, th.bone4);
-        left.end();
-        var pick = ui.div(c).row().gap(4);
-        defer pick.end();
-        if (th.toggle(c, "Dark", th.mode == .dark)) s.setTheme(.dark);
-        if (th.toggle(c, "Light", th.mode == .light)) s.setTheme(.light);
-    }
-    {
-        var block = ui.div(c).column().wFull().px(14).py(12).gap(10).border(th.rule);
-        defer block.end();
-        {
-            var head = ui.div(c).row().wFull().itemsCenter().justifyBetween();
-            defer head.end();
-            ui.text(c, "App icon", .{ .size = 12.5, .color = th.bone });
-            th.mono(c, logos.all[s.icon].name, 10, th.sig);
-        }
-        // Ten icons, five to a row. The chosen one has the signal-colored frame.
-        var at: usize = 0;
-        while (at < logos.all.len) : (at += 5) {
-            var row = ui.div(c).row().wFull().justifyBetween();
-            defer row.end();
-            for (logos.all[at .. at + 5], at..) |l, i| {
-                var cell = ui.div(c).p(3).border(if (i == s.icon) th.sig else th.rule2).control().hover(th.ink2);
-                defer cell.end();
-                if (cell.clicked()) s.setIcon(i);
-                _ = ui.image(c, .{ .key = l.slug, .bytes = l.small, .size = .{ .w = 44, .h = 44 }, .radius = 9, .label = l.name });
-            }
-        }
-        th.mono(c, "rail and Dock · kept for the next launch", 10, th.bone4);
-    }
-    {
-        var row = ui.div(c).row().wFull().px(14).py(12).gap(8).itemsCenter().justifyBetween().border(th.rule);
-        defer row.end();
-        {
-            var left = ui.div(c).column().gap(3).control();
-            defer left.end();
-            if (left.clicked() and s.update_latest != null) s.update_open = true;
-            ui.text(c, c.print("Kuberdev {s}", .{s.version}), .{ .size = 12.5, .color = th.bone });
-            const text, const color = if (s.update_phase == .checking) .{ "checking for a newer version", th.bone4 } else switch (s.update_status) {
-                .unknown => .{ if (s.update_auto) "checks GitHub for a newer version" else "the automatic check is off", th.bone4 },
-                .current => .{ "this is the newest version", th.bone4 },
-                .available => .{ c.print("{s} is out · show", .{s.update_latest.?.version()}), th.warn },
-                .not_reached => .{ "could not reach GitHub to check", th.bone4 },
-            };
-            th.mono(c, text, 10, color);
-        }
-        var pick = ui.div(c).row().gap(4).itemsCenter();
-        defer pick.end();
-        if (th.toggle(c, "Auto", s.update_auto)) s.setUpdateAuto(!s.update_auto);
-        if (th.button(c, "Check", false) and s.update_phase == .idle) s.checkForUpdates(true);
-    }
-    {
-        var row = ui.div(c).row().wFull().px(14).py(12).gap(8).itemsCenter().justifyBetween().border(th.rule);
-        defer row.end();
-        var left = ui.div(c).column().gap(3);
-        ui.text(c, "Setup guide", .{ .size = 12.5, .color = th.bone });
-        th.mono(c, "kubeconfig files, Teleport, a tour", 10, th.bone4);
-        left.end();
-        if (th.button(c, "Open", false)) s.openSetup(.welcome);
-    }
-    {
-        var row = ui.div(c).row().wFull().px(14).py(12).gap(8).itemsCenter().justifyBetween().border(th.rule);
-        defer row.end();
-        var left = ui.div(c).column().gap(3);
-        ui.text(c, "Session logs", .{ .size = 12.5, .color = th.bone });
-        th.mono(c, "no tokens, Secret values or credentials", 10, th.bone4);
-        left.end();
-        if (th.button(c, "Show", false)) s.openLogs();
-    }
 }
 
 /// The notice for a newer release: its version, what changed, and one button that installs it
@@ -629,7 +537,7 @@ fn toast(c: *ui.Context, msg: []const u8) void {
     ui.text(c, msg, .{ .size = 11, .weight = .semibold, .mono = true, .color = th.ink0 });
 }
 
-const Hit = struct { kind: []const u8, icon: ?[]const u8, name: []const u8, sev: topology.Sev, action: union(enum) { route: app.Route, res: app.ResTab, aws: app.AwsTab, compare, add, setup, terminal, context: []const u8, issue: []const u8, node: []const u8 } };
+const Hit = struct { kind: []const u8, icon: ?[]const u8, name: []const u8, sev: topology.Sev, action: union(enum) { route: app.Route, settings: app.SettingsTab, res: app.ResTab, aws: app.AwsTab, compare, add, setup, terminal, context: []const u8, issue: []const u8, node: []const u8 } };
 
 fn searchOverlay(s: *app.State, c: *ui.Context) void {
     var back = ui.div(c).absolute().wFull().hFull().column().itemsCenter().pt(110).bg(th.ink0.alpha(0.74));
@@ -686,6 +594,7 @@ fn searchOverlay(s: *app.State, c: *ui.Context) void {
         s.search_open = false;
         switch (h.action) {
             .route => |r| s.go(r),
+            .settings => |t| s.openSettings(t),
             .res => |t| {
                 s.go(.resources);
                 s.res_tab = t;
@@ -726,7 +635,10 @@ fn searchHits(s: *app.State, c: *ui.Context) []const Hit {
         .{ "overview", .{ .kind = "Page", .icon = null, .name = "Overview", .sev = .ok, .action = .{ .route = .overview } } },
         .{ "topology chain", .{ .kind = "Page", .icon = null, .name = "Topology · Chain", .sev = .ok, .action = .{ .route = .topology } } },
         .{ "topology compare clusters", .{ .kind = "Page", .icon = null, .name = "Topology · Compare clusters", .sev = .ok, .action = .compare } },
-        .{ "clusters sources", .{ .kind = "Page", .icon = null, .name = "Clusters · Sources", .sev = .ok, .action = .{ .route = .clusters } } },
+        .{ "settings clusters sources kubeconfig", .{ .kind = "Page", .icon = null, .name = "Settings · Clusters", .sev = .ok, .action = .{ .settings = .clusters } } },
+        .{ "settings general appearance icon updates", .{ .kind = "Page", .icon = null, .name = "Settings · General", .sev = .ok, .action = .{ .settings = .general } } },
+        .{ "settings environment tools kubectl aws logs", .{ .kind = "Page", .icon = null, .name = "Settings · Environment", .sev = .ok, .action = .{ .settings = .environment } } },
+        .{ "settings plugins slack signoz", .{ .kind = "Page", .icon = null, .name = "Settings · Plugins", .sev = .ok, .action = .{ .settings = .plugins } } },
         .{ "add cluster kubeconfig", .{ .kind = "Action", .icon = null, .name = "Add cluster", .sev = .ok, .action = .add } },
         .{ "setup guide teleport tour", .{ .kind = "Action", .icon = null, .name = "Setup guide", .sev = .ok, .action = .setup } },
         .{ "open terminal", .{ .kind = "Action", .icon = null, .name = "Open terminal", .sev = .ok, .action = .terminal } },

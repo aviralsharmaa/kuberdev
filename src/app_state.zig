@@ -17,8 +17,14 @@ const th = @import("ui_theme.zig");
 const logos = @import("logos.zig");
 const update = @import("update.zig");
 const kubeconfigs = @import("kubeconfigs.zig");
+const plugins = @import("plugins.zig");
+const plugin_jobs = @import("plugin_jobs.zig");
 
-pub const Route = enum { overview, resources, topology, aws, clusters };
+pub const Route = enum { overview, resources, topology, aws, settings };
+pub const SettingsTab = enum { general, clusters, environment, plugins };
+pub const settings_labels = [_][]const u8{ "General", "Clusters", "Environment", "Plugins" };
+/// The rail's sections that fold: Resources, Topology, AWS.
+pub const RailSection = enum { resources, topology, aws };
 pub const ResTab = enum { pods, nodes, namespaces, network, configmaps, secrets, events, storage, autoscaling, workloads };
 pub const res_labels = [_][]const u8{ "Pods", "Nodes", "Namespaces", "Network", "ConfigMaps", "Secrets", "Events", "Storage", "Autoscaling", "Workloads" };
 pub const AwsTab = enum { lb, tg, acm, net, dns };
@@ -114,7 +120,12 @@ pub const State = struct {
     drift_table: ui.TableState = .{},
     ns_select: ui.SelectState = .{},
     ctx_menu_open: bool = false,
-    settings_open: bool = false,
+    settings_tab: SettingsTab = .general,
+    /// Rail sections folded to their heading, kept for the next launch.
+    rail_closed: std.EnumSet(RailSection) = .empty,
+    /// Slack and SigNoz (plugins.zig), and their requests and alerts (plugin_jobs.zig).
+    plugins: plugins.Config = .{},
+    plug: plugin_jobs.Ui = .{},
     /// The app icon, an index into `logos.all`.
     icon: usize = logos.default,
     /// A screenshot or scripted run: nothing it does is written to the saved settings or layout.
@@ -186,6 +197,7 @@ pub const State = struct {
         if (!s.update_done.load(.acquire)) mainthread.runUntil(&s.update_done);
         if (!s.kube_done.load(.acquire)) mainthread.runUntil(&s.kube_done);
         if (!s.cloud_done.load(.acquire)) mainthread.runUntil(&s.cloud_done);
+        s.plug.deinit(s.gpa);
         s.dropGraphs();
         s.topo.deinit(s.gpa);
         s.freePending();
@@ -382,7 +394,6 @@ pub const State = struct {
     pub fn openSetup(s: *State, step: SetupStep) void {
         s.setup.open = true;
         s.setup.step = step;
-        s.settings_open = false;
         s.ctx_menu_open = false;
         s.refreshSetup();
     }
@@ -718,14 +729,15 @@ pub const State = struct {
     // ---- settings ----
 
     /// ~/Library/Application Support/Kuberdev/settings.tsv: one "name<TAB>value" per line.
-    /// Appearance, app icon, the update check and whether the setup was seen; never anything
-    /// about clusters or credentials.
+    /// Appearance, app icon, the update check, whether the setup was seen and the folded rail
+    /// sections; never anything about clusters or credentials (plugins keep theirs apart).
     fn settingsPath(buf: []u8) ?[]const u8 {
         const home = std.c.getenv("HOME") orelse return null;
         return std.fmt.bufPrint(buf, "{s}/Library/Application Support/Kuberdev/settings.tsv", .{std.mem.span(home)}) catch null;
     }
 
     pub fn loadSettings(s: *State) void {
+        plugin_jobs.load(s);
         var pbuf: [1024]u8 = undefined;
         const path = settingsPath(&pbuf) orelse return;
         const bytes = std.Io.Dir.cwd().readFileAlloc(s.io, path, s.gpa, .limited(64 << 10)) catch return;
@@ -741,6 +753,10 @@ pub const State = struct {
             };
             if (std.mem.eql(u8, name, "updates")) s.update_auto = !std.mem.eql(u8, value, "off");
             if (std.mem.eql(u8, name, "setup")) s.setup_done = std.mem.eql(u8, value, "done");
+            if (std.mem.eql(u8, name, "rail_closed")) {
+                var it = std.mem.splitScalar(u8, value, ',');
+                while (it.next()) |sec| if (std.meta.stringToEnum(RailSection, sec)) |r| s.rail_closed.insert(r);
+            }
             if (std.mem.eql(u8, name, "update_seen") and value.len <= s.update_seen_buf.len) {
                 @memcpy(s.update_seen_buf[0..value.len], value);
                 s.update_seen_len = value.len;
@@ -777,11 +793,31 @@ pub const State = struct {
             return;
         };
         defer file.close(s.io);
-        var buf: [512]u8 = undefined;
-        file.writeStreamingAll(s.io, std.fmt.bufPrint(&buf, "theme\t{s}\nicon\t{s}\nupdates\t{s}\nupdate_seen\t{s}\nsetup\t{s}\n", .{
+        var closed_buf: [64]u8 = undefined;
+        var closed: std.ArrayList(u8) = .initBuffer(&closed_buf);
+        var it = s.rail_closed.iterator();
+        while (it.next()) |r| {
+            if (closed.items.len > 0) closed.appendBounded(',') catch {};
+            closed.appendSliceBounded(@tagName(r)) catch {};
+        }
+        var buf: [640]u8 = undefined;
+        file.writeStreamingAll(s.io, std.fmt.bufPrint(&buf, "theme\t{s}\nicon\t{s}\nupdates\t{s}\nupdate_seen\t{s}\nsetup\t{s}\nrail_closed\t{s}\n", .{
             @tagName(th.mode),                       logos.all[s.icon].slug,              if (s.update_auto) "on" else "off",
-            s.update_seen_buf[0..s.update_seen_len], if (s.setup_done) "done" else "new",
+            s.update_seen_buf[0..s.update_seen_len], if (s.setup_done) "done" else "new", closed.items,
         }) catch return) catch {};
+    }
+
+    /// Folds a rail section to its heading, or opens it, and remembers it for the next launch.
+    pub fn toggleRailSection(s: *State, r: RailSection) void {
+        s.rail_closed.toggle(r);
+        log.info("nav", "rail {s} {s}", .{ @tagName(r), if (s.rail_closed.contains(r)) "folded" else "opened" });
+        s.saveSettings();
+    }
+
+    /// Opens Settings at a tab.
+    pub fn openSettings(s: *State, tab: SettingsTab) void {
+        s.go(.settings);
+        s.settings_tab = tab;
     }
 
     // ---- updates ----
@@ -986,6 +1022,7 @@ pub const State = struct {
         s.ticks += 1;
         // Once at launch (main), then every six hours for a window that stays open for days.
         if (s.update_auto and s.ticks % (6 * 60 * 60) == 0) s.checkForUpdates(false);
+        plugin_jobs.tick(s);
         if (s.ticks % 60 == 0) log.info("app", "alive · {d} min · context {s} · page {s} · peak memory {d} MB", .{ s.ticks / 60, s.kube.context(), @tagName(s.route), log.peakMemoryMb() });
         s.redraw();
     }
