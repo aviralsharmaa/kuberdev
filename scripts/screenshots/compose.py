@@ -118,14 +118,14 @@ CW, CH = 1200, 760
 
 # 01 chain
 t, _ = title(64, 78, "01 / TOPOLOGY CHAIN", ["OPEN ONE HOP", "AT A TIME"], ["The chain starts as namespaces.", "A tab on each card opens the", "next hop. A failing route is red", "before you open it."])
-shot, sh = crop("chain.png", 628, 205, 730, 650, 0, 0, 800)
+shot, sh = crop("chain.png", 622, 172, 730, 650, 0, 0, 800)
 body = t + f'<g transform="translate(452 96) rotate(2)">{frame(0, 0, 800, sh, shot, glow=CRIT)}</g>'
 page(CW, CH, body, "01-chain.png", accent=SIG, accent2=CRIT)
 
 # 02 route
 t, _ = title(64, 78, "02 / REQUEST ROUTE", ["NAMESPACE TO DNS, ONE LINE"], ["Trace any object and Kuberdev shows its whole way in: ten hops, each link drawn", "only from evidence the Kubernetes and AWS APIs returned."], size=58)
-r1, h1 = crop("route.png", 118, 290, 1226, 244, 56, 262, 1090, pts=(2640, 700))
-r2, h2 = crop("route.png", 1362, 290, 1212, 90, 56, 262 + h1 + 78, 1090, pts=(2640, 700))
+r1, h1 = crop("route.png", 352, 264, 1098, 216, 56, 262, 1090, pts=(2640, 700))
+r2, h2 = crop("route.png", 1492, 264, 1112, 72, 56, 262 + h1 + 78, 1090, pts=(2640, 700))
 body = t + frame(56, 262, 1090, h1, r1) + frame(56, 262 + h1 + 78, 1090, h2, r2, glow=WARN)
 ya, yb = 262 + h1, 262 + h1 + 78
 body += (f'<path d="M1100 {ya + 8} V{ya + 39} H100 V{yb - 12}" fill="none" stroke="{SIG}" stroke-width="2.5" stroke-dasharray="7 6"/>'
@@ -171,6 +171,6 @@ for i, (slug, name) in enumerate(names):
         body += f'<rect x="{x + 42}" y="{y - 22}" width="78" height="20" fill="{SIG}"/><text x="{x + 81}" y="{y - 8}" {MONO} font-size="12" font-weight="bold" fill="{INK0}" text-anchor="middle">DEFAULT</text>'
     body += logo(slug, x, y, 120)
     body += f'<text x="{x + 60}" y="{y + 150}" {MONO} font-size="12" fill="{BONE2}" text-anchor="middle">{name.upper()}</text>'
-shot, sh = crop("settings.png", 226, 574, 320, 332, 0, 0, 330)
+shot, sh = crop("settings.png", 246, 236, 330, 210, 0, 0, 330)
 body += f'<g transform="translate(838 258) rotate(3)">{frame(0, 0, 330, sh, shot, glow=SIG, r=8)}</g>'
 page(CW, CH, body, "06-icons.png", accent=WARN, accent2=SIG)
