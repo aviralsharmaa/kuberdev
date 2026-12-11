@@ -100,8 +100,16 @@ fn fitted(c: *ui.Context, text: []const u8, style: ui.TextStyle) []const u8 {
     return if (room > 0) th.fit(c, text, style, room) else text;
 }
 
+/// The least a column without a width keeps (the name), and the most the others shrink to give
+/// it that: in a narrow window they narrow together rather than squeeze the name to a letter or
+/// push the last columns past the table's edge.
+const shared_min = 160;
+const shrink_floor = 0.45;
+const column_min = 48;
+
 pub fn table(c: *ui.Context, state: *ui.TableState, cols: []const Col, count: usize, height: f32) Table {
     const rooms = c.alloc().alloc(f32, cols.len) catch @panic("OOM");
+    const widths = c.alloc().alloc(f32, cols.len) catch @panic("OOM");
     {
         var hr = ui.div(c).row().wFull().h(head_h).itemsCenter();
         defer hr.end();
@@ -109,14 +117,23 @@ pub fn table(c: *ui.Context, state: *ui.TableState, cols: []const Col, count: us
         // header row's, as it was laid out last frame). Cells pad 8 pt on each side.
         const total = if (c.rects.get(c.node(hr.index).id)) |r| r.w else c.size.w - 273;
         var fixed: f32 = 0;
+        var flexible: f32 = 0; // fixed columns that may narrow: titled ones, not the action column
         var shared: f32 = 0;
         for (cols) |col| {
             fixed += col.w;
+            if (col.w > 0 and col.title.len > 0) flexible += col.w;
             if (col.w == 0) shared += 1;
         }
-        for (cols, rooms) |col, *r| r.* = @max(24, (if (col.w > 0) col.w else (total - fixed) / @max(1, shared)) - 18);
-        for (cols, rooms) |col, col_room| {
-            var cell = if (col.w > 0) ui.div(c).w(col.w) else ui.div(c).wFull();
+        const short = fixed + shared * shared_min - total;
+        const scale: f32 = if (short > 0 and flexible > 0) @max(shrink_floor, 1 - short / flexible) else 1;
+        fixed = 0;
+        for (cols, widths) |col, *w| {
+            w.* = if (col.title.len > 0 and scale < 1) @max(@min(col.w, column_min), @round(col.w * scale)) else col.w;
+            fixed += w.*;
+        }
+        for (cols, widths, rooms) |col, w, *r| r.* = @max(24, (if (col.w > 0) w else (total - fixed) / @max(1, shared)) - 18);
+        for (cols, widths, rooms) |col, w, col_room| {
+            var cell = if (col.w > 0) ui.div(c).w(w) else ui.div(c).wFull();
             cell = cell.row().px(8).hFull().itemsCenter().clip();
             if (col.right) cell = cell.justifyEnd();
             const style: ui.TextStyle = .{ .size = 9.5, .weight = .semibold, .mono = true, .color = th.bone4 };
@@ -125,7 +142,7 @@ pub fn table(c: *ui.Context, state: *ui.TableState, cols: []const Col, count: us
         }
     }
     const ucols = c.alloc().alloc(ui.TableColumn, cols.len) catch @panic("OOM");
-    for (cols, ucols) |col, *u| u.* = .{ .title = "", .width = col.w, .alignment = if (col.right) .end else .start };
+    for (cols, widths, ucols) |col, w, *u| u.* = .{ .title = "", .width = w, .alignment = if (col.right) .end else .start };
     // Keyboard selection must not leave a lit row behind: rows open on click.
     state.selected = null;
     return .{ .c = c, .rooms = rooms, .t = ui.table(c, state, ucols, count, .{ .height = .{ .px = height }, .row_height = row_h, .header_height = 0, .striped = false }) };
@@ -143,6 +160,17 @@ pub fn name(c: *ui.Context, text: []const u8, sev: topology.Sev) void {
 pub fn m(c: *ui.Context, text: []const u8) void {
     const style: ui.TextStyle = .{ .size = 11.5, .mono = true, .color = if (text.len == 0) th.bone4 else th.bone2 };
     ui.text(c, if (text.len == 0) "—" else fitted(c, text, style), style);
+}
+
+/// The width `th.bar` and the gap after it take in a cell.
+pub const bar_w = 10 * 4 + 9 * 2 + 8;
+
+/// `m` beside something `used` wide in the same cell (a bar): fitted to what is left.
+pub fn mAfter(c: *ui.Context, used: f32, text: []const u8) void {
+    const saved = room;
+    defer room = saved;
+    if (room > 0) room = @max(24, room - used);
+    m(c, text);
 }
 
 pub fn faint(c: *ui.Context, text: []const u8) void {
@@ -233,7 +261,8 @@ pub fn copyCmd(s: *app.State, c: *ui.Context, cmd: []const u8) void {
 pub fn empty(c: *ui.Context, msg: []const u8) void {
     var box = ui.div(c).wFull().px(20).py(40).border(th.rule2).center();
     defer box.end();
-    th.mono(c, msg, 12, th.bone3);
+    // Wraps: the message may be a whole error from kubectl or the AWS CLI.
+    ui.text(c, msg, .{ .size = 12, .mono = true, .color = th.bone3, .wrap = true });
 }
 
 /// Opens the header row: put `th.pageHeader` in it, then the actions, then `end`.

@@ -25,7 +25,8 @@ pub const Snapshot = struct {
     kubernetes_version: []const u8 = "Unknown",
     loaded_at_unix: i64 = 0,
     resource_issues: std.ArrayList([]const u8) = .empty,
-    issue: [256]u8 = undefined,
+    // Room for a whole error from kubectl and its credential plugin (tsh, aws, gcloud).
+    issue: [640]u8 = undefined,
     issue_len: usize = 0,
     context_items: []const model.Context = &.{},
     node_items: []const model.Node = &.{},
@@ -305,7 +306,7 @@ fn loadWith(snapshot: *Snapshot, gpa: std.mem.Allocator, io: std.Io, kubectl: []
 
     const probe = jobs[requestIndex(.version)];
     if (probe.failure) |failure| {
-        var buffer: [256]u8 = undefined;
+        var buffer: [1024]u8 = undefined;
         const text = if (failure.err == error.Timeout)
             std.fmt.bufPrint(&buffer, "The Kubernetes API for {s} did not answer within {d} s", .{ snapshot.context(), @divTrunc(probe_process_timeout_ms, 1000) })
         else if (failure.message.len > 0)
@@ -481,6 +482,8 @@ fn isNotFound(stderr: []const u8) bool {
 /// is used: kubectl can print the objects a template was given, and those must not be kept.
 fn summarizeStderr(a: std.mem.Allocator, stderr: []const u8, sensitive: bool) ![]const u8 {
     var chosen: []const u8 = "";
+    var plugin: []const u8 = "";
+    var done = false;
     var lines = std.mem.tokenizeAny(u8, stderr, "\r\n");
     while (lines.next()) |raw_line| {
         var line = std.mem.trim(u8, raw_line, " \t");
@@ -495,10 +498,23 @@ fn summarizeStderr(a: std.mem.Allocator, stderr: []const u8, sensitive: bool) ![
             if (std.mem.indexOf(u8, line, "] ")) |end| line = line[end + 2 ..];
         }
         const preferred = std.mem.startsWith(u8, line, "Error from server") or std.mem.startsWith(u8, line, "error:") or std.mem.startsWith(u8, line, "Unable to connect");
-        if (preferred or chosen.len == 0) chosen = line;
-        if (preferred) break;
+        // A credential plugin (tsh, aws, gcloud) writes its own reason before kubectl gives up.
+        if (plugin.len == 0 and (std.mem.startsWith(u8, line, "ERROR:") or std.mem.startsWith(u8, line, "An error occurred"))) plugin = line;
+        if (preferred and !done) {
+            chosen = line;
+            done = true;
+        } else if (chosen.len == 0) chosen = line;
     }
-    return a.dupe(u8, utf8Prefix(chosen, 200));
+    // kubectl says only "exec: executable /opt/homebrew/bin/tsh failed with exit code 1": add
+    // what the plugin said ("tsh: Having problems with relogin, please use 'tsh login' …").
+    const marker = "getting credentials: exec: executable ";
+    if (plugin.len > 0 and std.mem.indexOf(u8, chosen, marker) != null) {
+        const after = chosen[std.mem.indexOf(u8, chosen, marker).? + marker.len ..];
+        const path = after[0 .. std.mem.indexOfScalar(u8, after, ' ') orelse after.len];
+        const reason = std.mem.trim(u8, if (std.mem.startsWith(u8, plugin, "ERROR:")) plugin["ERROR:".len..] else plugin, " ");
+        return std.fmt.allocPrint(a, "{s} · {s}: {s}", .{ chosen, std.fs.path.basename(path), utf8Prefix(reason, 300) });
+    }
+    return a.dupe(u8, utf8Prefix(chosen, 300));
 }
 
 fn utf8Prefix(text: []const u8, max: usize) []const u8 {
@@ -602,10 +618,28 @@ fn setContext(snapshot: *Snapshot, text: []const u8) void {
     snapshot.current_context = snapshot.arena.allocator().dupe(u8, text) catch "";
 }
 
+/// Keeps `text` as the snapshot's issue; one too long for it ends in "…".
 fn setIssue(snapshot: *Snapshot, text: []const u8) void {
-    const clipped = utf8Prefix(text, snapshot.issue.len);
-    snapshot.issue_len = clipped.len;
+    const ellipsis = "…";
+    const cut = text.len > snapshot.issue.len;
+    const clipped = utf8Prefix(text, if (cut) snapshot.issue.len - ellipsis.len else text.len);
     @memcpy(snapshot.issue[0..clipped.len], clipped);
+    snapshot.issue_len = clipped.len;
+    if (cut) {
+        @memcpy(snapshot.issue[clipped.len..][0..ellipsis.len], ellipsis);
+        snapshot.issue_len += ellipsis.len;
+    }
+}
+
+test "an issue too long for the snapshot ends in an ellipsis" {
+    var snapshot = Snapshot.init(std.testing.allocator);
+    defer snapshot.deinit();
+    setIssue(&snapshot, "short");
+    try std.testing.expectEqualStrings("short", snapshot.issueText());
+    const long: [700]u8 = @splat('x');
+    setIssue(&snapshot, &long);
+    try std.testing.expectEqual(snapshot.issue.len, snapshot.issueText().len);
+    try std.testing.expect(std.mem.endsWith(u8, snapshot.issueText(), "x…"));
 }
 
 test "cancelled inventory returns before invoking tools" {
@@ -657,6 +691,25 @@ test "secret requests never fetch Secret objects raw" {
 
 test "every request is a read-only get" {
     for (requests) |request| try std.testing.expectEqualStrings("get", request.args[0]);
+}
+
+test "a failed credential plugin's own reason is kept" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try std.testing.expectEqualStrings(
+        "Unable to connect to the server: getting credentials: exec: executable /opt/homebrew/bin/tsh failed with exit code 1 · tsh: Having problems with relogin, please use 'tsh login/tsh kube login' manually",
+        try summarizeStderr(a, "ERROR: Having problems with relogin, please use 'tsh login/tsh kube login' manually\n\nUnable to connect to the server: getting credentials: exec: executable /opt/homebrew/bin/tsh failed with exit code 1\n", false),
+    );
+    try std.testing.expectEqualStrings(
+        "Unable to connect to the server: getting credentials: exec: executable aws failed with exit code 255 · aws: An error occurred (ExpiredTokenException) when calling the GetCallerIdentity operation",
+        try summarizeStderr(a, "\nAn error occurred (ExpiredTokenException) when calling the GetCallerIdentity operation\nUnable to connect to the server: getting credentials: exec: executable aws failed with exit code 255\n", false),
+    );
+    // Without a plugin failure the line is as before.
+    try std.testing.expectEqualStrings(
+        "Unable to connect to the server: context deadline exceeded",
+        try summarizeStderr(a, "Unable to connect to the server: context deadline exceeded\n", false),
+    );
 }
 
 test "stderr summaries prefer the server's error and hide template dumps" {

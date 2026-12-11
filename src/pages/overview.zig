@@ -281,6 +281,19 @@ fn signals(s: *app.State, c: *ui.Context) void {
     var list = ui.div(c).column().wFull().gap(1).p(1).bg(th.rule);
     defer list.end();
     const g = s.fullGraph();
+    // The API did not answer: say why, instead of calling an unread cluster nominal.
+    const failed = s.kube.issueText();
+    if (failed.len > 0 and s.kube.node_items.len == 0 and s.kube.namespace_items.len == 0) {
+        var row = ui.div(c).row().wFull().gap(16).px(16).py(12).itemsCenter().bg(th.ink0);
+        defer row.end();
+        var p = ui.div(c).w(92);
+        th.pill(c, .crit, "No access");
+        p.end();
+        var t = ui.div(c).grow();
+        defer t.end();
+        ui.text(c, failed, .{ .size = 12, .mono = true, .color = th.crit, .wrap = true });
+        return;
+    }
     if (g == null or sum.signals.items.len == 0) {
         var row = ui.div(c).row().wFull().gap(16).px(16).py(12).itemsCenter().bg(th.ink0);
         defer row.end();
@@ -361,17 +374,24 @@ fn strip(s: *app.State, c: *ui.Context, pg: cm.Page) void {
                 var top = ui.div(c).absolute().offset(-16, -14).w(w).h(2).bg(th.sig);
                 top.end();
                 const bad = sum.crit + sum.warn;
-                th.status(c, if (sum.crit > 0) .crit else if (bad > 0) .warn else .ok, if (bad > 0) c.print("{d} issue paths", .{bad}) else "nominal");
+                if (s.kube.issueText().len > 0 and s.kube.node_items.len == 0 and s.kube.namespace_items.len == 0)
+                    th.status(c, .crit, "no access")
+                else
+                    th.status(c, if (sum.crit > 0) .crit else if (bad > 0) .warn else .ok, if (bad > 0) c.print("{d} issue paths", .{bad}) else "nominal");
             } else th.status(c, .unk, "not loaded · click to switch");
+            // The card's width less its padding: long names and servers end in "…" inside it.
+            const text_w = w - 32;
+            const small: ui.TextStyle = .{ .size = 10.5, .mono = true, .color = th.bone3 };
             var nm = ui.div(c).pt(10);
-            ui.text(c, x.name, .{ .size = 13, .weight = .semibold, .mono = true, .color = th.bone });
+            const name_style: ui.TextStyle = .{ .size = 13, .weight = .semibold, .mono = true, .color = th.bone };
+            ui.text(c, th.fit(c, x.name, name_style, text_w), name_style);
             nm.end();
             const region = app.eksRegion(x.server) orelse "—";
             var m1 = ui.div(c).pt(4);
-            th.mono(c, c.print("{s}{s} · {s}", .{ cm.provider(x.server, x.name), if (on) c.print(" {s}", .{s.kube.kubernetes_version}) else "", region }), 10.5, th.bone3);
+            ui.text(c, th.fit(c, c.print("{s}{s} · {s}", .{ cm.provider(x.server, x.name), if (on) c.print(" {s}", .{s.kube.kubernetes_version}) else "", region }), small, text_w), small);
             m1.end();
             var m2 = ui.div(c).pt(4);
-            if (on) th.mono(c, c.print("{d} nodes · {d} pods · {d} ALB", .{ s.kube.node_items.len, s.kube.pod_items.len, sum.albs }), 10.5, th.bone3) else th.mono(c, x.server, 10.5, th.bone3);
+            ui.text(c, th.fit(c, if (on) c.print("{d} nodes · {d} pods · {d} ALB", .{ s.kube.node_items.len, s.kube.pod_items.len, sum.albs }) else x.server, small, text_w), small);
             m2.end();
         }
     }
