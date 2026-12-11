@@ -8,6 +8,16 @@ The app shows a release's lines in its update notice, so each one is a short sen
 changed for the person using it. Changes that are merged but not yet released wait in
 [changes/](changes/README.md).
 
+## [0.12.0] - 2026-12-11
+
+### Added
+
+- Filter the chain by namespace and by state (failing, degraded, healthy), with a search box to find any choice.
+
+### Changed
+
+- The chain gets more room: the stage counts moved behind a Stages button, and the issue paths list starts closed.
+
 ## [0.11.0] - 2026-12-11
 
 ### Added
@@ -61,6 +71,7 @@ changed for the person using it. Changes that are merged but not yet released wa
 - Long names no longer run out of cards, tables and the top bar.
 - A crash in the topology view.
 
+[0.12.0]: https://github.com/aviralsharmaa/kuberdev/releases/tag/v0.12.0
 [0.11.0]: https://github.com/aviralsharmaa/kuberdev/releases/tag/v0.11.0
 [0.10.0]: https://github.com/aviralsharmaa/kuberdev/releases/tag/v0.10.0
 [0.9.1]: https://github.com/aviralsharmaa/kuberdev/releases/tag/v0.9.1
