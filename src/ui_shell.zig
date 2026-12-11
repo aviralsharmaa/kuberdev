@@ -476,9 +476,14 @@ fn contextMenu(s: *app.State, c: *ui.Context) void {
         defer row.end();
         if (row.clicked()) s.switchContext(ctx.name);
         statusSquare(c, .ok);
+        // The menu is 380 wide: what is left after the square and the ⌘ key, so a long name or
+        // server ends in "…" inside it.
+        const text_w = 290;
         var col = ui.div(c).column().grow().gap(3);
-        ui.text(c, ctx.name, .{ .size = 12, .mono = true, .color = if (on) th.sig else th.bone });
-        th.mono(c, if (ctx.server.len > 0) ctx.server else ctx.cluster, 10, th.bone4);
+        const name_style: ui.TextStyle = .{ .size = 12, .mono = true, .color = if (on) th.sig else th.bone };
+        ui.text(c, th.fit(c, ctx.name, name_style, text_w), name_style);
+        const server_style: ui.TextStyle = .{ .size = 10, .mono = true, .color = th.bone4 };
+        ui.text(c, th.fit(c, if (ctx.server.len > 0) ctx.server else ctx.cluster, server_style, text_w), server_style);
         col.end();
         if (i < 9) th.mono(c, c.print("⌘{d}", .{i + 1}), 10, th.bone4);
     }
@@ -487,13 +492,21 @@ fn contextMenu(s: *app.State, c: *ui.Context) void {
     var add = ui.div(c).row().wFull().gap(10).px(14).py(9).itemsCenter().control().hover(th.ink2);
     if (add.clicked()) s.openSetup(.kubeconfig);
     th.mono(c, "+", 12, th.sig);
-    ui.text(c, "Add cluster · a kubeconfig file, Teleport, EKS, GKE or AKS", .{ .size = 12, .mono = true, .color = th.bone2 });
+    menuItem(c, "Add cluster", "A kubeconfig file, Teleport, EKS, GKE or AKS");
     add.end();
     var manage = ui.div(c).row().wFull().gap(10).px(14).py(9).itemsCenter().control().hover(th.ink2);
     defer manage.end();
     if (manage.clicked()) s.openSettings(.clusters);
     th.mono(c, "≡", 12, th.bone3);
-    ui.text(c, "Manage sources · paths and context names only", .{ .size = 12, .mono = true, .color = th.bone2 });
+    menuItem(c, "Manage sources", "Paths and context names only");
+}
+
+/// A menu row's text: a title, and a faint line under it that wraps inside the menu.
+fn menuItem(c: *ui.Context, title: []const u8, sub: []const u8) void {
+    var col = ui.div(c).column().grow().gap(2);
+    defer col.end();
+    ui.text(c, title, .{ .size = 12, .mono = true, .color = th.bone2 });
+    ui.text(c, sub, .{ .size = 10.5, .mono = true, .color = th.bone4, .wrap = true });
 }
 
 /// The notice for a newer release: its version, what changed, and one button that installs it
