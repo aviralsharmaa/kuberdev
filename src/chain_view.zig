@@ -27,6 +27,60 @@ pub const Layers = struct {
     }
 };
 
+/// Which states to show, by a node's own state or the worst of what can be opened from it.
+/// Nothing chosen shows every state.
+pub const Health = struct {
+    failing: bool = false,
+    degraded: bool = false,
+    healthy: bool = false,
+
+    pub fn any(h: Health) bool {
+        return h.failing or h.degraded or h.healthy;
+    }
+
+    fn mask(h: Health) u8 {
+        return @as(u8, @intFromBool(h.failing)) | @as(u8, @intFromBool(h.degraded)) << 1 | @as(u8, @intFromBool(h.healthy)) << 2;
+    }
+};
+
+/// One bit per state, as `Health.mask`: failing, degraded (or unknown), healthy.
+fn stateBit(sev: topology.Sev) u8 {
+    return switch (sev) {
+        .crit => 1,
+        .warn, .unk => 2,
+        .ok => 4,
+    };
+}
+
+/// What the filter panel lets through: the layers, the chosen namespaces (none chosen shows
+/// them all) and the chosen states. A pinned node (a traced issue or a search hit) shows
+/// whatever the filter says.
+pub const Filter = struct {
+    layers: Layers = .{},
+    ns: []const []const u8 = &.{},
+    health: Health = .{},
+
+    pub fn active(f: Filter) bool {
+        return f.ns.len > 0 or f.health.any();
+    }
+
+    pub fn hasNamespace(f: Filter, ns: []const u8) bool {
+        for (f.ns) |x| if (std.mem.eql(u8, x, ns)) return true;
+        return false;
+    }
+
+    /// A node shows when it, or anything that can be opened from it, is in a chosen state, so
+    /// the way to a failing pod stays on screen.
+    pub fn allows(f: Filter, sh: *const Shown, g: *const topology.Graph, i: u32) bool {
+        const n = &g.nodes[i];
+        if (!f.layers.has(n)) return false;
+        if (f.ns.len > 0 and n.namespace.len > 0 and !f.hasNamespace(n.namespace)) return false;
+        if (!f.health.any()) return true;
+        const reach = stateBit(n.sev) | (if (i < sh.reach.len) sh.reach[i] else 0);
+        return reach & f.health.mask() != 0;
+    }
+};
+
 /// What the chain shows. It starts as the namespaces. Opening a node shows its next hop (the
 /// tab on its right edge) or the hop before it (the tab on its left); closing it hides what
 /// was only reachable through it. A traced issue path or search hit is pinned: shown as that
@@ -53,6 +107,8 @@ pub const Shown = struct {
     col: []u8 = &.{},
     /// The worst state of anything that can be opened from the node, placement aside.
     below: []topology.Sev = &.{},
+    /// Every state (`stateBit`) among what can be opened from the node, placement aside.
+    reach: []u8 = &.{},
     count: usize = 0,
     links: usize = 0,
     /// Something was opened, closed, pinned or filtered since the last `derive`.
@@ -72,6 +128,7 @@ pub const Shown = struct {
         gpa.free(sh.info);
         gpa.free(sh.col);
         gpa.free(sh.below);
+        gpa.free(sh.reach);
         sh.more.deinit(gpa);
         sh.next.deinit(gpa);
         sh.prev.deinit(gpa);
@@ -212,11 +269,16 @@ pub fn buildHops(sh: *Shown, gpa: std.mem.Allocator, g: *const topology.Graph) !
     sh.below = &.{};
     sh.below = try gpa.alloc(topology.Sev, g.nodes.len);
     @memset(sh.below, .ok);
+    gpa.free(sh.reach);
+    sh.reach = &.{};
+    sh.reach = try gpa.alloc(u8, g.nodes.len);
+    @memset(sh.reach, 0);
     var c: u8 = 16;
     while (c > 0) {
         c -= 1;
         for (sh.col, 0..) |col, i| if (col == c) for (sh.next.of(@intCast(i))) |m| if (g.nodes[m].lane != .infra and sh.col[m] > c) {
             sh.below[i] = sh.below[i].worst(g.nodes[m].sev).worst(sh.below[m]);
+            sh.reach[i] |= stateBit(g.nodes[m].sev) | sh.reach[m];
         };
     }
 }
@@ -273,7 +335,7 @@ fn hangsUnder(parent: []const u32, from: u32, i: u32) bool {
 }
 
 /// Works out what is on screen and where, from what is open and pinned.
-pub fn derive(sh: *Shown, gpa: std.mem.Allocator, g: *topology.Graph, layers: Layers) !void {
+pub fn derive(sh: *Shown, gpa: std.mem.Allocator, g: *topology.Graph, f: Filter) !void {
     const n = g.nodes.len;
     if (sh.on.len != n) {
         gpa.free(sh.on);
@@ -296,12 +358,12 @@ pub fn derive(sh: *Shown, gpa: std.mem.Allocator, g: *topology.Graph, layers: La
     const parent = try a.alloc(u32, n);
     @memset(parent, no_node);
     var queue: std.ArrayList(u32) = .empty;
-    for (g.nodes, 0..) |*node, i| if (node.stage == .ns) {
+    for (g.nodes, 0..) |*node, i| if (node.stage == .ns and f.allows(sh, g, @intCast(i))) {
         sh.on[i] = true;
         try queue.append(a, @intCast(i));
     };
     var pins = sh.pins.keyIterator();
-    while (pins.next()) |id| if (g.find(id.*)) |i| if (!sh.on[i] and layers.has(&g.nodes[i])) {
+    while (pins.next()) |id| if (g.find(id.*)) |i| if (!sh.on[i] and f.layers.has(&g.nodes[i])) {
         sh.on[i] = true;
         try queue.append(a, i);
     };
@@ -314,7 +376,7 @@ pub fn derive(sh: *Shown, gpa: std.mem.Allocator, g: *topology.Graph, layers: La
                 var hidden: u32 = 0;
                 var hidden_col: u8 = 0;
                 for ((if (up) sh.prev else sh.next).of(i)) |m| {
-                    if (sh.on[m] or !layers.has(&g.nodes[m])) continue;
+                    if (sh.on[m] or !f.allows(sh, g, m)) continue;
                     if (added == limit) {
                         if (hidden == 0) hidden_col = sh.col[m];
                         hidden += 1;
@@ -331,11 +393,11 @@ pub fn derive(sh: *Shown, gpa: std.mem.Allocator, g: *topology.Graph, layers: La
     }
     for (queue.items) |i| {
         var info: Info = .{};
-        for (sh.next.of(i)) |m| if (layers.has(&g.nodes[m])) {
+        for (sh.next.of(i)) |m| if (f.allows(sh, g, m)) {
             info.next += 1;
             if (!sh.on[m]) info.next_hidden += 1;
         };
-        for (sh.prev.of(i)) |m| if (layers.has(&g.nodes[m]) and !sh.on[m]) {
+        for (sh.prev.of(i)) |m| if (f.allows(sh, g, m) and !sh.on[m]) {
             info.prev_hidden += 1;
         };
         sh.info[i] = info;
@@ -395,12 +457,12 @@ pub fn pinPath(sh: *Shown, gpa: std.mem.Allocator, g: *const topology.Graph, i: 
 
 /// Opens a node and then the first node of each hop after it, down the request chain: one
 /// route to the edge, with the other nodes of every hop beside it.
-pub fn openRoute(sh: *Shown, gpa: std.mem.Allocator, g: *const topology.Graph, i: u32, layers: Layers) void {
+pub fn openRoute(sh: *Shown, gpa: std.mem.Allocator, g: *const topology.Graph, i: u32, f: Filter) void {
     var at = i;
     var steps: usize = 0;
     while (steps < 12) : (steps += 1) {
         var first: ?u32 = null;
-        for (sh.next.of(at)) |m| if (g.nodes[m].lane == .main and layers.has(&g.nodes[m])) {
+        for (sh.next.of(at)) |m| if (g.nodes[m].lane == .main and f.allows(sh, g, m)) {
             first = m;
             break;
         };

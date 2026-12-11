@@ -42,7 +42,15 @@ pub const View = struct {
     layer_infra: bool = true,
     layer_aws: bool = true,
     mini: bool = true,
-    hud_iss: bool = true,
+    /// The issue paths list opens from its panel's Show; it starts closed.
+    hud_iss: bool = false,
+    /// The stages panel: each hop's count and alerts, opened from the header.
+    stages_open: bool = false,
+    /// The filter panel: what it is searched for, the chosen namespaces (owned) and states.
+    filter_open: bool = false,
+    filter_q: ui.TextBuffer = .{},
+    f_ns: std.ArrayList([]const u8) = .empty,
+    health: chain.Health = .{},
     /// What is on screen.
     shown: chain.Shown = .{},
     /// Moved nodes: "context|scope|id" → world position (owned keys).
@@ -59,13 +67,15 @@ pub const View = struct {
     /// The pad's rectangle in the window last frame.
     pad: ui.Rect = .{ .x = 0, .y = 0, .w = 1200, .h = 800 },
     /// The floating panels' rectangles last frame: the wheel over them scrolls them, not the pad.
-    huds: [4]ui.Rect = @splat(.{ .x = 0, .y = 0, .w = 0, .h = 0 }),
+    huds: [6]ui.Rect = @splat(.{ .x = 0, .y = 0, .w = 0, .h = 0 }),
 
     pub fn deinit(v: *View, gpa: std.mem.Allocator) void {
         v.shown.deinit(gpa);
         var pit = v.pos.keyIterator();
         while (pit.next()) |key| gpa.free(key.*);
         v.pos.deinit(gpa);
+        for (v.f_ns.items) |n| gpa.free(n);
+        v.f_ns.deinit(gpa);
     }
 };
 
@@ -76,6 +86,10 @@ fn layerOn(v: *const View, n: *const topology.Node) bool {
 
 fn layers(v: *const View) chain.Layers {
     return .{ .cfg = v.layer_cfg, .infra = v.layer_infra, .aws = v.layer_aws };
+}
+
+fn filter(v: *const View) chain.Filter {
+    return .{ .layers = layers(v), .ns = v.f_ns.items, .health = v.health };
 }
 
 /// The node is on screen: its layer is on, and it is a namespace, pinned, or the next (or
@@ -98,7 +112,7 @@ fn derive(s: *app.State, g: *topology.Graph) void {
     const v = &s.topo;
     const sh = &v.shown;
     sh.stale = false;
-    chain.derive(sh, s.gpa, g, layers(v)) catch |e| {
+    chain.derive(sh, s.gpa, g, filter(v)) catch |e| {
         log.err("topo", "could not lay out the chain: {s}", .{@errorName(e)});
         return;
     };
@@ -129,7 +143,7 @@ fn derive(s: *app.State, g: *topology.Graph) void {
 
 /// Opens a node and then the first node of each hop after it: one route to the edge.
 fn openRoute(s: *app.State, g: *const topology.Graph, i: u32) void {
-    chain.openRoute(&s.topo.shown, s.gpa, g, i, layers(&s.topo));
+    chain.openRoute(&s.topo.shown, s.gpa, g, i, filter(&s.topo));
     s.topo.shown.then = .{ .hold = .{ .i = i, .x = g.nodes[i].x, .y = g.nodes[i].y } };
     log.info("topo", "opened the route from {s}", .{g.nodes[i].id});
 }
@@ -151,7 +165,8 @@ fn inspOpen(v: *const View) bool {
 const Insets = struct { l: f32, r: f32, t: f32, b: f32 };
 
 fn insets(v: *const View) Insets {
-    return .{ .l = if (v.hud_iss) iss_w + 28 else 24, .r = if (inspOpen(v)) insp_w + 28 else 24, .t = 28, .b = 70 };
+    // The issue paths panel stays on the left when its list is closed.
+    return .{ .l = iss_w + 28, .r = if (inspOpen(v)) insp_w + 28 else 24, .t = 28, .b = 70 };
 }
 
 /// A camera that shows these nodes, between `lo` and `hi` zoom.
@@ -263,6 +278,7 @@ fn adopt(s: *app.State, g: *topology.Graph) void {
     const traced = v.issue != null;
     v.issue = null;
     if (!refresh) {
+        clearNs(s);
         collapseAll(s, g);
     } else if (traced) {
         sh.unpinAll(s.gpa);
@@ -337,7 +353,6 @@ pub fn draw(s: *app.State, c: *ui.Context) void {
     keys(s, c, g);
     if (v.shown.stale) derive(s, g);
     header(s, c, g);
-    stageBar(s, c, g);
     if (g.nodes.len == 0) {
         empty(c, if (s.kube_loading) "Loading the cluster…" else "No objects in this scope.");
         return;
@@ -370,7 +385,7 @@ fn consumePending(s: *app.State, g: *topology.Graph) void {
         v.edge = null;
         v.shown.then = .{ .center = .{ .i = i, .k = 1 } };
     };
-    if (s.pending.stage) |stage| fitStage(v, g, stage);
+    if (s.pending.stage) |stage| _ = fitStage(v, g, stage);
     if (s.pending.issue) |p| s.gpa.free(p);
     if (s.pending.focus) |p| s.gpa.free(p);
     s.pending = .{};
@@ -393,16 +408,25 @@ fn reveal(v: *View, g: *const topology.Graph, ids: []const u32) void {
     };
 }
 
-fn fitStage(v: *View, g: *const topology.Graph, stage: topology.Stage) void {
+/// Fits what of the stage is on screen; false when none of it is.
+fn fitStage(v: *View, g: *const topology.Graph, stage: topology.Stage) bool {
     var ids: std.ArrayList(u32) = .empty;
     defer ids.deinit(std.heap.page_allocator);
     for (g.nodes, 0..) |*n, i| if (n.stage == stage and vis(v, n)) ids.append(std.heap.page_allocator, @intCast(i)) catch {};
     if (ids.items.len > 0) viewFor(v, g, ids.items, 0.35, 1);
+    return ids.items.len > 0;
 }
 
 fn keys(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     const v = &s.topo;
     if (s.search_open or s.setup.open) return;
+    if (v.filter_open or v.stages_open) {
+        if (c.shortcut(.{ .key = ui.Shortcut.escape })) {
+            v.filter_open = false;
+            v.stages_open = false;
+        }
+        return;
+    }
     const midx = v.pad.w / 2;
     const midy = v.pad.h / 2;
     if (c.shortcut(.{ .key = 'f' })) viewFor(v, g, null, min_k, 1.05);
@@ -452,7 +476,15 @@ fn header(s: *app.State, c: *ui.Context, g: ?*topology.Graph) void {
     const scope = c.print("{s} / {s}", .{ s.kube.context(), if (s.ns_len == 0) "all namespaces" else c.print("ns/{s}", .{s.namespace()}) });
     const warning = "large scope · open a namespace, or pick one in the filter";
     const note = "links are drawn only from API evidence";
-    var room = (if (s.topo.pad.w > 0) s.topo.pad.w else c.size.w) - 40 - c.text.width("03 / TOPOLOGY / CHAIN", .{ .size = 10, .weight = .semibold, .mono = true }) - 18;
+    const v = &s.topo;
+    const f = filter(v);
+    const summary = if (f.active()) filterSummary(c, v) else "";
+    const summary_style: ui.TextStyle = .{ .size = 10.5, .mono = true, .color = th.sig };
+    var room = (if (v.pad.w > 0) v.pad.w else c.size.w) - 40 - c.text.width("03 / TOPOLOGY / CHAIN", .{ .size = 10, .weight = .semibold, .mono = true }) - 18;
+    // The filter button and Clear always show; the summary of what is chosen when it fits.
+    room -= if (f.active()) 260 else 190;
+    const summary_text = th.fit(c, summary, summary_style, @max(0, @min(260, room - 160)));
+    room -= if (summary_text.len > 0) c.text.width(summary_text, summary_style) + 18 else 0;
     const scope_text = th.fit(c, scope, scope_style, @max(60, room));
     room -= c.text.width(scope_text, scope_style);
     const warn_w = c.text.width(warning, note_style) + 18;
@@ -469,13 +501,280 @@ fn header(s: *app.State, c: *ui.Context, g: ?*topology.Graph) void {
         ui.text(c, scope_text, scope_style);
         if (show_warning) th.mono(c, warning, 10.5, th.warn);
     }
+    var right = ui.div(c).row().gap(10).itemsCenter();
+    defer right.end();
     if (show_note) th.mono(c, note, 10.5, th.bone4);
+    if (summary_text.len > 0) ui.text(c, summary_text, summary_style);
+    if (f.active() and tbtn(c, "Clear", false)) clearFilter(s);
+    if (g) |graph| if (stagesButton(c, v, graph)) {
+        v.stages_open = !v.stages_open;
+        v.filter_open = false;
+    };
+    const label = if (f.active()) c.print("Filter · {d}", .{filterCount(v)}) else "Filter";
+    if (th.toggle(c, label, v.filter_open or f.active())) {
+        v.filter_open = !v.filter_open;
+        v.stages_open = false;
+    }
+}
+
+/// "Stages", with the number of alerts in the hops when there are any, in the worst state.
+fn stagesButton(c: *ui.Context, v: *const View, g: *const topology.Graph) bool {
+    const stats = stageStats(v, g);
+    var bad: u32 = 0;
+    var sev: topology.Sev = .ok;
+    for (stats) |st| {
+        bad += st.bad;
+        sev = sev.worst(st.sev);
+    }
+    const on = v.stages_open;
+    var b = ui.div(c).row().px(8).h(22).gap(7).itemsCenter().control().bg(if (on) th.sig.alpha(0.12) else th.ink1).border(if (on) th.sig.alpha(0.45) else th.rule2).hover(th.ink2);
+    defer b.end();
+    ui.text(c, "STAGES", .{ .size = 9.5, .weight = .semibold, .mono = true, .color = if (on) th.sig else th.bone2 });
+    if (bad > 0) ui.text(c, c.print("{d} ALERT", .{bad}), .{ .size = 9.5, .weight = .semibold, .mono = true, .color = th.sevColor(sev) });
+    return b.clicked();
+}
+
+// ---------------------------------------------------------------- filter
+
+/// How many namespaces and states are chosen.
+fn filterCount(v: *const View) usize {
+    return v.f_ns.items.len + @intFromBool(v.health.failing) + @intFromBool(v.health.degraded) + @intFromBool(v.health.healthy);
+}
+
+/// "ns/payments · failing", "3 namespaces · failing, degraded".
+fn filterSummary(c: *ui.Context, v: *const View) []const u8 {
+    const ns = switch (v.f_ns.items.len) {
+        0 => "",
+        1 => c.print("ns/{s}", .{v.f_ns.items[0]}),
+        else => c.print("{d} namespaces", .{v.f_ns.items.len}),
+    };
+    var states: []const u8 = "";
+    inline for (.{ .{ v.health.failing, "failing" }, .{ v.health.degraded, "degraded" }, .{ v.health.healthy, "healthy" } }) |st| {
+        if (st[0]) states = if (states.len == 0) st[1] else c.print("{s}, {s}", .{ states, st[1] });
+    }
+    if (ns.len > 0 and states.len > 0) return c.print("{s} · {s}", .{ ns, states });
+    return if (ns.len > 0) ns else states;
+}
+
+fn filterChanged(s: *app.State) void {
+    const v = &s.topo;
+    v.shown.stale = true;
+    v.shown.then = .initial;
+    log.info("topo", "filter · {d} namespaces · failing {} · degraded {} · healthy {}", .{ v.f_ns.items.len, v.health.failing, v.health.degraded, v.health.healthy });
+}
+
+fn clearNs(s: *app.State) void {
+    for (s.topo.f_ns.items) |n| s.gpa.free(n);
+    s.topo.f_ns.clearRetainingCapacity();
+}
+
+fn clearFilter(s: *app.State) void {
+    clearNs(s);
+    s.topo.health = .{};
+    filterChanged(s);
+}
+
+/// One choice in the filter panel.
+const Opt = union(enum) {
+    failing,
+    degraded,
+    healthy,
+    ns: []const u8,
+    cfg,
+    infra,
+    aws,
+};
+
+fn optOn(v: *const View, o: Opt) bool {
+    return switch (o) {
+        .failing => v.health.failing,
+        .degraded => v.health.degraded,
+        .healthy => v.health.healthy,
+        .ns => |name| filter(v).hasNamespace(name),
+        .cfg => v.layer_cfg,
+        .infra => v.layer_infra,
+        .aws => v.layer_aws,
+    };
+}
+
+fn optToggle(s: *app.State, o: Opt) void {
+    const v = &s.topo;
+    switch (o) {
+        .failing => v.health.failing = !v.health.failing,
+        .degraded => v.health.degraded = !v.health.degraded,
+        .healthy => v.health.healthy = !v.health.healthy,
+        .ns => |name| {
+            for (v.f_ns.items, 0..) |x, i| if (std.mem.eql(u8, x, name)) {
+                s.gpa.free(v.f_ns.orderedRemove(i));
+                return filterChanged(s);
+            };
+            const own = s.gpa.dupe(u8, name) catch return;
+            v.f_ns.append(s.gpa, own) catch return s.gpa.free(own);
+        },
+        // The lanes are the toolbar's: they change what is shown, not the camera.
+        .cfg, .infra, .aws => {
+            switch (o) {
+                .cfg => v.layer_cfg = !v.layer_cfg,
+                .infra => v.layer_infra = !v.layer_infra,
+                else => v.layer_aws = !v.layer_aws,
+            }
+            v.shown.stale = true;
+            return;
+        },
+    }
+    filterChanged(s);
+}
+
+const filter_w: f32 = 340;
+
+/// The filter panel: a search over every choice, then the states, the namespaces and the lanes,
+/// each with how many objects it holds. Return picks the first choice the search finds.
+fn filterPanel(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
+    const v = &s.topo;
+    var panel = hud(c, v, 4, v.pad.w - filter_w - 14, 14, filter_w);
+    defer panel.end();
+    {
+        var head = ui.div(c).row().wFull().px(14).pt(12).pb(10).itemsCenter().justifyBetween();
+        defer head.end();
+        th.label(c, "Filter the chain", th.bone3);
+        var done = ui.div(c).px(6).py(3).control().hover(th.ink2);
+        if (done.clicked()) v.filter_open = false;
+        th.label(c, "Done", th.bone2);
+        done.end();
+    }
+    var submitted = false;
+    {
+        var wrap = ui.div(c).wFull().px(14).pb(10);
+        defer wrap.end();
+        var field = ui.div(c).row().wFull().h(30).px(10).gap(8).itemsCenter().bg(th.ink0).border(th.rule2);
+        defer field.end();
+        ui.icon(c, "magnifyingglass", .{ .size = 12, .color = th.bone4 });
+        submitted = ui.textField(c, &v.filter_q, .{ .placeholder = "Search namespaces, states, lanes", .width = .fill, .bare = true, .size = 12, .label = "Search filters" }).submitted;
+    }
+    const q = std.mem.trim(u8, v.filter_q.text(), " \t");
+
+    // Objects per state and per namespace, in the lanes that are on.
+    var states: [3]usize = .{ 0, 0, 0 };
+    var per_ns: std.StringHashMapUnmanaged(usize) = .empty;
+    for (g.nodes) |*n| {
+        if (!layerOn(v, n)) continue;
+        states[switch (n.sev) {
+            .crit => 0,
+            .warn, .unk => 1,
+            .ok => 2,
+        }] += 1;
+        if (n.namespace.len > 0) {
+            const slot = per_ns.getOrPut(c.alloc(), n.namespace) catch continue;
+            slot.value_ptr.* = if (slot.found_existing) slot.value_ptr.* + 1 else 1;
+        }
+    }
+
+    var first: ?Opt = null;
+    var hits: usize = 0;
+    var body = ui.div(c).column().wFull().maxH(@max(120, v.pad.h - 190)).scrollY();
+    {
+        defer body.end();
+        const state_opts = [_]struct { Opt, []const u8, topology.Sev }{
+            .{ .failing, "Failing", .crit },
+            .{ .degraded, "Degraded", .warn },
+            .{ .healthy, "Healthy", .ok },
+        };
+        var shown_head = false;
+        for (state_opts, 0..) |so, i| if (matches(so[1], q)) {
+            if (!shown_head) groupHead(c, "Status", "");
+            shown_head = true;
+            if (first == null) first = so[0];
+            hits += 1;
+            if (optRow(c, optOn(v, so[0]), so[1], c.print("{d}", .{states[i]}), th.sevColor(so[2]))) optToggle(s, so[0]);
+        };
+        shown_head = false;
+        var ns_total: usize = 0;
+        for (g.nodes) |*n| if (n.stage == .ns) {
+            ns_total += 1;
+        };
+        for (g.nodes, 0..) |*n, i| if (n.stage == .ns and matches(n.title, q)) {
+            if (!shown_head) groupHead(c, "Namespace", c.print("{d}", .{ns_total}));
+            shown_head = true;
+            const o: Opt = .{ .ns = n.title };
+            if (first == null) first = o;
+            hits += 1;
+            const worst = n.sev.worst(if (i < v.shown.below.len) v.shown.below[i] else .ok);
+            const count = per_ns.get(n.title) orelse 0;
+            if (optRow(c, optOn(v, o), n.title, c.print("{d}", .{count}), if (worst == .ok) th.ink4 else th.sevColor(worst))) optToggle(s, o);
+        };
+        const lane_opts = [_]struct { Opt, []const u8, []const u8 }{
+            .{ .cfg, "K8s config", "ConfigMaps, Secrets, HPAs" },
+            .{ .infra, "Placement", "nodes, subnets" },
+            .{ .aws, "AWS edge", "target groups, ALBs, Route 53" },
+        };
+        shown_head = false;
+        for (lane_opts) |lo| if (matches(lo[1], q) or matches(lo[2], q)) {
+            if (!shown_head) groupHead(c, "Lanes", "");
+            shown_head = true;
+            if (first == null) first = lo[0];
+            hits += 1;
+            if (optRow(c, optOn(v, lo[0]), lo[1], lo[2], null)) optToggle(s, lo[0]);
+        };
+        if (hits == 0) {
+            var none = ui.div(c).wFull().px(14).py(14);
+            defer none.end();
+            ui.text(c, c.print("No namespace, state or lane matches “{s}”.", .{q}), .{ .size = 11, .mono = true, .color = th.bone3, .wrap = true });
+        }
+    }
+    if (submitted) if (first) |o| {
+        optToggle(s, o);
+        v.filter_q.set("");
+    };
+    {
+        var foot = ui.div(c).row().wFull().px(14).py(10).gap(10).itemsCenter().justifyBetween().border(th.rule);
+        defer foot.end();
+        th.mono(c, c.print("{d} of {d} objects on screen", .{ v.shown.count, g.nodes.len }), 10.5, th.bone4);
+        if (filter(v).active() and tbtn(c, "Clear all", false)) clearFilter(s);
+    }
+}
+
+fn matches(text: []const u8, q: []const u8) bool {
+    if (q.len > text.len) return false;
+    for (0..text.len - q.len + 1) |i| if (std.ascii.eqlIgnoreCase(text[i..][0..q.len], q)) return true;
+    return false;
+}
+
+fn groupHead(c: *ui.Context, title: []const u8, right: []const u8) void {
+    var h = ui.div(c).row().wFull().px(14).pt(10).pb(6).itemsCenter().justifyBetween().border(th.rule);
+    defer h.end();
+    th.label(c, title, th.bone4);
+    if (right.len > 0) th.mono(c, right, 10, th.bone4);
+}
+
+/// A choice: a box, its name and how many objects it holds (or what it covers), and a mark
+/// in the worst state inside it.
+fn optRow(c: *ui.Context, on: bool, name: []const u8, right: []const u8, mark: ?ui.Color) bool {
+    var row = ui.div(c).row().wFull().h(30).px(14).gap(10).itemsCenter().control().bg(if (on) th.ink2 else th.ink1).hover(th.ink2);
+    defer row.end();
+    {
+        var box = ui.div(c).size(12, 12).center().bg(if (on) th.sig else th.ink0).border(if (on) th.sig else th.rule3);
+        defer box.end();
+        if (on) ui.icon(c, "checkmark", .{ .size = 9, .color = th.ink0 });
+    }
+    if (mark) |m| {
+        var dot = ui.div(c).size(3, 14).bg(m);
+        dot.end();
+    }
+    const name_style: ui.TextStyle = .{ .size = 12, .mono = true, .color = if (on) th.bone else th.bone2 };
+    const right_style: ui.TextStyle = .{ .size = 10.5, .mono = true, .color = th.bone4 };
+    const right_w = c.text.width(right, right_style);
+    var mid = ui.div(c).row().grow().clip();
+    ui.text(c, th.fit(c, name, name_style, filter_w - 80 - right_w), name_style);
+    mid.end();
+    ui.text(c, right, right_style);
+    return row.clicked();
 }
 
 const StageStat = struct { count: u32 = 0, bad: u32 = 0, sev: topology.Sev = .ok, hit: bool = false };
 
-fn stageBar(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
-    const v = &s.topo;
+/// Every hop's objects and alerts in the lanes that are on, and whether the traced path
+/// crosses it.
+fn stageStats(v: *const View, g: *const topology.Graph) [topology.stage_count]StageStat {
     var stats: [topology.stage_count]StageStat = @splat(.{});
     const iss = curIssue(v, g);
     for (g.nodes, 0..) |*n, i| {
@@ -487,48 +786,60 @@ fn stageBar(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
         st.sev = st.sev.worst(sev);
         if (onPath(iss, @intCast(i))) st.hit = true;
     }
+    return stats;
+}
+
+const stages_w: f32 = 340;
+
+/// The hops from namespace to subnet, each with its objects and alerts. A click fits what of
+/// that hop is on screen.
+fn stagesPanel(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
+    const v = &s.topo;
+    const stats = stageStats(v, g);
+    const iss = curIssue(v, g);
     const root_stage: ?topology.Stage = if (iss) |x| (if (x.root < g.nodes.len) g.nodes[x.root].stage else null) else null;
-    var bar = ui.div(c).row().wFull().clip().border(th.rule);
-    defer bar.end();
+    var panel = hud(c, v, 5, v.pad.w - stages_w - 14, 14, stages_w);
+    defer panel.end();
+    {
+        var head = ui.div(c).row().wFull().px(14).pt(12).pb(10).itemsCenter().justifyBetween().border(th.rule);
+        defer head.end();
+        th.label(c, "Stages · click to go there", th.bone3);
+        var done = ui.div(c).px(6).py(3).control().hover(th.ink2);
+        if (done.clicked()) v.stages_open = false;
+        th.label(c, "Done", th.bone2);
+        done.end();
+    }
+    var body = ui.div(c).column().wFull().maxH(@max(120, v.pad.h - 120)).scrollY();
+    defer body.end();
     for (stats, 0..) |st, i| {
         const stage: topology.Stage = @enumFromInt(i);
-        const is_root = root_stage != null and root_stage.? == stage;
-        // Twelve equal cells across the pad, each cutting its own text to fit.
-        const cell_w = @max(64, (if (v.pad.w > 0) v.pad.w else c.size.w) / topology.stage_count);
-        const room = cell_w - 20;
-        var cell = ui.div(c).column().w(cell_w).px(10).pt(8).pb(9).gap(6).clip().bg(if (st.hit) th.ink2 else th.ink0).hover(th.ink1).opacity(if (st.count == 0) 0.35 else 1);
-        defer cell.end();
-        if (cell.clicked()) fitStage(v, g, stage);
-        {
-            var top = ui.div(c).absolute().offset(0, -8).h(2).wFull().bg(if (st.sev == .crit) th.crit else if (st.sev == .warn) th.warn else th.ink4);
-            top.end();
+        var row = ui.div(c).row().wFull().h(34).px(14).gap(10).itemsCenter().bg(if (st.hit) th.ink2 else th.ink1).opacity(if (st.count == 0) 0.4 else 1);
+        if (st.count > 0) row = row.control().hover(th.ink2);
+        defer row.end();
+        if (row.clicked()) {
+            if (fitStage(v, g, stage)) {
+                v.stages_open = false;
+            } else s.toast(c.print("No {s} on screen yet: open the +N tab of a card before it.", .{std.ascii.lowerString(c.alloc().alloc(u8, topology.stage_labels[i].len) catch return, topology.stage_labels[i])}));
+            log.info("topo", "stage {s}", .{topology.stage_labels[i]});
         }
         {
-            var ix = ui.div(c).row().wFull().gap(7).itemsCenter().justifyBetween();
-            defer ix.end();
-            var left = ui.div(c).row().gap(7).itemsCenter();
-            th.mono(c, c.print("{d:0>2}", .{i + 1}), 10, th.bone4);
-            ui.icon(c, topology.stage_kinds[i].icon(), .{ .size = 12, .color = if (st.sev == .ok) th.bone3 else th.sevColor(st.sev) });
-            left.end();
-            if (is_root) th.label(c, "Root", th.sig) else if (st.hit) th.label(c, "Path", th.bone3);
+            var mark = ui.div(c).size(2, 18).bg(if (st.sev == .crit) th.crit else if (st.sev == .warn) th.warn else th.ink4);
+            mark.end();
         }
-        const label_style: ui.TextStyle = .{ .size = 10, .weight = .semibold, .mono = true, .color = th.bone2 };
-        ui.text(c, th.fit(c, th.upper(c, topology.stage_labels[i]), label_style, room), label_style);
-        var ct = ui.div(c).row().gap(6).itemsEnd();
-        defer ct.end();
-        const count = c.print("{d}", .{st.count});
-        th.num(c, count, 20, th.bone);
-        // "48 ALERT" when the cell has room for it beside the count, else the number alone,
-        // else the cell's red top line says it.
-        const alert_style: ui.TextStyle = .{ .size = 10, .mono = true, .color = if (st.bad > 0) th.sevColor(st.sev) else th.bone4 };
-        const alert_room = room - c.text.width(count, .{ .size = 20, .weight = .bold, .family = th.num_family }) - 6;
-        const long = c.print("{d} ALERT", .{st.bad});
-        const short_alert = c.print("{d}", .{st.bad});
-        const alert = if (st.bad == 0) (if (st.count > 0) "OK" else "—") else if (c.text.width(long, alert_style) <= alert_room) long else short_alert;
-        if (c.text.width(alert, alert_style) <= alert_room) ui.text(c, alert, alert_style);
-        if (is_root) {
-            var under = ui.div(c).absolute().offset(-10, 52).h(2).w(200).bg(th.sig);
-            under.end();
+        th.mono(c, c.print("{d:0>2}", .{i + 1}), 10, th.bone4);
+        ui.icon(c, topology.stage_kinds[i].icon(), .{ .size = 12, .color = if (st.sev == .ok) th.bone3 else th.sevColor(st.sev) });
+        {
+            var name = ui.div(c).row().grow().gap(8).itemsCenter().clip();
+            defer name.end();
+            ui.text(c, th.upper(c, topology.stage_labels[i]), .{ .size = 10, .weight = .semibold, .mono = true, .color = th.bone2 });
+            if (root_stage != null and root_stage.? == stage) th.label(c, "Root", th.sig) else if (st.hit) th.label(c, "Path", th.bone3);
+        }
+        th.num(c, c.print("{d}", .{st.count}), 16, th.bone);
+        {
+            var al = ui.div(c).w(62).row().justifyEnd();
+            defer al.end();
+            const alert = if (st.bad > 0) c.print("{d} ALERT", .{st.bad}) else if (st.count > 0) "OK" else "—";
+            th.mono(c, alert, 10, if (st.bad > 0) th.sevColor(st.sev) else th.bone4);
         }
     }
 }
@@ -635,6 +946,16 @@ fn pad(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     toolbar(s, c, g);
     v.huds[3] = .{ .x = 0, .y = 0, .w = 0, .h = 0 };
     if (v.mini) minimap(s, c, g);
+    if (v.shown.count == 0 and filter(v).active()) {
+        var none = ui.div(c).absolute().offset(v.pad.w / 2 - 190, v.pad.h / 2 - 40).w(380).column().gap(12).itemsCenter().p(18).bg(th.ink1).border(th.rule2);
+        defer none.end();
+        th.mono(c, "Nothing in this scope matches the filter.", 11.5, th.bone2);
+        if (tbtn(c, "Clear the filter", false)) clearFilter(s);
+    }
+    v.huds[4] = .{ .x = 0, .y = 0, .w = 0, .h = 0 };
+    if (v.filter_open) filterPanel(s, c, g);
+    v.huds[5] = .{ .x = 0, .y = 0, .w = 0, .h = 0 };
+    if (v.stages_open) stagesPanel(s, c, g);
 }
 
 /// A click on empty space selects the link under it, or clears the selection.
