@@ -8,6 +8,25 @@ The app shows a release's lines in its update notice, so each one is a short sen
 changed for the person using it. Changes that are merged but not yet released wait in
 [changes/](changes/README.md).
 
+## [0.13.0] - 2026-12-11
+
+### Added
+
+- Select and copy text in any page with ⌘C, or use Copy on an object, an issue or a table row to paste it into a chat or a ticket.
+- Slack plugin: send an issue to a channel, or post new failing issues as they appear.
+- SigNoz plugin: open an object's logs and traces in SigNoz and count its error logs from the last 15 minutes.
+
+### Changed
+
+- Updates download in the background; a notification says when one is ready, and installing takes a few seconds.
+- The terminal uses the app's colors in dark and light, and follows the appearance.
+- Settings is a page with General, Clusters, Environment and Plugins tabs; Clusters and the setup guide moved there.
+- The rail has an icon per section with a red dot where something fails, sections that fold, and Collapse and Settings at its foot.
+
+### Fixed
+
+- Long cluster names, server addresses and the menu's own rows no longer run past the edge of the cluster menu.
+
 ## [0.12.0] - 2026-12-11
 
 ### Added
@@ -71,6 +90,7 @@ changed for the person using it. Changes that are merged but not yet released wa
 - Long names no longer run out of cards, tables and the top bar.
 - A crash in the topology view.
 
+[0.13.0]: https://github.com/aviralsharmaa/kuberdev/releases/tag/v0.13.0
 [0.12.0]: https://github.com/aviralsharmaa/kuberdev/releases/tag/v0.12.0
 [0.11.0]: https://github.com/aviralsharmaa/kuberdev/releases/tag/v0.11.0
 [0.10.0]: https://github.com/aviralsharmaa/kuberdev/releases/tag/v0.10.0
