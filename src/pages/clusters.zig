@@ -1,4 +1,4 @@
-//! 05 Clusters: contexts and the kubeconfig files they come from (`pClusters` in
+//! Settings · Clusters: contexts and the kubeconfig files they come from (`pClusters` in
 //! design-options/futuristic-ui/app.js). Files are added in the setup (pages/setup.zig).
 //! Kuberdev keeps kubeconfig paths and context names only; it never edits a kubeconfig file.
 const std = @import("std");
@@ -9,15 +9,16 @@ const topology = @import("../topology.zig");
 const kubeconfigs = @import("../kubeconfigs.zig");
 const cm = @import("common.zig");
 
+/// The tab's body, under the Settings header.
 pub fn draw(s: *app.State, c: *ui.Context) void {
     const pg = cm.page(c);
     const ctxs = s.kube.context_items;
     const n_sources = s.kubeSources().len;
     {
-        var hr = cm.headerRow(c);
+        var hr = ui.div(c).row().wFull().pb(14).gap(10).itemsCenter().justifyBetween();
         defer hr.end();
-        th.pageHeader(c, "05 / Clusters / ", "Sources", "Clusters", c.print("{d} contexts from {d} source{s}", .{ ctxs.len, n_sources, if (n_sources == 1) "" else "s" }), pg.w - 140);
-        var act = cm.actions(c);
+        th.mono(c, c.print("{d} contexts from {d} kubeconfig source{s}", .{ ctxs.len, n_sources, if (n_sources == 1) "" else "s" }), 11, th.bone3);
+        var act = ui.div(c).row().gap(8);
         defer act.end();
         if (th.button(c, "Setup guide", false)) s.openSetup(.welcome);
         if (th.button(c, "+ Add cluster", true)) s.openSetup(.kubeconfig);

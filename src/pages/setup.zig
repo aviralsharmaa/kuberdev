@@ -1,4 +1,4 @@
-//! 00 Setup: the first-launch guide, also opened from Clusters. Five steps: what this Mac has,
+//! 00 Setup: the first-launch guide, also opened from Settings. Five steps: what this Mac has,
 //! the kubeconfig files kubectl reads (and adding others by path or with the file panel),
 //! Teleport sign-in, the commands that write a kubeconfig for EKS, GKE and AKS (or a template),
 //! and a tour of the sections. Commands are typed into the terminal below, never run: the
@@ -113,7 +113,7 @@ fn welcome(s: *app.State, c: *ui.Context) void {
         _ = check(c, .crit, "Cluster", s.kube.issueText(), null);
     } else if (ctx.len > 0) {
         _ = check(c, .ok, "Cluster", c.print("Connected to {s} · {d} nodes · {d} pods", .{ ctx, s.kube.node_items.len, s.kube.pod_items.len }), null);
-    } else _ = check(c, .unk, "Cluster", "No current context. Pick one on Clusters once a kubeconfig is added.", null);
+    } else _ = check(c, .unk, "Cluster", "No current context. Pick one in Settings · Clusters once a kubeconfig is added.", null);
 
     th.h2(c, "Optional");
     if (s.tool(.aws)) |p| {
@@ -444,13 +444,13 @@ const sections = [_]Section{
     .{ .key = "03", .name = "Chain", .what = "Namespace → workload → pod → Service → Ingress → target group → load balancer → Route 53. Failing hops are red; each card says what Kubernetes says, and where the chain stops, why.", .open = .topology },
     .{ .key = "03", .name = "Compare clusters", .what = "What differs between two contexts: versions, workloads and their images.", .open = .topology, .compare = true },
     .{ .key = "04", .name = "AWS", .what = "Load balancers, target groups, certificates, subnets and Route 53 for your AWS profile and region.", .open = .aws },
-    .{ .key = "05", .name = "Clusters", .what = "Every context and the kubeconfig files they come from. ⌘1 to ⌘9 switch context.", .open = .clusters },
+    .{ .key = "⌘,", .name = "Settings", .what = "Clusters and their kubeconfig files, the tools Kuberdev found, updates and logs, and plugins for Slack and SigNoz. ⌘1 to ⌘9 switch context.", .open = .settings },
     .{ .key = "⌘J", .name = "Terminal", .what = "A shell whose kubectl is tied to the current context. Commands that change something ask first." },
     .{ .key = "⌘K", .name = "Search", .what = "Find any object, AWS resource or page. ⌘R reloads the cluster, ⇧⌘R AWS, ⌘, opens Settings." },
 };
 
 fn tour(s: *app.State, c: *ui.Context) void {
-    para(c, "Kuberdev has five sections in the rail on the left. Everything links into the chain, so you can go from a signal to the hop that fails.");
+    para(c, "Kuberdev has four sections in the rail on the left, and Settings at its foot. Everything links into the chain, so you can go from a signal to the hop that fails.");
     var gap = ui.div(c).h(10);
     gap.end();
     const w = @max(260, (content_w - 12) / 2);

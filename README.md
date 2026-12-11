@@ -38,13 +38,17 @@ The application and repository contain no Swift, SwiftUI, Electron, React, HTML,
 
 ## Features
 
-- Signal Graphite interface in a dark and a light appearance, where color only ever means state; switch it in Settings (⌘, or the rail footer) and it is kept for the next launch
+- Signal Graphite interface in a dark and a light appearance, where color only ever means state; switch it in Settings (⌘, or the foot of the rail) and it is kept for the next launch
 - Kubernetes Pods, Nodes, Namespaces, Network, ConfigMaps, Secret metadata, Events, Storage, Autoscaling, and Workloads
 - Kubeconfig context switching, namespace filters, text search, clickable row context, and exact Service port-forward commands
 - Live CPU and memory metrics, requests and limits, OOMKilled and restart alerts, owner context, Service-to-Pod mapping, HPA/VPA context, and donut charts
 - AWS load balancers, listeners, listener rules, target groups, target health, ACM, VPCs, subnets, security groups, regional and CloudFront WAF, and Route 53
-- A setup guide on first launch: it checks for kubectl and a kubeconfig, adds other kubeconfig files by path or with the file panel (paths only, never copied), walks through Teleport `tsh` sign-in, gives the commands that write a kubeconfig for EKS, GKE and AKS (or a template to fill in), and tours the sections. Reopen it from Clusters or Settings
-- Multi-cluster manager: every context, the kubeconfig file it comes from, and ⌘1–⌘9 to switch
+- A setup guide on first launch: it checks for kubectl and a kubeconfig, adds other kubeconfig files by path or with the file panel (paths only, never copied), walks through Teleport `tsh` sign-in, gives the commands that write a kubeconfig for EKS, GKE and AKS (or a template to fill in), and tours the sections. Reopen it from Settings
+- Multi-cluster manager in Settings · Clusters: every context, the kubeconfig file it comes from, and ⌘1–⌘9 to switch
+- Settings as a page: General (appearance, icon, updates, setup guide), Clusters, Environment (the tools found, the AWS profile and region, what Kuberdev may change, the session log) and Plugins
+- Rail sections that fold to their heading, kept for the next launch
+- Slack plugin: an incoming webhook, a Send to Slack button on any issue, and optional alerts when a new failing issue appears
+- SigNoz plugin: an object's logs and traces in SigNoz from the chain inspector, and its error logs over the last 15 minutes counted with an API key
 - Mandatory Kubernetes-to-AWS topology: a chain from namespace to the internet edge that opens one hop at a time, with issue paths, an inspector, a table fallback, and bounded multi-cluster comparison
 - Kubernetes Ingress-to-AWS load-balancer deployment links
 - Issues that quote Kubernetes and AWS exactly: the reason and container, the exit code and what it means, the message, recent warning events, and each unhealthy target's health-check reason. Where the chain stops, the card says why
@@ -91,7 +95,16 @@ When it starts, and every six hours while it stays open, Kuberdev asks GitHub fo
 
 ## Session log
 
-Every launch writes `~/Library/Logs/Kuberdev/kuberdev.log`, and the nine launches before it are kept beside it. It records what was loaded and how long it took, page changes, frame timings per page, and any crash trace. Open the folder from Settings or the rail footer.
+Every launch writes `~/Library/Logs/Kuberdev/kuberdev.log`, and the nine launches before it are kept beside it. It records what was loaded and how long it took, page changes, frame timings per page, and any crash trace. Open the folder from Settings · Environment.
+
+## Plugins
+
+Settings · Plugins turns them on. Both are off until you add an address.
+
+- **Slack** posts through an [incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/). An issue in the chain gets a Send to Slack button. With alerts on, Kuberdev reloads the cluster every two minutes and posts failing issues that were not there before, at most one message a minute; the first load of a context only records what is failing.
+- **SigNoz** takes your SigNoz address. Pods, workloads, namespaces and nodes open their logs in the Logs Explorer, matched on `k8s.namespace.name`, `k8s.pod.name`, `k8s.deployment.name` and `k8s.node.name`; workloads and Services open their traces by `service.name`. With an API key (a Viewer key is enough), the inspector counts the object's error logs over the last 15 minutes.
+
+The webhook, address and key stay in `~/Library/Application Support/Kuberdev/plugins.tsv`, readable by you alone, and never reach the log. Requests go through `curl`, which reads them from a private file it deletes afterwards, never from its command line.
 
 ## Requirements
 

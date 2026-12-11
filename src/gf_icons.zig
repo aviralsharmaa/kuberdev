@@ -32,6 +32,10 @@ const icons = [_]struct { []const u8, []const u8 }{
     .{ "gf.pvc", head ++ "<ellipse cx=\"8\" cy=\"4\" rx=\"5\" ry=\"1.8\"/><path d=\"M3 4v8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8V4\"/><path d=\"M3 8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8\"/>" ++ tail },
     .{ "gf.acm", head ++ "<circle cx=\"8\" cy=\"6.4\" r=\"4.1\"/><path d=\"M5.8 9.8l-1 4.7L8 13l3.2 1.5-1-4.7\"/><path d=\"M6.3 6.5l1.2 1.2 2.2-2.3\"/>" ++ tail },
     .{ "gf.waf", head ++ "<path d=\"M8 1.8l5 1.9v4.1c0 3.2-2.1 5.6-5 6.4-2.9-.8-5-3.2-5-6.4V3.7z\"/><path d=\"M5.2 6.6h5.6M5.2 9.2h5.6M8 6.6v2.6M6.4 9.2v2M9.6 9.2v2\"/>" ++ tail },
+    // The shell: Settings and the rail's collapse.
+    .{ "gf.settings", head ++ "<circle cx=\"8\" cy=\"8\" r=\"2.2\"/><path d=\"M8 1.6v1.8M8 12.6v1.8M1.6 8h1.8M12.6 8h1.8M3.5 3.5l1.3 1.3M11.2 11.2l1.3 1.3M3.5 12.5l1.3-1.3M11.2 4.8l1.3-1.3\"/><circle cx=\"8\" cy=\"8\" r=\"4.6\"/>" ++ tail },
+    .{ "gf.sidebar", head ++ "<rect x=\"1.8\" y=\"2.6\" width=\"12.4\" height=\"10.8\" rx=\"1.4\"/><path d=\"M6 2.6v10.8M10.4 6.2L8.6 8l1.8 1.8\"/>" ++ tail },
+    .{ "gf.sidebar.open", head ++ "<rect x=\"1.8\" y=\"2.6\" width=\"12.4\" height=\"10.8\" rx=\"1.4\"/><path d=\"M6 2.6v10.8M8.8 6.2L10.6 8l-1.8 1.8\"/>" ++ tail },
 };
 
 const map = std.StaticStringMap([]const u8).initComptime(icons);

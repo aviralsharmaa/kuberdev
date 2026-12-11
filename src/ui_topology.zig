@@ -10,6 +10,8 @@ const ui = myzig.ui;
 const th = @import("ui_theme.zig");
 const topology = @import("topology.zig");
 const chain = @import("chain_view.zig");
+const plugins = @import("plugins.zig");
+const plugin_jobs = @import("plugin_jobs.zig");
 const app = @import("app_state.zig");
 const log = @import("log.zig");
 
@@ -1621,7 +1623,38 @@ fn nodeView(s: *app.State, c: *ui.Context, g: *topology.Graph, i: u32) void {
             hopRow(s, c, g, e.b, if (e.sev == .unk) "??" else if (e.sev == .ok) "—" else "▲", e.evidence);
         }
     }
+    signozBlock(s, c, n);
     cmdBlock(s, c, n.cmds);
+}
+
+/// SigNoz (Settings · Plugins): the object's logs and traces, and its error logs counted.
+fn signozBlock(s: *app.State, c: *ui.Context, n: *const topology.Node) void {
+    if (!s.plugins.signozReady()) return;
+    const base = plugins.baseUrl(s.plugins.signoz_url.slice()).?;
+    const a = c.alloc();
+    const logs = plugins.logFilter(a, n.id, n.kind.label()) catch null;
+    const service = plugins.serviceName(n.id);
+    if (logs == null and service == null) return;
+    var sec = section(c, "SigNoz");
+    defer sec.end();
+    if (logs) |f| {
+        th.mono(c, f, 10.5, th.bone4);
+        if (s.plug.count_for.len > 0 and std.mem.eql(u8, s.plug.count_for.slice(), n.id)) {
+            if (s.plug.busy == .signoz_count) th.mono(c, "Counting error logs…", 11, th.bone3) else if (s.plug.count) |k|
+                th.mono(c, c.print("{d} error log{s} in the last 15 minutes", .{ k, if (k == 1) "" else "s" }), 11, if (k > 0) th.crit else th.bone2);
+        }
+    }
+    if (service) |name| th.mono(c, c.print("traces: service.name = '{s}'", .{name}), 10.5, th.bone4);
+    var row = ui.div(c).row().gap(6).pt(2);
+    defer row.end();
+    if (logs) |f| {
+        if (th.button(c, "Logs →", true)) if (plugins.explorerUrl(a, base, .logs, f)) |url| plugin_jobs.openUrl(s, url) else |_| {};
+        if (s.plugins.signozCanCount() and th.button(c, "Count errors", false)) plugin_jobs.countErrors(s, n.id, f);
+    }
+    if (service) |name| if (th.button(c, "Traces →", logs == null)) {
+        const f = plugins.filterFor(a, &.{.{ "service.name", name }}) catch return;
+        if (plugins.explorerUrl(a, base, .traces, f)) |url| plugin_jobs.openUrl(s, url) else |_| {}
+    };
 }
 
 /// The exact findings, one per line, in the state's color: reasons, codes, messages, events.
@@ -1679,9 +1712,17 @@ fn issueView(s: *app.State, c: *ui.Context, g: *topology.Graph, iss: *const topo
         ui.text(c, iss.next, .{ .size = 12, .color = th.bone2, .wrap = true });
     }
     cmdBlock(s, c, iss.cmds);
-    var end = ui.div(c).px(16).py(12);
+    var end = ui.div(c).row().px(16).py(12).gap(8);
     defer end.end();
     if (th.button(c, "Clear trace", false)) clearIssue(s);
+    if (s.plugins.slackReady()) {
+        const sending = s.plug.busy == .slack;
+        if (th.button(c, if (sending) "Sending…" else "Send to Slack", false) and !sending) {
+            if (plugins.issueText(c.alloc(), .{ .context = s.kube.context(), .severity = iss.sev.label(), .title = iss.title, .stage = stageName(g, iss), .detail = iss.detail })) |text|
+                plugin_jobs.sendSlack(s, text)
+            else |_| {}
+        }
+    }
 }
 
 fn toolbar(s: *app.State, c: *ui.Context, g: *topology.Graph) void {

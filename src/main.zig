@@ -6,6 +6,7 @@ const app = @import("app_state.zig");
 const shell = @import("ui_shell.zig");
 const gf_icons = @import("gf_icons.zig");
 const logos = @import("logos.zig");
+const plugin_jobs = @import("plugin_jobs.zig");
 const process = @import("process.zig");
 const ui_topology = @import("ui_topology.zig");
 const log = @import("log.zig");
@@ -33,7 +34,7 @@ const Seen = struct {
     term_open: bool = false,
     search_open: bool = false,
     setup_open: bool = false,
-    settings_open: bool = false,
+    settings_tab: app.SettingsTab = .general,
     frames: u64 = 0,
     slow_logged_ms: i64 = 0,
     scale: f32 = 0,
@@ -135,19 +136,22 @@ fn pageName(s: *const app.State) []const u8 {
         .aws => switch (s.aws_tab) {
             inline else => |t| "aws/" ++ @tagName(t),
         },
-        .clusters => "clusters",
+        .settings => switch (s.settings_tab) {
+            inline else => |t| "settings/" ++ @tagName(t),
+        },
     };
 }
 
 fn logChanges(s: *app.State) void {
     const ns = s.namespace();
     const ns_changed = !std.mem.eql(u8, ns, seen.ns_buf[0..seen.ns_len]);
-    if (s.route != seen.route or s.res_tab != seen.res_tab or s.aws_tab != seen.aws_tab or s.topo_tab != seen.topo_tab or ns_changed) {
+    if (s.route != seen.route or s.res_tab != seen.res_tab or s.aws_tab != seen.aws_tab or s.topo_tab != seen.topo_tab or s.settings_tab != seen.settings_tab or ns_changed) {
         log.info("nav", "page {s} · ns {s}", .{ pageName(s), if (ns.len == 0) "all" else ns });
         seen.route = s.route;
         seen.res_tab = s.res_tab;
         seen.aws_tab = s.aws_tab;
         seen.topo_tab = s.topo_tab;
+        seen.settings_tab = s.settings_tab;
         const n = @min(ns.len, seen.ns_buf.len);
         @memcpy(seen.ns_buf[0..n], ns[0..n]);
         seen.ns_len = n;
@@ -159,10 +163,6 @@ fn logChanges(s: *app.State) void {
     if (s.search_open != seen.search_open) {
         log.info("nav", "search {s}", .{if (s.search_open) "opened" else "closed"});
         seen.search_open = s.search_open;
-    }
-    if (s.settings_open != seen.settings_open) {
-        log.info("nav", "settings {s}", .{if (s.settings_open) "opened" else "closed"});
-        seen.settings_open = s.settings_open;
     }
     if (s.setup.open != seen.setup_open) {
         log.info("nav", "setup {s}", .{if (s.setup.open) "opened" else "closed"});
@@ -287,10 +287,12 @@ fn getenv(name: [*:0]const u8) ?[]const u8 {
 }
 
 /// For snapshots and reviews: KUBERDEV_ROUTE=overview | resources/<tab> | topology[/compare] |
-/// aws/<tab> | clusters, KUBERDEV_NS=<namespace>, KUBERDEV_CONTEXT=<kube context>,
+/// aws/<tab> | settings[/general|clusters|environment|plugins] (clusters = settings/clusters),
+/// KUBERDEV_NS=<namespace>, KUBERDEV_CONTEXT=<kube context>,
 /// KUBERDEV_THEME=dark | light, KUBERDEV_ICON=<icon name, as in resources/logos> (this launch
 /// only; the saved settings are not changed), KUBERDEV_SETUP=welcome | kubeconfig | teleport |
-/// create[/gke|aks|other] | tour (the setup at that step).
+/// create[/gke|aks|other] | tour (the setup at that step), KUBERDEV_PLUGINS=<a plugins.tsv to
+/// show; never saved>.
 fn applyStartRoute(s: *app.State) void {
     if (getenv("KUBERDEV_SETUP")) |v| {
         var parts = std.mem.splitScalar(u8, v, '/');
@@ -302,6 +304,7 @@ fn applyStartRoute(s: *app.State) void {
         s.icon = i;
     };
     if (getenv("KUBERDEV_NS")) |ns| s.setNamespace(ns);
+    if (getenv("KUBERDEV_PLUGINS")) |p| plugin_jobs.loadFrom(s, p);
     const route = getenv("KUBERDEV_ROUTE") orelse return;
     var parts = std.mem.splitScalar(u8, route, '/');
     const head = parts.next() orelse return;
@@ -319,8 +322,12 @@ fn applyStartRoute(s: *app.State) void {
         for (std.meta.tags(app.AwsTab)) |t| if (std.mem.eql(u8, @tagName(t), sub)) {
             s.aws_tab = t;
         };
+    } else if (std.mem.eql(u8, head, "settings")) {
+        s.route = .settings;
+        if (std.meta.stringToEnum(app.SettingsTab, sub)) |t| s.settings_tab = t;
     } else if (std.mem.eql(u8, head, "clusters")) {
-        s.route = .clusters;
+        s.route = .settings;
+        s.settings_tab = .clusters;
     }
 }
 
