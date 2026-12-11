@@ -67,6 +67,7 @@ The chain is never drawn whole. On a cluster with thousands of objects that woul
 - A hop shows 24 nodes at a time, the worst state first, with a "+ N more" card for the rest.
 - Clicking an issue path, a search result, or "Trace →" in a table shows exactly that route and nothing else. Double-clicking a card opens one route from it to the edge.
 - "Collapse all" returns to the namespaces. "K8s config", "Placement", and "AWS edge" switch whole layers on and off.
+- "Filter" narrows the chain to chosen namespaces and states (failing, degraded, healthy), with a search box over every choice; Return picks the first match. A card stays when it, or anything behind it, is in a chosen state, so the way to a failing pod is kept. A traced route shows whatever the filter says.
 
 Links are drawn only from what the API returned. A link without evidence is dotted and labelled, and an object nothing leads to (a Service that selects no pods) sits under its namespace without a link.
 

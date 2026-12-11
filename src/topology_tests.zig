@@ -735,7 +735,7 @@ test "synthetic 3000-pod / 100-namespace snapshot builds fast and keeps invarian
     try std.testing.expectEqual(@as(usize, 0), sh.more.items.len);
 
     // With the placement layer off the node is not shown, pinned or not.
-    try chain.derive(&sh, a, &g, .{ .infra = false });
+    try chain.derive(&sh, a, &g, .{ .layers = .{ .infra = false } });
     try std.testing.expect(!sh.isOn(node));
 }
 
@@ -910,4 +910,56 @@ test "the chain says why it stops" {
     try std.testing.expect(std.mem.indexOf(u8, nodeByIdxId(&g2, "eps:checkout/cart-cache").?.end, "No Ingress") != null);
     try std.testing.expectEqualStrings("", nodeByIdxId(&g2, "ing:payments/payments").?.end);
     try std.testing.expectEqualStrings("", nodeByIdxId(&g2, "tg:k8s-payments-paymenta-5e1f0c").?.end);
+}
+
+test "prod-use1: the chain filter keeps chosen namespaces and states, and the way to them" {
+    const a = std.testing.allocator;
+    const kube = prodKube();
+    const cloud = prodCloud();
+    var g = try topo.buildAt(a, &kube, &cloud, "", now_unix);
+    defer g.deinit();
+    var sh: chain.Shown = .{};
+    defer sh.deinit(a);
+    try chain.buildHops(&sh, a, &g);
+
+    // One namespace chosen: its card alone.
+    const only_payments = [_][]const u8{"payments"};
+    var f: chain.Filter = .{ .ns = &only_payments };
+    try chain.derive(&sh, a, &g, f);
+    try std.testing.expectEqual(@as(usize, 1), sh.count);
+    try std.testing.expect(sh.isOn(g.find("ns:payments").?));
+
+    // Failing: the workload with a failing pod shows, and inside it only that pod; the healthy
+    // workload beside it does not, and the hop counts leave out what the filter hides.
+    f.health = .{ .failing = true };
+    sh.toggle(a, "ns:payments", false);
+    sh.toggle(a, "wl:payments/payments-api", false);
+    try chain.derive(&sh, a, &g, f);
+    try std.testing.expect(sh.isOn(g.find("wl:payments/payments-api").?));
+    try std.testing.expect(!sh.isOn(g.find("wl:payments/ledger-worker").?));
+    try std.testing.expect(sh.isOn(g.find("pod:payments/payments-api-7d9f-qq4c").?));
+    try std.testing.expect(!sh.isOn(g.find("pod:payments/payments-api-7d9f-x2kq").?));
+    try std.testing.expectEqual(@as(u32, 1), sh.info[g.find("ns:payments").?].next);
+    try checkShown(&g, &sh);
+
+    // Healthy: the healthy workload too, and the healthy pods through the degraded one.
+    f.health = .{ .healthy = true };
+    try chain.derive(&sh, a, &g, f);
+    try std.testing.expect(sh.isOn(g.find("wl:payments/ledger-worker").?));
+    try std.testing.expect(sh.isOn(g.find("pod:payments/payments-api-7d9f-x2kq").?));
+
+    // A traced route shows whatever the filter says.
+    sh.pin(a, "svc:checkout/checkout-web");
+    try chain.derive(&sh, a, &g, f);
+    try std.testing.expect(sh.isOn(g.find("svc:checkout/checkout-web").?));
+    try std.testing.expect(!sh.isOn(g.find("ns:checkout").?));
+
+    // Nothing chosen: every namespace again.
+    sh.closeAll(a);
+    try chain.derive(&sh, a, &g, .{});
+    var roots: usize = 0;
+    for (g.nodes) |*n| if (n.stage == .ns) {
+        roots += 1;
+    };
+    try std.testing.expectEqual(roots, sh.count);
 }
