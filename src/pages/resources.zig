@@ -280,7 +280,7 @@ fn pods(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *Maps) v
                 var row = ui.div(c).row().gap(8).itemsCenter();
                 defer row.end();
                 if (p.memory_limit_bytes > 0) th.bar(c, x.memory_bytes / p.memory_limit_bytes * 100);
-                cm.m(c, c.print("{s} / {s}", .{ cm.bytes(c, x.memory_bytes), if (p.memory_limit_bytes > 0) cm.bytes(c, p.memory_limit_bytes) else "no limit" }));
+                cm.mAfter(c, if (p.memory_limit_bytes > 0) cm.bar_w else 0, c.print("{s} / {s}", .{ cm.bytes(c, x.memory_bytes), if (p.memory_limit_bytes > 0) cm.bytes(c, p.memory_limit_bytes) else "no limit" }));
             } else cm.m(c, ""),
             6 => cm.m(c, p.node_name),
             7 => cm.m(c, cm.age(c, p.created_at, now)),
