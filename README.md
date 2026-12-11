@@ -46,6 +46,7 @@ The application and repository contain no Swift, SwiftUI, Electron, React, HTML,
 - Multi-cluster manager with safe kubeconfig-source import, context preview, conflict handling, and per-cluster state
 - Mandatory Kubernetes-to-AWS topology: a chain from namespace to the internet edge that opens one hop at a time, with issue paths, an inspector, a table fallback, and bounded multi-cluster comparison
 - Kubernetes Ingress-to-AWS load-balancer deployment links
+- Issues that quote Kubernetes and AWS exactly: the reason and container, the exit code and what it means, the message, recent warning events, and each unhealthy target's health-check reason. Where the chain stops, the card says why
 - Resizable bottom PTY terminal with multiple tabs, terminal-native Tab completion, stop/clear controls, mutation confirmation, and a protected `sudo` launcher using the macOS administrator prompt
 - Finder-safe discovery of Homebrew, user, application-managed, Docker, OrbStack, Rancher Desktop, MacPorts, and system tool locations
 - Ten app icons to choose from in Settings, each joining Lord Kuber, the developer, and the cluster; the Gada prompt is the default

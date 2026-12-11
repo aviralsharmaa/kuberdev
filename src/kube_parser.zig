@@ -295,6 +295,7 @@ const Condition = struct {
     type: []const u8 = "",
     status: []const u8 = "",
     reason: []const u8 = "",
+    message: []const u8 = "",
 };
 
 const NameRef = struct { name: []const u8 = "" };
@@ -340,15 +341,21 @@ const VolumeWire = struct {
     } = null,
 };
 
+const Terminated = struct {
+    reason: []const u8 = "",
+    message: []const u8 = "",
+    exitCode: ?i64 = null,
+    signal: ?i64 = null,
+    finishedAt: []const u8 = "",
+};
+
 const ContainerState = struct {
-    waiting: ?struct { reason: []const u8 = "" } = null,
-    terminated: ?struct {
-        reason: []const u8 = "",
-        finishedAt: []const u8 = "",
-    } = null,
+    waiting: ?struct { reason: []const u8 = "", message: []const u8 = "" } = null,
+    terminated: ?Terminated = null,
 };
 
 const ContainerStatusWire = struct {
+    name: []const u8 = "",
     ready: bool = false,
     restartCount: i64 = 0,
     state: ContainerState = .{},
@@ -366,6 +373,7 @@ const PodWire = struct {
     status: struct {
         phase: []const u8 = "",
         reason: []const u8 = "",
+        message: []const u8 = "",
         podIP: []const u8 = "",
         conditions: []const Condition = &.{},
         containerStatuses: []const ContainerStatusWire = &.{},
@@ -532,11 +540,13 @@ const EventWire = struct {
     message: []const u8 = "",
     involvedObject: struct {
         kind: []const u8 = "",
+        namespace: []const u8 = "",
         name: []const u8 = "",
     } = .{},
+    count: ?i64 = null,
     lastTimestamp: []const u8 = "",
     eventTime: []const u8 = "",
-    series: ?struct { lastObservedTime: []const u8 = "" } = null,
+    series: ?struct { lastObservedTime: []const u8 = "", count: ?i64 = null } = null,
 };
 
 /// PersistentVolumes, PersistentVolumeClaims and StorageClasses.
@@ -670,10 +680,18 @@ pub fn nodes(a: Allocator, input: []const u8) ![]model.Node {
     for (list.items) |item| {
         if (item.metadata.name.len == 0) continue;
         var ready = false;
+        var ready_reason: []const u8 = "";
+        var ready_message: []const u8 = "";
         var pressure: std.ArrayList(u8) = .empty;
         for (item.status.conditions) |condition| {
             const is_true = std.mem.eql(u8, condition.status, "True");
-            if (std.mem.eql(u8, condition.type, "Ready")) ready = is_true;
+            if (std.mem.eql(u8, condition.type, "Ready")) {
+                ready = is_true;
+                if (!is_true) {
+                    ready_reason = condition.reason;
+                    ready_message = condition.message;
+                }
+            }
             if (is_true and std.mem.endsWith(u8, condition.type, "Pressure")) {
                 if (pressure.items.len > 0) try pressure.appendSlice(a, ", ");
                 try pressure.appendSlice(a, condition.type);
@@ -701,6 +719,8 @@ pub fn nodes(a: Allocator, input: []const u8) ![]model.Node {
             .cpu_allocatable_millicores = cpuMillicores(allocatable.get("cpu")),
             .memory_allocatable_bytes = memoryBytes(allocatable.get("memory")),
             .pressure = pressure.items,
+            .ready_reason = ready_reason,
+            .ready_message = ready_message,
         });
     }
     return result.items;
@@ -742,6 +762,18 @@ fn podFromWire(a: Allocator, item: PodWire) !model.Pod {
     var oom_killed = false;
     var last_termination_reason: []const u8 = "";
     var last_termination_at: []const u8 = "";
+    // The newest exit of any container, running or not: its code, signal, message and container.
+    var exit: ?Terminated = null;
+    var exit_container: []const u8 = "";
+    for ([_][]const ContainerStatusWire{ item.status.initContainerStatuses, statuses }) |group| for (group) |status| {
+        for ([_]?Terminated{ status.state.terminated, status.lastState.terminated }) |maybe| if (maybe) |terminated| {
+            if (terminated.exitCode == null and terminated.reason.len == 0) continue;
+            if (exit == null or std.mem.order(u8, terminated.finishedAt, exit.?.finishedAt) == .gt) {
+                exit = terminated;
+                exit_container = status.name;
+            }
+        };
+    };
     for (statuses) |status| {
         if (status.ready) ready_count += 1;
         restarts += nonNegativeUsize(status.restartCount);
@@ -756,6 +788,7 @@ fn podFromWire(a: Allocator, item: PodWire) !model.Pod {
             oom_killed = true;
         };
     }
+    const why = podStatus(item);
 
     var config_refs: std.ArrayList([]const u8) = .empty;
     var secret_refs: std.ArrayList([]const u8) = .empty;
@@ -803,8 +836,15 @@ fn podFromWire(a: Allocator, item: PodWire) !model.Pod {
         .memory_limit_bytes = memory_limit,
         .labels = meta.labels.items,
         .created_at = nonEmpty(meta.creationTimestamp, "—"),
-        .status_reason = podStatusReason(item),
+        .status_reason = why.reason,
+        .status_container = why.container,
+        .status_message = clip(why.message),
         .last_termination_reason = last_termination_reason,
+        .exit_code = if (exit) |e| e.exitCode else null,
+        .exit_signal = if (exit) |e| e.signal else null,
+        .exit_reason = if (exit) |e| e.reason else "",
+        .exit_message = if (exit) |e| clip(std.mem.trim(u8, e.message, " \n\r\t")) else "",
+        .exit_container = exit_container,
         .image = if (containers.len > 0) containers[0].image else "",
         .config_refs = config_refs.items,
         .secret_refs = secret_refs.items,
@@ -812,22 +852,36 @@ fn podFromWire(a: Allocator, item: PodWire) !model.Pod {
     };
 }
 
-/// Why a pod is not running: a not-ready container's waiting reason (init containers first,
-/// since they block the others), else the pod's own reason (Evicted), else Unschedulable.
-fn podStatusReason(item: PodWire) []const u8 {
+const PodWhy = struct { reason: []const u8 = "", container: []const u8 = "", message: []const u8 = "" };
+
+/// Why a pod is not running, with the container and Kubernetes' own message: a not-ready
+/// container's waiting reason (init containers first, since they block the others), else the
+/// pod's own reason (Evicted), else Unschedulable.
+fn podStatus(item: PodWire) PodWhy {
     for ([_][]const ContainerStatusWire{ item.status.initContainerStatuses, item.status.containerStatuses }) |group| for (group) |status| {
         if (status.ready) continue;
-        if (status.state.waiting) |waiting| if (waiting.reason.len > 0 and !std.mem.eql(u8, waiting.reason, "PodInitializing")) return waiting.reason;
+        if (status.state.waiting) |waiting| if (waiting.reason.len > 0 and !std.mem.eql(u8, waiting.reason, "PodInitializing"))
+            return .{ .reason = waiting.reason, .container = status.name, .message = waiting.message };
     };
     for (item.status.containerStatuses) |status| {
         if (status.ready) continue;
-        if (status.state.waiting) |waiting| if (waiting.reason.len > 0) return waiting.reason;
+        if (status.state.waiting) |waiting| if (waiting.reason.len > 0)
+            return .{ .reason = waiting.reason, .container = status.name, .message = waiting.message };
     }
-    if (item.status.reason.len > 0) return item.status.reason;
+    if (item.status.reason.len > 0) return .{ .reason = item.status.reason, .message = item.status.message };
     for (item.status.conditions) |condition| {
-        if (std.mem.eql(u8, condition.type, "PodScheduled") and std.mem.eql(u8, condition.status, "False") and condition.reason.len > 0) return condition.reason;
+        if (std.mem.eql(u8, condition.type, "PodScheduled") and std.mem.eql(u8, condition.status, "False") and condition.reason.len > 0)
+            return .{ .reason = condition.reason, .message = condition.message };
     }
-    return "";
+    return .{};
+}
+
+/// Kubernetes messages can carry the end of a program's output; the UI shows the first 400 bytes.
+fn clip(s: []const u8) []const u8 {
+    if (s.len <= 400) return s;
+    var end: usize = 400;
+    while (end > 0 and (s[end] & 0xC0) == 0x80) end -= 1;
+    return s[0..end];
 }
 
 pub fn namespaces(a: Allocator, input: []const u8) ![]model.Namespace {
@@ -1064,7 +1118,9 @@ pub fn events(a: Allocator, input: []const u8) ![]model.Event {
             .event_type = nonEmpty(item.type, "Normal"),
             .reason = nonEmpty(item.reason, "—"),
             .object_kind = nonEmpty(item.involvedObject.kind, "—"),
+            .object_namespace = item.involvedObject.namespace,
             .object_name = nonEmpty(item.involvedObject.name, "—"),
+            .count = @max(1, item.count orelse if (item.series) |series| series.count orelse 1 else 1),
             .message = nonEmpty(item.message, "—"),
             .last_seen = nonEmpty(item.lastTimestamp, nonEmpty(last_observed, nonEmpty(item.eventTime, nonEmpty(item.metadata.creationTimestamp, "—")))),
         });

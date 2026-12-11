@@ -305,6 +305,11 @@ fn signals(s: *app.State, c: *ui.Context) void {
             var mid = ui.div(c).column().grow().gap(4).clip();
             defer mid.end();
             ui.text(c, iss.title, .{ .size = 13, .color = th.bone });
+            // The first thing Kubernetes or AWS says about it, so the cause shows without a click.
+            if (iss.detail.len > 0) {
+                const first = iss.detail[0 .. std.mem.indexOfScalar(u8, iss.detail, '\n') orelse iss.detail.len];
+                th.mono(c, first, 11, th.sevColor(iss.sev));
+            }
             var path = ui.div(c).row().clip();
             defer path.end();
             for (iss.path, 0..) |ni, j| {

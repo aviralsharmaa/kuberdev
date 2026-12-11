@@ -290,7 +290,8 @@ pub const State = struct {
         const n = @min(msg.len, s.toast_buf.len);
         @memcpy(s.toast_buf[0..n], msg[0..n]);
         s.toast_len = n;
-        s.toast_until_ms = s.nowMs() + 2400;
+        // Long enough to read: 2.4 s, and more for a sentence that explains something.
+        s.toast_until_ms = s.nowMs() + 2400 + @as(i64, @intCast(@min(n, 200))) * 25;
     }
 
     pub fn toastText(s: *const State) ?[]const u8 {

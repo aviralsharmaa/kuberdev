@@ -816,3 +816,98 @@ test "prod-use1: a traced issue is shown as its own route, and a searched object
     try std.testing.expect(sh.count < g.nodes.len);
     try checkShown(&g, &sh);
 }
+
+test "issues carry what Kubernetes says; pending pods, empty workloads and NotReady nodes are issues" {
+    const a = std.testing.allocator;
+    var kube = prodKube();
+    defer kube.deinit();
+    var cloud = prodCloud();
+    defer cloud.deinit();
+
+    var pods: [prod_pods.len + 1]km.Pod = undefined;
+    @memcpy(pods[0..prod_pods.len], &prod_pods);
+    for (&pods) |*p| if (std.mem.eql(u8, p.name, "payments-api-7d9f-qq4c")) {
+        p.status_container = "api";
+        p.status_message = "back-off 5m0s restarting failed container=api";
+        p.exit_code = 137;
+        p.exit_reason = "OOMKilled";
+        p.exit_container = "api";
+    };
+    var pending = mkPod("checkout", "checkout-web-66f4-p3cc", "ReplicaSet", "checkout-web-66f4", "", "", &lbl_chk, &ref_chk_cm, &.{}, &.{}, .ok);
+    pending.phase = "Pending";
+    pending.ready_containers = 0;
+    pending.status_reason = "Unschedulable";
+    pending.status_message = "0/4 nodes are available: 4 Insufficient cpu.";
+    pods[prod_pods.len] = pending;
+    kube.pod_items = &pods;
+
+    var nodes = prod_nodes;
+    nodes[3].ready = false;
+    nodes[3].ready_reason = "NodeStatusUnknown";
+    nodes[3].ready_message = "Kubelet stopped posting node status.";
+    kube.node_items = &nodes;
+
+    var workloads: [prod_workloads.len + 1]km.Workload = undefined;
+    @memcpy(workloads[0..prod_workloads.len], &prod_workloads);
+    workloads[prod_workloads.len] = wl("Deployment", "checkout", "search", 2, "ghcr.io/kuberdev/search:1.0.0");
+    kube.workload_items = &workloads;
+
+    const events = [_]km.Event{
+        .{ .namespace = "payments", .name = "e1", .event_type = "Warning", .reason = "BackOff", .object_kind = "Pod", .object_namespace = "payments", .object_name = "payments-api-7d9f-qq4c", .message = "Back-off restarting failed container api", .last_seen = "2026-01-01T00:00:00Z", .count = 12 },
+        .{ .namespace = "checkout", .name = "e2", .event_type = "Warning", .reason = "FailedCreate", .object_kind = "ReplicaSet", .object_namespace = "checkout", .object_name = "search-5f5f", .message = "pods \"search-5f5f-\" is forbidden: exceeded quota: compute", .last_seen = "2026-01-01T00:00:00Z" },
+    };
+    kube.event_items = &events;
+
+    var g = try topo.buildAt(a, &kube, &cloud, "", now_unix);
+    defer g.deinit();
+    const has = struct {
+        fn f(text: []const u8, part: []const u8) bool {
+            return std.mem.indexOf(u8, text, part) != null;
+        }
+    }.f;
+
+    const crash = issueById(&g, "crash:payments/payments-api").?;
+    try std.testing.expect(has(crash.detail, "CrashLoopBackOff in container api"));
+    try std.testing.expect(has(crash.detail, "Message: back-off 5m0s"));
+    try std.testing.expect(has(crash.detail, "Last exit: code 137, killed by SIGKILL"));
+    try std.testing.expect(has(crash.detail, "Event BackOff ×12: Back-off restarting"));
+    try std.testing.expect(has(nodeByIdxId(&g, "pod:payments/payments-api-7d9f-qq4c").?.sub, "exit 137"));
+
+    const pend = issueById(&g, "pending:checkout/checkout-web").?;
+    try std.testing.expectEqual(topo.Sev.warn, pend.sev);
+    try std.testing.expect(has(pend.title, "Pending · Unschedulable"));
+    try std.testing.expect(has(pend.detail, "4 Insufficient cpu"));
+
+    const down = issueById(&g, "down:checkout/search").?;
+    try std.testing.expectEqual(topo.Sev.crit, down.sev);
+    try std.testing.expect(has(down.detail, "No pods exist"));
+    try std.testing.expect(has(down.detail, "exceeded quota: compute"));
+    try std.testing.expect(has(nodeByIdxId(&g, "wl:checkout/search").?.end, "none exist"));
+
+    const node = issueById(&g, "node:ip-10-40-13-9").?;
+    try std.testing.expect(has(node.title, "NotReady · NodeStatusUnknown"));
+    try std.testing.expect(has(node.detail, "Kubelet stopped posting node status."));
+}
+
+test "the chain says why it stops" {
+    const a = std.testing.allocator;
+    var kube = prodKube();
+    defer kube.deinit();
+
+    // Without AWS data an Ingress cannot reach its target group.
+    var no_aws = aws.Snapshot.init(a);
+    defer no_aws.deinit();
+    var g = try topo.buildAt(a, &kube, &no_aws, "", now_unix);
+    defer g.deinit();
+    try std.testing.expect(std.mem.indexOf(u8, nodeByIdxId(&g, "ing:payments/payments").?.end, "AWS data is not loaded") != null);
+
+    // With it, a Service no Ingress uses ends inside the cluster, and linked hops have no reason.
+    var cloud = prodCloud();
+    defer cloud.deinit();
+    var g2 = try topo.buildAt(a, &kube, &cloud, "", now_unix);
+    defer g2.deinit();
+    try std.testing.expectEqualStrings("", nodeByIdxId(&g2, "svc:checkout/cart-cache").?.end);
+    try std.testing.expect(std.mem.indexOf(u8, nodeByIdxId(&g2, "eps:checkout/cart-cache").?.end, "No Ingress") != null);
+    try std.testing.expectEqualStrings("", nodeByIdxId(&g2, "ing:payments/payments").?.end);
+    try std.testing.expectEqualStrings("", nodeByIdxId(&g2, "tg:k8s-payments-paymenta-5e1f0c").?.end);
+}
