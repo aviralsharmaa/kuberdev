@@ -12,6 +12,9 @@ pub const Context = struct {
     namespace: []const u8,
     server: []const u8,
     current: bool,
+    /// For a user that signs in with `tsh kube credentials`: the tsh it runs and its --proxy.
+    tsh: []const u8 = "",
+    teleport_proxy: []const u8 = "",
 };
 
 pub const Node = struct {

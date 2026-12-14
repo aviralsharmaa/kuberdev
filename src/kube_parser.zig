@@ -662,6 +662,22 @@ pub fn contexts(a: Allocator, input: []const u8) ![]model.Context {
                 break;
             }
         };
+        var tsh: []const u8 = "";
+        var proxy: []const u8 = "";
+        if (arrayAt(root, &.{"users"})) |users| for (users) |candidate| {
+            const candidate_name = stringAt(candidate, &.{"name"}) orelse continue;
+            if (!std.mem.eql(u8, candidate_name, user)) continue;
+            const command = stringAt(candidate, &.{ "user", "exec", "command" }) orelse break;
+            if (!std.mem.eql(u8, std.fs.path.basename(command), "tsh")) break;
+            const args = arrayAt(candidate, &.{ "user", "exec", "args" }) orelse break;
+            for (args, 0..) |arg, i| {
+                if (arg != .string) continue;
+                if (std.mem.startsWith(u8, arg.string, "--proxy=")) proxy = arg.string["--proxy=".len..];
+                if (std.mem.eql(u8, arg.string, "--proxy") and i + 1 < args.len and args[i + 1] == .string) proxy = args[i + 1].string;
+            }
+            if (proxy.len > 0) tsh = command;
+            break;
+        };
         try result.append(a, .{
             .name = name,
             .cluster = cluster,
@@ -669,6 +685,8 @@ pub fn contexts(a: Allocator, input: []const u8) ![]model.Context {
             .namespace = namespace,
             .server = server,
             .current = std.mem.eql(u8, name, current),
+            .tsh = tsh,
+            .teleport_proxy = proxy,
         });
     }
     return result.toOwnedSlice(a);
@@ -1667,7 +1685,21 @@ test "parses kubeconfig contexts and API servers" {
     try std.testing.expectEqual(@as(usize, 1), parsed.len);
     try std.testing.expect(parsed[0].current);
     try std.testing.expectEqualStrings("https://api.example", parsed[0].server);
+    try std.testing.expectEqualStrings("", parsed[0].teleport_proxy);
     try std.testing.expectEqualStrings("v1.32.2", try version(arena.allocator(), "{\"gitVersion\":\"v1.32.2\"}"));
+}
+
+test "a context whose user signs in with tsh keeps its proxy" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const parsed = try contexts(arena.allocator(),
+        \\{"contexts":[{"name":"tp","context":{"cluster":"c","user":"tp-user"}},{"name":"eks","context":{"cluster":"c","user":"eks-user"}}],
+        \\ "users":[{"name":"tp-user","user":{"exec":{"command":"/opt/homebrew/bin/tsh","args":["kube","credentials","--kube-cluster=prod","--proxy=teleport.example.com:443"]}}},
+        \\          {"name":"eks-user","user":{"exec":{"command":"aws","args":["eks","get-token","--cluster-name","prod"]}}}]}
+    );
+    try std.testing.expectEqualStrings("teleport.example.com:443", parsed[0].teleport_proxy);
+    try std.testing.expectEqualStrings("/opt/homebrew/bin/tsh", parsed[0].tsh);
+    try std.testing.expectEqualStrings("", parsed[1].teleport_proxy);
 }
 
 test "parses nodes namespaces events workloads storage and autoscaling" {

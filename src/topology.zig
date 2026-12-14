@@ -1799,7 +1799,7 @@ fn daysUntil(now_unix: i64, iso: []const u8) ?i64 {
     return @divFloor(epoch - now_unix, 86400);
 }
 
-fn isoToUnix(iso: []const u8) ?i64 {
+pub fn isoToUnix(iso: []const u8) ?i64 {
     if (iso.len < 10) return null;
     const year = std.fmt.parseInt(i64, iso[0..4], 10) catch return null;
     const month = std.fmt.parseInt(i64, iso[5..7], 10) catch return null;
