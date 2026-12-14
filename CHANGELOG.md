@@ -8,6 +8,12 @@ The app shows a release's lines in its update notice, so each one is a short sen
 changed for the person using it. Changes that are merged but not yet released wait in
 [changes/](changes/README.md).
 
+## [0.13.2] - 2026-12-15
+
+### Fixed
+
+- An expired Teleport sign-in no longer opens browser tabs that fail; a Sign in to Teleport button signs in and reloads.
+
 ## [0.13.1] - 2026-12-11
 
 ### Fixed
@@ -98,6 +104,7 @@ changed for the person using it. Changes that are merged but not yet released wa
 - Long names no longer run out of cards, tables and the top bar.
 - A crash in the topology view.
 
+[0.13.2]: https://github.com/aviralsharmaa/kuberdev/releases/tag/v0.13.2
 [0.13.1]: https://github.com/aviralsharmaa/kuberdev/releases/tag/v0.13.1
 [0.13.0]: https://github.com/aviralsharmaa/kuberdev/releases/tag/v0.13.0
 [0.12.0]: https://github.com/aviralsharmaa/kuberdev/releases/tag/v0.12.0

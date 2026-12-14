@@ -56,11 +56,11 @@
 
 <section class="hero" id="top">
   <div class="hero-copy">
-    <p class="crumb">00 / <em data-live="version">Kuberdev 0.13.1</em> · macOS</p>
+    <p class="crumb">00 / <em data-live="version">Kuberdev 0.13.2</em> · macOS</p>
     <h1>Kubernetes and its AWS edge, <span>one hop at a time.</span></h1>
     <p class="lead">A native macOS workspace written in Zig. It reads your cluster, follows every request from namespace to DNS, and points at the hop that is broken.</p>
     <div class="cta">
-      <a class="btn primary" data-live="dmg" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.13.1/Kuberdev-0.13.1.dmg">Download for Mac <small data-live="size">2.8 MB</small></a>
+      <a class="btn primary" data-live="dmg" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.13.2/Kuberdev-0.13.2.dmg">Download for Mac <small data-live="size">2.8 MB</small></a>
       <a class="btn" href="#install">How to install</a>
     </div>
     <ul class="facts">
@@ -238,21 +238,28 @@
   </header>
   <div class="updates">
     <!-- changelog:start -->
-    <div class="notice" role="img" aria-label="The update notice as the app shows it, for Kuberdev 0.13.1">
-      <p class="notice-head"><span>Update available</span><span>released 2026-12-11</span></p>
+    <div class="notice" role="img" aria-label="The update notice as the app shows it, for Kuberdev 0.13.2">
+      <p class="notice-head"><span>Update available</span><span>released 2026-12-15</span></p>
       <div class="notice-body">
-        <p class="notice-title">Kuberdev 0.13.1</p>
+        <p class="notice-title">Kuberdev 0.13.2</p>
         <p class="label">What changed</p>
         <ul>
-          <li>Long errors wrap inside their box, and a failed Teleport or AWS sign-in shows what tsh or aws said.</li>
-          <li>Overview says when the cluster cannot be reached instead of calling it nominal; cluster cards keep long names inside.</li>
-          <li>In a narrow window, table columns narrow together, so names stay readable and no column runs past the edge.</li>
+          <li>An expired Teleport sign-in no longer opens browser tabs that fail; a Sign in to Teleport button signs in and reloads.</li>
         </ul>
       </div>
       <p class="notice-foot"><span>Kuberdev restarts when it is done.</span><b>Later</b><b class="go">Install and restart</b></p>
     </div>
     <div class="log">
       <p class="label">Earlier releases</p>
+      <article>
+        <h3>0.13.1 <time datetime="2026-12-11">2026-12-11</time></h3>
+        <p class="label">Fixed</p>
+        <ul>
+          <li>Long errors wrap inside their box, and a failed Teleport or AWS sign-in shows what tsh or aws said.</li>
+          <li>Overview says when the cluster cannot be reached instead of calling it nominal; cluster cards keep long names inside.</li>
+          <li>In a narrow window, table columns narrow together, so names stay readable and no column runs past the edge.</li>
+        </ul>
+      </article>
       <article>
         <h3>0.13.0 <time datetime="2026-12-11">2026-12-11</time></h3>
         <p class="label">Added</p>
@@ -304,17 +311,6 @@
           <li>The old Add Cluster dialog is gone: + Add cluster now opens the setup guide.</li>
         </ul>
       </article>
-      <article>
-        <h3>0.10.0 <time datetime="2026-12-11">2026-12-11</time></h3>
-        <p class="label">Added</p>
-        <ul>
-          <li>Kuberdev checks for a new version when it starts and shows what changed in it.</li>
-          <li>Install and restart downloads the new version, replaces the app and starts it again.</li>
-          <li>A download that fails its checksum or signature check is not installed, and the app says why.</li>
-          <li>Settings shows the installed version, a button to check now and a switch for the automatic check.</li>
-          <li>A copy that cannot replace itself opens the release page instead.</li>
-        </ul>
-      </article>
       <a href="https://github.com/aviralsharmaa/kuberdev/blob/main/CHANGELOG.md">Every release</a>
     </div>
     <!-- changelog:end -->
@@ -335,7 +331,7 @@
     <li>
       <h3>Download and drag</h3>
       <p>Open the DMG and drag Kuberdev onto Applications.</p>
-      <a class="btn primary" data-live="dmg" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.13.1/Kuberdev-0.13.1.dmg"><span data-live="dmg-name">Kuberdev-0.13.1.dmg</span> <small data-live="size">2.8 MB</small></a>
+      <a class="btn primary" data-live="dmg" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.13.2/Kuberdev-0.13.2.dmg"><span data-live="dmg-name">Kuberdev-0.13.2.dmg</span> <small data-live="size">2.8 MB</small></a>
       <p class="muted">SHA-256 <code class="wrap" data-live="sha256">published with the release</code></p>
     </li>
     <li>
@@ -360,7 +356,7 @@
 </main>
 
 <footer class="foot">
-  <p><img src="assets/icons/06-gada-prompt.png" width="18" height="18" alt=""> <span data-live="version">Kuberdev 0.13.1</span></p>
+  <p><img src="assets/icons/06-gada-prompt.png" width="18" height="18" alt=""> <span data-live="version">Kuberdev 0.13.2</span></p>
   <nav aria-label="Links">
     <a href="https://github.com/aviralsharmaa/kuberdev">Source</a>
     <a href="https://github.com/aviralsharmaa/kuberdev/releases">Releases</a>
