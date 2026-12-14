@@ -2,6 +2,7 @@ const std = @import("std");
 const process = @import("process.zig");
 const parser = @import("kube_parser.zig");
 const model = @import("kube_model.zig");
+const teleport = @import("teleport.zig");
 
 /// How long one kubectl request took, for diagnostics (`zig build load-report`).
 pub const Timing = struct {
@@ -48,6 +49,11 @@ pub const Snapshot = struct {
     node_metrics: []const model.NodeMetric = &.{},
     alerts: []const model.Alert = &.{},
     vpa_available: bool = false,
+    /// The Teleport proxy (from the kubeconfig) when the load stopped because its tsh session
+    /// has expired; "" otherwise. The window offers to sign in again.
+    teleport_proxy: []const u8 = "",
+    /// The tsh that context's kubeconfig runs, to sign in with the same one.
+    teleport_tsh: []const u8 = "",
     /// One entry per kubectl request of the last load, in request order.
     timings: []const Timing = &.{},
 
@@ -285,6 +291,7 @@ fn loadWith(snapshot: *Snapshot, gpa: std.mem.Allocator, io: std.Io, kubectl: []
         return;
     }
     if (isCancelled(cancel)) return;
+    if (teleportSignedOut(snapshot, gpa, io)) return;
 
     var shared: Shared = .{
         .gpa = gpa,
@@ -317,6 +324,36 @@ fn loadWith(snapshot: *Snapshot, gpa: std.mem.Allocator, io: std.Io, kubectl: []
         return;
     }
     assemble(snapshot, gpa, &jobs);
+}
+
+/// For a context that signs in through Teleport: whether its tsh session has expired, in which
+/// case the load stops before kubectl runs (each call would make tsh open the browser; see
+/// teleport.zig). When tsh cannot say, the load goes on as before.
+fn teleportSignedOut(snapshot: *Snapshot, gpa: std.mem.Allocator, io: std.Io) bool {
+    const item = for (snapshot.context_items) |item| {
+        if (std.mem.eql(u8, item.name, snapshot.context())) break item;
+    } else return false;
+    if (item.teleport_proxy.len == 0) return false;
+    if (teleportSession(gpa, io, item.tsh, item.teleport_proxy, snapshot.loaded_at_unix, null) != .expired) return false;
+    snapshot.teleport_proxy = item.teleport_proxy;
+    snapshot.teleport_tsh = item.tsh;
+    var buffer: [512]u8 = undefined;
+    setIssue(snapshot, std.fmt.bufPrint(&buffer, "Your Teleport sign-in to {s} has expired, so {s} was not loaded. Sign in to Teleport again and Kuberdev loads it when you are back.", .{ teleport.host(item.teleport_proxy), snapshot.context() }) catch "Your Teleport sign-in has expired.");
+    return true;
+}
+
+/// The tsh session for `proxy`, from `tsh status`: local, quick, and never opens a browser.
+/// `tsh_command` is the kubeconfig's exec command; a bare "tsh" is looked up on the PATH.
+pub fn teleportSession(gpa: std.mem.Allocator, io: std.Io, tsh_command: []const u8, proxy: []const u8, now_unix: i64, cancel: ?*const std.atomic.Value(bool)) teleport.Session {
+    const located = process.locate(io, .tsh);
+    const tsh = if (std.fs.path.isAbsolute(tsh_command)) tsh_command else if (located) |*l| l.path() else return .unknown;
+    var result = process.runCancelable(gpa, io, tsh, &.{ "status", "--format=json" }, .{ .timeout_ms = 8_000, .cancel = cancel }) catch return .unknown;
+    defer result.deinit(gpa);
+    var scratch = std.heap.ArenaAllocator.init(gpa);
+    defer scratch.deinit();
+    const state = teleport.session(scratch.allocator(), result.stdout, proxy, now_unix);
+    if (state == .unknown and std.mem.indexOf(u8, result.stderr, "Not logged in") != null) return .expired;
+    return state;
 }
 
 /// Starts one thread per request and joins them all: the load takes as long as the slowest
@@ -801,4 +838,46 @@ test "an unreachable API server fails fast with a clear issue" {
     try std.testing.expect(elapsed < 5_000);
     try std.testing.expect(std.mem.indexOf(u8, snapshot.issueText(), "Cannot reach the Kubernetes API for down: Unable to connect to the server") != null);
     try std.testing.expectEqual(@as(usize, 0), snapshot.pods);
+}
+
+test "a Teleport context with an expired tsh session stops before kubectl reaches the API" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var dir_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const dir = dir_buffer[0..try tmp.dir.realPath(io, &dir_buffer)];
+    var script_buffer: [4096]u8 = undefined;
+    for ([_][]const u8{ "2020-01-01T00:00:00+05:30", "2999-01-01T00:00:00+05:30" }) |until| {
+        try tmp.dir.writeFile(io, .{ .sub_path = "tsh", .data = try std.fmt.bufPrint(&script_buffer,
+            \\#!/bin/sh
+            \\echo '{{"active":{{"profile_url":"https://teleport.example.com:443","valid_until":"{s}"}},"profiles":[]}}'
+            \\exit 1
+            \\
+        , .{until}), .flags = .{ .permissions = .executable_file } });
+        tmp.dir.deleteFile(io, "api-called") catch {};
+        try writeFakeKubectl(io, tmp.dir, try std.fmt.bufPrint(&script_buffer,
+            \\#!/bin/sh
+            \\case "$*" in
+            \\  *"config view"*) echo '{{"current-context":"tp","contexts":[{{"name":"tp","context":{{"cluster":"c","user":"u"}}}}],"clusters":[],"users":[{{"name":"u","user":{{"exec":{{"command":"{s}/tsh","args":["kube","credentials","--proxy=teleport.example.com:443"]}}}}}}]}}' ;;
+            \\  *"/version"*) touch {s}/api-called; echo '{{"gitVersion":"v1.35.0"}}' ;;
+            \\  *) touch {s}/api-called; echo '{{"kind":"List","items":[]}}' ;;
+            \\esac
+            \\
+        , .{ dir, dir, dir }));
+        var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        const length = try tmp.dir.realPathFile(io, "kubectl", &path_buffer);
+        var snapshot = Snapshot.init(std.testing.allocator);
+        defer snapshot.deinit();
+        loadWith(&snapshot, std.testing.allocator, io, path_buffer[0..length], null, null);
+        const called = if (tmp.dir.access(io, "api-called", .{})) true else |_| false;
+        if (until[0] == '2' and until[1] == '0') {
+            try std.testing.expectEqualStrings("teleport.example.com:443", snapshot.teleport_proxy);
+            try std.testing.expect(std.mem.indexOf(u8, snapshot.issueText(), "Teleport sign-in to teleport.example.com has expired") != null);
+            try std.testing.expect(!called);
+        } else {
+            try std.testing.expectEqualStrings("", snapshot.teleport_proxy);
+            try std.testing.expectEqualStrings("v1.35.0", snapshot.kubernetes_version);
+            try std.testing.expect(called);
+        }
+    }
 }

@@ -85,6 +85,9 @@ pub const State = struct {
     kube_worker: ?std.Thread = null,
     cloud_worker: ?std.Thread = null,
     ticker: ?std.Thread = null,
+    /// Watches `tsh status` after Sign in to Teleport, until the session is valid.
+    teleport_worker: ?std.Thread = null,
+    teleport_waiting: std.atomic.Value(bool) = .init(false),
     synced_at_ms: i64 = 0,
     ticks: u64 = 0,
 
@@ -190,6 +193,8 @@ pub const State = struct {
         s.closing.store(true, .release);
         if (s.ticker) |t| t.join();
         s.ticker = null;
+        if (s.teleport_worker) |t| t.join();
+        s.teleport_worker = null;
         if (s.kube_worker) |t| t.join();
         s.kube_worker = null;
         if (s.cloud_worker) |t| t.join();
@@ -383,6 +388,77 @@ pub const State = struct {
         s.terminals.send(cmd);
         s.terminals.send("\r");
     }
+
+    /// Signs in to the Teleport proxy of a context that stopped loading because its session
+    /// expired. `tsh login` runs in the terminal, which keeps it alive while the browser signs
+    /// in and lets it ask for a password or code; meanwhile `tsh status` is watched, and the
+    /// context loads again once the session is valid.
+    pub fn signInTeleport(s: *State) void {
+        const proxy = s.kube.teleport_proxy;
+        if (proxy.len == 0) return;
+        const tsh = if (s.kube.teleport_tsh.len > 0 and std.mem.indexOfAny(u8, s.kube.teleport_tsh, " '\"") == null) s.kube.teleport_tsh else "tsh";
+        var buf: [600]u8 = undefined;
+        const cmd = std.fmt.bufPrint(&buf, "{s} login --proxy={s}", .{ tsh, proxy }) catch return;
+        log.info("kube", "signing in to Teleport {s}", .{proxy});
+        s.term_open = true;
+        s.terminals.ensureTab();
+        s.terminals.send(cmd);
+        s.terminals.send("\r");
+        s.toast("Signing in to Teleport in the terminal · finish in your browser");
+        if (s.teleport_waiting.load(.acquire)) return;
+        if (s.teleport_worker) |t| t.join();
+        s.teleport_worker = null;
+        const w = s.gpa.create(TeleportWait) catch return;
+        w.* = .{ .state = s };
+        w.proxy_len = @min(proxy.len, w.proxy.len);
+        @memcpy(w.proxy[0..w.proxy_len], proxy[0..w.proxy_len]);
+        w.tsh_len = @min(s.kube.teleport_tsh.len, w.tsh.len);
+        @memcpy(w.tsh[0..w.tsh_len], s.kube.teleport_tsh[0..w.tsh_len]);
+        s.teleport_waiting.store(true, .release);
+        s.teleport_worker = std.Thread.spawn(.{}, TeleportWait.run, .{w}) catch {
+            s.teleport_waiting.store(false, .release);
+            s.gpa.destroy(w);
+            return;
+        };
+    }
+
+    const TeleportWait = struct {
+        state: *State,
+        proxy: [256]u8 = undefined,
+        proxy_len: usize = 0,
+        tsh: [1024]u8 = undefined,
+        tsh_len: usize = 0,
+
+        /// Every two seconds for up to ten minutes; stops when the app closes.
+        fn run(w: *TeleportWait) void {
+            const s = w.state;
+            defer {
+                s.teleport_waiting.store(false, .release);
+                s.gpa.destroy(w);
+            }
+            var waited: u32 = 0;
+            while (waited < 600) : (waited += 2) {
+                for (0..2) |_| {
+                    if (s.closing.load(.acquire)) return;
+                    s.io.sleep(.fromMilliseconds(1000), .awake) catch return;
+                }
+                const now = std.Io.Clock.real.now(s.io).toSeconds();
+                if (kubernetes.teleportSession(s.gpa, s.io, w.tsh[0..w.tsh_len], w.proxy[0..w.proxy_len], now, &s.closing) == .valid) {
+                    log.info("kube", "Teleport session is valid again", .{});
+                    _ = mainthread.post(s, signedIn);
+                    return;
+                }
+            }
+            log.info("kube", "stopped waiting for the Teleport sign-in", .{});
+        }
+
+        fn signedIn(raw: ?*anyopaque) callconv(.c) void {
+            const s: *State = @ptrCast(@alignCast(raw));
+            if (s.closing.load(.acquire) or s.kube.teleport_proxy.len == 0 or s.kube_loading) return;
+            s.toast("Signed in to Teleport · loading the cluster");
+            s.startKube(if (s.kube.context().len > 0) s.kube.context() else null);
+        }
+    };
 
     /// Types a command into the terminal drawer without running it: the person reads it and
     /// presses Return. For the setup's commands, which sign in or write a kubeconfig.

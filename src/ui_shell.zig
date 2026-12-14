@@ -7,6 +7,7 @@ const ui = myzig.ui;
 const th = @import("ui_theme.zig");
 const app = @import("app_state.zig");
 const topology = @import("topology.zig");
+const teleport = @import("teleport.zig");
 const ui_topology = @import("ui_topology.zig");
 const overview = @import("pages/overview.zig");
 const resources = @import("pages/resources.zig");
@@ -423,6 +424,9 @@ fn mainArea(s: *app.State, c: *ui.Context) void {
 }
 
 fn page(s: *app.State, c: *ui.Context) void {
+    ui.column(c, .{ .width = .fill, .height = .fill });
+    defer ui.end(c);
+    if (s.kube.teleport_proxy.len > 0 and !s.kube_loading) teleportBar(s, c);
     if (s.setup.open) {
         ui.scroll(c, .{ .width = .fill, .height = .fill, .padding = .{ .top = 22, .left = 28, .right = 28, .bottom = 48 }, .gap = 0, .background = th.ink0, .selectable = true });
         defer ui.end(c);
@@ -442,6 +446,24 @@ fn page(s: *app.State, c: *ui.Context) void {
         .aws => aws_page.draw(s, c),
         .settings => settings_page.draw(s, c),
     }
+}
+
+/// Over every page while the current context's Teleport session has expired.
+fn teleportBar(s: *app.State, c: *ui.Context) void {
+    const waiting = s.teleport_waiting.load(.acquire);
+    var bar = ui.div(c).row().wFull().px(28).py(10).gap(16).itemsCenter().bg(th.warn.alpha(0.08)).border(th.warn.alpha(0.45));
+    defer bar.end();
+    th.label(c, "Teleport", th.warn);
+    {
+        var text = ui.div(c).grow();
+        defer text.end();
+        const host = teleport.host(s.kube.teleport_proxy);
+        ui.text(c, if (waiting)
+            c.print("Finish signing in to {s} in your browser. Kuberdev loads {s} as soon as the session is valid.", .{ host, s.kube.context() })
+        else
+            c.print("Your sign-in to {s} has expired, so {s} was not loaded. Sign in once and Kuberdev loads it.", .{ host, s.kube.context() }), .{ .size = 12, .color = th.bone2, .wrap = true });
+    }
+    if (th.button(c, if (waiting) "Sign in again" else "Sign in to Teleport", !waiting)) s.signInTeleport();
 }
 
 fn drawer(s: *app.State, c: *ui.Context) void {
