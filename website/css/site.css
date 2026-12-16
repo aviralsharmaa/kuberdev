@@ -211,6 +211,7 @@ main { padding: 0 max(20px, calc(50vw - var(--page) / 2 + 20px)); overflow-x: cl
 .cmd button { border: 0; border-left: 1px solid var(--rule3); color: var(--sig); }
 .source { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 30px; align-items: end; margin-top: 26px; }
 .source .label { margin-bottom: 10px; }
+.source .cta { margin: 0 0 12px; }
 
 .foot { max-width: var(--page); margin: 96px auto 0; padding: 26px 20px 40px; border-top: 1px solid var(--rule2); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 14px; font: 12px var(--mono); color: var(--bone3); }
 .foot p { display: flex; align-items: center; gap: 9px; }

@@ -1,4 +1,5 @@
 const std = @import("std");
+const places = @import("places.zig");
 const process = @import("process.zig");
 const parser = @import("aws_parser.zig");
 const model = @import("aws_model.zig");
@@ -64,7 +65,7 @@ fn loadInternal(gpa: std.mem.Allocator, io: std.Io, cancel: ?*const std.atomic.V
     var snapshot = Snapshot.init(gpa);
     if (isCancelled(cancel)) return snapshot;
     const aws_location = process.locate(io, .aws) orelse {
-        setIssue(&snapshot, "AWS CLI was not found in standard macOS locations");
+        setIssue(&snapshot, "AWS CLI was not found in standard " ++ places.system ++ " locations");
         return snapshot;
     };
     const aws = aws_location.path();
@@ -111,7 +112,7 @@ fn loadForInternal(gpa: std.mem.Allocator, io: std.Io, profile: []const u8, regi
     var snapshot = Snapshot.init(gpa);
     if (isCancelled(cancel)) return snapshot;
     const aws_location = process.locate(io, .aws) orelse {
-        setIssue(&snapshot, "AWS CLI was not found in standard macOS locations");
+        setIssue(&snapshot, "AWS CLI was not found in standard " ++ places.system ++ " locations");
         return snapshot;
     };
     const aws = aws_location.path();

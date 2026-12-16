@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const myzig = @import("myzig");
 const ui = myzig.ui;
 const terminal = @import("terminal");
@@ -226,13 +227,13 @@ pub const Workspace = struct {
                 "  done\n" ++
                 "  case \"$verb\" in\n" ++
                 "    get|describe|logs|top|api-resources|api-versions|explain|auth|cluster-info|version|diff|completion|\"\") ;;\n" ++
-                "    *) read -q \"REPLY?Kuberdev: run mutating kubectl command '$verb'? [y/N] \" || {{ print; return 130; }}; print ;;\n" ++
+                "    *) {s} ;;\n" ++
                 "  esac\n" ++
                 "  command {s} --context {s} \"$@\"\n" ++
                 "}}\n" ++
-                "function sudo {{ print 'Use the Protected launcher below for sudo and the macOS administrator prompt.'; return 126; }}\n" ++
+                "function sudo {{ printf '%s\\n' 'sudo does not run in the Kuberdev terminal. Use a terminal of your own for it.'; return 126; }}\n" ++
                 "export KUBERDEV_CONTEXT={s}\nexport CLUSTER_CONTEXT={s}\nclear\n",
-            .{ path, context, context, context },
+            .{ confirmLine(), path, context, context, context },
         ) catch return;
         defer w.gpa.free(source);
         tab.term.send(source);
@@ -285,6 +286,15 @@ fn terminalPath(a: std.mem.Allocator) ![]u8 {
     const path = try process.searchPath(a, home, inherited);
     defer a.free(path);
     return std.fmt.allocPrint(a, "PATH={s}", .{path});
+}
+
+/// The question before a kubectl command that changes something. The terminal runs $SHELL
+/// (zsh when unset on a Mac): zsh takes one key, bash (Ubuntu's shell) a line.
+fn confirmLine() []const u8 {
+    const shell = if (std.c.getenv("SHELL")) |v| std.mem.span(v) else if (builtin.os.tag == .macos) "/bin/zsh" else "/bin/sh";
+    if (std.mem.eql(u8, std.fs.path.basename(shell), "zsh"))
+        return "read -q \"REPLY?Kuberdev: run mutating kubectl command '$verb'? [y/N] \" || { print; return 130; }; print";
+    return "read -r -p \"Kuberdev: run mutating kubectl command '$verb'? [y/N] \" REPLY; case \"$REPLY\" in [yY]*) ;; *) return 130 ;; esac";
 }
 
 fn shellQuote(a: std.mem.Allocator, input: []const u8) ![]u8 {

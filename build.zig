@@ -27,9 +27,14 @@ pub fn build(b: *std.Build) void {
     const options = b.addOptions();
     options.addOption([]const u8, "version", @import("build.zig.zon").version);
 
-    // Ghostty's terminal library, the build for the CPU being built for (both are pinned in
-    // vendor/myzig-terminal/src/myzig-plugin.json).
-    const ghostty_vt = if (target.result.cpu.arch == .x86_64) "resources/libghostty-vt-x86_64.dylib" else "resources/libghostty-vt.dylib";
+    // Ghostty's terminal library, the build for the system and CPU being built for (all are
+    // pinned in vendor/myzig-terminal/src/myzig-plugin.json). It is installed beside the app.
+    const linux = target.result.os.tag == .linux;
+    const x86 = target.result.cpu.arch == .x86_64;
+    const ghostty_vt = if (linux)
+        (if (x86) "resources/libghostty-vt-linux-amd64.so" else "resources/libghostty-vt-linux-arm64.so")
+    else if (x86) "resources/libghostty-vt-x86_64.dylib" else "resources/libghostty-vt.dylib";
+    const ghostty_vt_name = if (linux) "libghostty-vt.so" else "libghostty-vt.dylib";
 
     const root = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
@@ -59,7 +64,7 @@ pub fn build(b: *std.Build) void {
     });
     exe.dead_strip_dylibs = true;
     b.installArtifact(exe);
-    b.installBinFile(ghostty_vt, "libghostty-vt.dylib");
+    b.installBinFile(ghostty_vt, ghostty_vt_name);
 
     const run = b.addRunArtifact(exe);
     run.addPassthruArgs();

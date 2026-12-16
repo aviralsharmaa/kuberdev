@@ -3,6 +3,7 @@
 //! ~/Library/Application Support/Kuberdev/kubeconfigs.txt. A file is read only to check that it
 //! is a kubeconfig and to count its contexts; nothing in it is kept or logged.
 const std = @import("std");
+const places = @import("places.zig");
 
 pub const max_added = 32;
 
@@ -144,7 +145,7 @@ pub const Found = struct { path: []const u8, contexts: usize };
 
 /// The saved list's path.
 pub fn listPath(buf: []u8, home: []const u8) ?[]const u8 {
-    return std.fmt.bufPrint(buf, "{s}/Library/Application Support/Kuberdev/kubeconfigs.txt", .{home}) catch null;
+    return std.fmt.bufPrint(buf, "{s}/" ++ places.support ++ "/kubeconfigs.txt", .{home}) catch null;
 }
 
 /// The saved paths, one per line; blank lines and "#" comments are skipped.

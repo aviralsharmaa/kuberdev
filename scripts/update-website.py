@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Brings website/index.html up to a release: the version, the download link, the oldest macOS,
+"""Brings website/index.html up to a release: the version, the download links, the oldest macOS,
 the Updates section, which is rebuilt from CHANGELOG.md (the newest release as the app's notice
 shows it, and the four before it), and, once the DMG is built, its size and checksum.
 
@@ -74,6 +74,8 @@ swaps = [
     (r'(data-live="version">Kuberdev )[^<]*(<)', rf"\g<1>{version}\g<2>", 2),
     (r'(<code class="wrap" data-live="sha256">)[^<]*(</code>)', rf"\g<1>{sha or 'published with the release'}\g<2>", 1),
     (r"<li>macOS [\d.]+ or newer</li>", f"<li>macOS {min_macos.removesuffix('.0')} or newer</li>", 1),
+    (r"releases/download/v\d+\.\d+\.\d+/kuberdev_[\d.]+_(amd64|arm64)\.deb", rf"releases/download/v{version}/kuberdev_{version}_\g<1>.deb", 2),
+    (r"\./kuberdev_[\d.]+_amd64\.deb", f"./kuberdev_{version}_amd64.deb", 2),
 ]
 if size_mb:
     swaps += [

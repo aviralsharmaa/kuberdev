@@ -131,6 +131,10 @@
         each("size-num", function (e) { e.firstChild.textContent = mb; });
         each("version", function (e) { e.textContent = "Kuberdev " + release.tag_name.replace(/^v/, ""); });
         if (/^sha256:[0-9a-f]{64}$/.test(dmg.digest || "")) each("sha256", function (e) { e.textContent = dmg.digest.slice(7); });
+        ["amd64", "arm64"].forEach(function (cpu) {
+          var deb = (release.assets || []).filter(function (a) { return a.name.slice(-cpu.length - 5) === "_" + cpu + ".deb"; })[0];
+          if (deb && /^https:\/\/github\.com\/aviralsharmaa\/kuberdev\/releases\/download\//.test(deb.browser_download_url)) each("deb-" + cpu, function (a) { a.href = deb.browser_download_url; });
+        });
       })
       .catch(function () {});
   }

@@ -10,6 +10,8 @@
 //! about clusters, accounts or the machine. A download is accepted only from this project's own
 //! releases, so a manifest cannot send the app anywhere else. Every command runs without a shell.
 const std = @import("std");
+const builtin = @import("builtin");
+const places = @import("places.zig");
 const process = @import("process.zig");
 
 /// GitHub redirects this to update.txt of the newest release.
@@ -152,8 +154,9 @@ pub fn replaceable(io: std.Io, bundle: []const u8) bool {
     return true;
 }
 
-/// The version of macOS this Mac runs, or null if it cannot be read.
+/// The version of macOS this Mac runs, or null if it cannot be read (or this is not a Mac).
 pub fn macosVersion() ?Version {
+    if (builtin.os.tag != .macos) return null;
     var buf: [32]u8 = undefined;
     var len: usize = buf.len;
     if (std.c.sysctlbyname("kern.osproductversion", &buf, &len, null, 0) != 0) return null;
@@ -183,7 +186,7 @@ pub const InstallError = error{ DownloadFailed, ChecksumMismatch, NotAKuberdevIm
 /// ~/Library/Caches/Kuberdev/Kuberdev-<version>.dmg.
 pub fn cachedImage(buf: []u8, version: []const u8) ?[]const u8 {
     const home = std.c.getenv("HOME") orelse return null;
-    return std.fmt.bufPrint(buf, "{s}/Library/Caches/Kuberdev/Kuberdev-{s}.dmg", .{ std.mem.span(home), version }) catch null;
+    return std.fmt.bufPrint(buf, "{s}/" ++ places.caches ++ "/Kuberdev-{s}.dmg", .{ std.mem.span(home), version }) catch null;
 }
 
 /// Downloads the release's disk image to `dest` and checks its SHA-256. An image already there
@@ -372,7 +375,8 @@ test "versions compare by number, not by text" {
     try std.testing.expect(parseVersion("0.9.1.2") == null);
     try std.testing.expect(parseVersion("v0.9.1") == null);
     try std.testing.expect(newer(parseLoose("14").?, parseLoose("13.6.1").?));
-    try std.testing.expect(macosVersion() != null);
+    // Read on a Mac; elsewhere there is no macOS version.
+    try std.testing.expectEqual(builtin.os.tag == .macos, macosVersion() != null);
 }
 
 test "the app bundle is found from the executable, and a development build has none" {
@@ -382,6 +386,8 @@ test "the app bundle is found from the executable, and a development build has n
 }
 
 test "a disk image is installed over the app, and a bad one leaves the app alone" {
+    // hdiutil and codesign: macOS only, as is installing an update from inside the app.
+    if (builtin.os.tag != .macos) return error.SkipZigTest;
     const gpa = std.testing.allocator;
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});

@@ -1,4 +1,5 @@
 const std = @import("std");
+const places = @import("places.zig");
 const process = @import("process.zig");
 const parser = @import("kube_parser.zig");
 const model = @import("kube_model.zig");
@@ -250,7 +251,7 @@ fn loadContext(gpa: std.mem.Allocator, io: std.Io, requested_context: ?[]const u
     var snapshot = Snapshot.init(gpa);
     if (isCancelled(cancel)) return snapshot;
     const kubectl_location = process.locate(io, .kubectl) orelse {
-        setIssue(&snapshot, "kubectl was not found in standard macOS locations");
+        setIssue(&snapshot, "kubectl was not found in standard " ++ places.system ++ " locations");
         return snapshot;
     };
     snapshot.tool_location = kubectl_location;

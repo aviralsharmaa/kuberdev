@@ -2,6 +2,7 @@
 //! prototype's style over a virtualized `ui.table`), status helpers, filters, ages, and the cache
 //! key every page uses to rebuild derived lists only when (s.gen, filter, namespace) change.
 const std = @import("std");
+const places = @import("../places.zig");
 const ui = @import("myzig").ui;
 const app = @import("../app_state.zig");
 const copy_text = @import("../copy_text.zig");
@@ -240,7 +241,7 @@ pub fn whyNotLinked(buf: []u8, id: []const u8) []const u8 {
     else if (eql(u8, kind, "alb") or eql(u8, kind, "tg") or eql(u8, kind, "cert") or eql(u8, kind, "dns") or eql(u8, kind, "subnet"))
         say(buf, "Nothing in Kubernetes leads to {s}: no Ingress's TargetGroupBinding, rule or load balancer reaches it.", obj)
     else
-        say(buf, "{s} is not in the loaded data. It may be new or just deleted: reload with ⌘R.", obj);
+        say(buf, "{s} is not in the loaded data. It may be new or just deleted: reload with " ++ places.cmd ++ "R.", obj);
     return r;
 }
 

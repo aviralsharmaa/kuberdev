@@ -7,6 +7,8 @@
 //! Console.app shows the folder under Log Reports. Nothing secret is ever logged: no tokens,
 //! no Secret values, no credentials.
 const std = @import("std");
+const builtin = @import("builtin");
+const places = @import("places.zig");
 
 pub const keep = 10;
 
@@ -54,13 +56,9 @@ fn z(buf: []u8, comptime fmt: []const u8, args: anytype) ?[:0]const u8 {
 pub fn start(io: std.Io, version: []const u8) void {
     started_ms = nowMs();
     const home = std.mem.span(std.c.getenv("HOME") orelse return);
-    var b: [1024]u8 = undefined;
-    const logs = z(&b, "{s}/Library/Logs", .{home}) orelse return;
-    _ = std.c.mkdir(logs, 0o755);
-    const d = std.fmt.bufPrint(&dir_buf, "{s}/Library/Logs/Kuberdev", .{home}) catch return;
+    const d = std.fmt.bufPrint(&dir_buf, "{s}/" ++ places.logs, .{home}) catch return;
     dir_len = d.len;
-    var db: [1024]u8 = undefined;
-    _ = std.c.mkdir(z(&db, "{s}", .{d}) orelse return, 0o755);
+    std.Io.Dir.cwd().createDirPath(io, d) catch return;
 
     // Did the last launch end cleanly? Its log ends with SESSION END when it did.
     var cur: [1024]u8 = undefined;
@@ -85,9 +83,7 @@ pub fn start(io: std.Io, version: []const u8) void {
     _ = std.c.dup2(fd, 2);
 
     info("app", "SESSION START · Kuberdev {s} · pid {d} · {s} build", .{ version, std.c.getpid(), @tagName(@import("builtin").mode) });
-    var os_buf: [64]u8 = undefined;
-    var model_buf: [64]u8 = undefined;
-    info("app", "macOS {s} · {s} · {d} CPUs · {d} GB memory", .{ sysctlText("kern.osproductversion", &os_buf), sysctlText("hw.model", &model_buf), sysctlInt("hw.ncpu"), @divTrunc(sysctlInt("hw.memsize"), 1 << 30) });
+    systemLine(io);
     info("app", "log {s}", .{path()});
     envLine("PATH");
     envLine("KUBECONFIG");
@@ -95,7 +91,7 @@ pub fn start(io: std.Io, version: []const u8) void {
     envLine("AWS_REGION");
     if (!previous_clean) {
         warn("app", "the previous launch ended unexpectedly · its log is {s}/kuberdev.1.log", .{d});
-        if (newestCrashReport(io, home)) |report| warn("app", "newest macOS crash report: {s}", .{report});
+        if (builtin.os.tag == .macos) if (newestCrashReport(io, home)) |report| warn("app", "newest macOS crash report: {s}", .{report});
     }
 }
 
@@ -145,26 +141,41 @@ fn newestCrashReport(io: std.Io, home: []const u8) ?[]const u8 {
     return std.fmt.bufPrint(&report_buf, "{s}/{s}", .{ reports, best[0..best_len] }) catch null;
 }
 
+/// "macOS 26.5.2 · Mac15,6 · 11 CPUs · 18 GB memory", or on Linux the distribution's name.
+fn systemLine(io: std.Io) void {
+    const cpus = std.Thread.getCpuCount() catch 0;
+    const gb = (std.process.totalSystemMemory() catch 0) >> 30;
+    if (builtin.os.tag == .macos) {
+        var os_buf: [64]u8 = undefined;
+        var model_buf: [64]u8 = undefined;
+        info("app", "macOS {s} · {s} · {d} CPUs · {d} GB memory", .{ sysctlText("kern.osproductversion", &os_buf), sysctlText("hw.model", &model_buf), cpus, gb });
+    } else {
+        var buf: [4096]u8 = undefined;
+        info("app", "{s} · {s} · {d} CPUs · {d} GB memory", .{ linuxName(io, &buf), @tagName(builtin.cpu.arch), cpus, gb });
+    }
+}
+
+/// PRETTY_NAME from /etc/os-release, such as "Ubuntu 24.04.1 LTS".
+fn linuxName(io: std.Io, buf: []u8) []const u8 {
+    const text = std.Io.Dir.cwd().readFile(io, "/etc/os-release", buf) catch return "Linux";
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |l| if (std.mem.startsWith(u8, l, "PRETTY_NAME=")) return std.mem.trim(u8, l["PRETTY_NAME=".len..], "\"");
+    return "Linux";
+}
+
 fn sysctlText(comptime name: [:0]const u8, buf: []u8) []const u8 {
     var len: usize = buf.len;
     if (std.c.sysctlbyname(name, buf.ptr, &len, null, 0) != 0 or len == 0) return "?";
     return std.mem.sliceTo(buf[0..len], 0);
 }
 
-fn sysctlInt(comptime name: [:0]const u8) i64 {
-    var v: i64 = 0;
-    var len: usize = @sizeOf(i64);
-    if (std.c.sysctlbyname(name, &v, &len, null, 0) != 0) return 0;
-    if (len == 4) return @as(i32, @truncate(v));
-    return v;
-}
-
 /// The largest resident memory this process has had, in MB.
 pub fn peakMemoryMb() i64 {
     var ru: std.c.rusage = undefined;
     if (std.c.getrusage(0, &ru) != 0) return 0;
-    // macOS reports bytes.
-    return @divTrunc(@as(i64, @intCast(ru.maxrss)), 1 << 20);
+    // macOS reports bytes, Linux kilobytes.
+    const bytes: i64 = @as(i64, @intCast(ru.maxrss)) * (if (builtin.os.tag == .macos) 1 else 1024);
+    return @divTrunc(bytes, 1 << 20);
 }
 
 // ---------------------------------------------------------------- lines

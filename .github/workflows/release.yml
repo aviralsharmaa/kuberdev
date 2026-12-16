@@ -1,6 +1,7 @@
 # When a new version reaches main (a merged pull request that ran scripts/bump-version.py), build
-# and test it, publish the GitHub release with the DMG, its checksum and update.txt, and publish
-# the website. Installed copies find the release through update.txt and offer the update.
+# and test it, publish the GitHub release with the DMG, its checksum and update.txt, attach the
+# Linux .deb files, and publish the website. Installed copies find the release through update.txt
+# and offer the update.
 # Any other merge to main does nothing here: the version is already released.
 name: Release
 
@@ -19,6 +20,9 @@ jobs:
   release:
     name: Release
     runs-on: macos-15
+    outputs:
+      new: ${{ steps.version.outputs.new }}
+      version: ${{ steps.version.outputs.version }}
     env:
       NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
       NETLIFY_SITE_ID: 2a70e559-38dd-4506-a730-a0fbd9d07d2f
@@ -85,3 +89,34 @@ jobs:
       - name: Website not published
         if: steps.version.outputs.new == 'true' && env.NETLIFY_AUTH_TOKEN == ''
         run: echo "::notice::No NETLIFY_AUTH_TOKEN secret, so kuberdev.in was not published. It still shows the new release, read from GitHub."
+
+  # The release exists now: build the .deb for both CPUs, install one and use it, attach both.
+  linux:
+    name: Linux packages
+    needs: release
+    if: needs.release.outputs.new == 'true'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Build the .deb for Intel/AMD and ARM
+        run: ./scripts/build-linux.sh amd64 arm64
+        env:
+          KUBERDEV_OUT_DIR: ${{ runner.temp }}/linux
+
+      - name: Install the amd64 one and use it
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb xauth x11-utils
+          sudo apt-get install -y "$RUNNER_TEMP"/linux/kuberdev_*_amd64.deb
+          ./scripts/test-linux.sh "$RUNNER_TEMP/linux-test"
+
+      - name: Attach them to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: gh release upload "v$VERSION" --repo "$GITHUB_REPOSITORY" "$RUNNER_TEMP"/linux/*.deb "$RUNNER_TEMP"/linux/*.deb.sha256
