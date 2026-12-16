@@ -11,7 +11,7 @@
 <meta property="og:url" content="https://kuberdev.in/">
 <meta property="og:site_name" content="Kuberdev">
 <meta property="og:title" content="Kuberdev — Kubernetes and its AWS edge, one hop at a time">
-<meta property="og:description" content="A native macOS and Linux workspace written in Zig. Read-only by default. 2.8 MB.">
+<meta property="og:description" content="A native workspace for macOS and Ubuntu, written in Zig. Read-only by default.">
 <meta property="og:image" content="https://kuberdev.in/assets/og.png">
 <meta property="og:image:width" content="1600">
 <meta property="og:image:height" content="840">
@@ -41,7 +41,8 @@
     <a href="#appearance"><i>06</i> Appearance</a>
     <a href="#safety"><i>07</i> Safety</a>
     <a href="#updates"><i>08</i> Updates</a>
-    <a href="#install"><i>09</i> Install</a>
+    <a href="#platforms"><i>09</i> Mac + Linux</a>
+    <a href="#install"><i>10</i> Install</a>
   </nav>
   <div class="bar-end">
     <div class="seg" role="group" aria-label="Appearance">
@@ -60,14 +61,12 @@
     <h1>Kubernetes and its AWS edge, <span>one hop at a time.</span></h1>
     <p class="lead">A native workspace for macOS and Linux, written in Zig. It reads your cluster, follows every request from namespace to DNS, and points at the hop that is broken.</p>
     <div class="cta">
-      <a class="btn primary" data-live="dmg" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.13.2/Kuberdev-0.13.2.dmg">Download for Mac <small data-live="size">2.8 MB</small></a>
-      <a class="btn" href="#linux">Linux .deb</a>
-      <a class="btn" href="#install">How to install</a>
+      <a class="btn primary" data-os="mac" data-live="dmg" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.13.2/Kuberdev-0.13.2.dmg">Download for Mac <small data-live="size">5.6 MB</small></a>
+      <a class="btn" data-os="linux" data-live="deb-amd64" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.13.2/kuberdev_0.13.2_amd64.deb">Download for Linux <small data-cpu>amd64 .deb</small></a>
     </div>
     <ul class="facts">
-      <li>macOS 13 or newer</li>
-      <li>Ubuntu 22.04 and 24.04</li>
-      <li>Apple silicon and Intel</li>
+      <li>macOS 13 or newer · Apple silicon and Intel</li>
+      <li>Ubuntu 22.04 and 24.04 · x86 and ARM</li>
       <li>Read-only by default</li>
       <li>No Electron, no web view</li>
     </ul>
@@ -83,7 +82,7 @@
 <section class="kpis" aria-label="Kuberdev in numbers">
   <div><p class="label">Hops traced</p><p class="num">10</p><p class="note">namespace to DNS</p></div>
   <div><p class="label">Frame time</p><p class="num">1<small>ms</small></p><p class="note">about, per frame of a 5,000-object chain</p></div>
-  <div><p class="label">Download</p><p class="num" data-live="size-num">2.8<small>MB</small></p><p class="note">one DMG, nothing else to install</p></div>
+  <div><p class="label">Systems</p><p class="num">2</p><p class="note">macOS and Ubuntu, x86 and ARM</p></div>
   <div><p class="label">Secret values read</p><p class="num">0</p><p class="note">names, types and key counts only</p></div>
 </section>
 
@@ -227,7 +226,7 @@
   <div class="cards">
     <article><p class="label">Read-only</p><h3>Nothing changes unless you say so</h3><p>Everything Kuberdev loads on its own is a <code>kubectl get</code> or an <code>aws describe</code>. A command that would change the cluster asks first.</p></article>
     <article><p class="label">Secrets</p><h3>Values never leave the cluster</h3><p>Secrets and ConfigMaps are read as the API server's own table: name, type, key count and age. Their contents are never downloaded.</p></article>
-    <article><p class="label">Credentials</p><h3>Your tools, your sign-in</h3><p>It uses the <code>kubectl</code> and AWS CLI already on your Mac. It keeps kubeconfig paths and context names only: no tokens, certificates or access keys. A Slack webhook or SigNoz key stays in a file only you can read.</p></article>
+    <article><p class="label">Credentials</p><h3>Your tools, your sign-in</h3><p>It uses the <code>kubectl</code> and AWS CLI already on your computer. It keeps kubeconfig paths and context names only: no tokens, certificates or access keys. A Slack webhook or SigNoz key stays in a file only you can read.</p></article>
     <article><p class="label">Logs</p><h3>A session log you can read</h3><p>Every launch writes load timings, page timings and any crash trace to <code>~/Library/Logs/Kuberdev</code>. No tokens, Secret values, webhooks or keys go into it.</p></article>
   </div>
 </section>
@@ -236,7 +235,7 @@
   <header class="sec">
     <p class="crumb">08 / <em>Updates</em></p>
     <h2>New versions come to you</h2>
-    <p>Kuberdev checks for a new release when it starts and every six hours. A new version downloads in the background, a notification says it is ready and shows what changed, and installing takes a few seconds: the app is replaced where it is and starts again.</p>
+    <p>Kuberdev checks for a new release when it starts and every six hours. On a Mac a new version downloads in the background, a notification says it is ready and shows what changed, and installing takes a few seconds: the app is replaced where it is and starts again. On Ubuntu the notice shows what changed and opens the release page with the new .deb.</p>
   </header>
   <div class="updates">
     <!-- changelog:start -->
@@ -319,21 +318,77 @@
   </div>
   <ul class="points three">
     <li><b>Checked before it is installed.</b> The download must match its SHA-256 and pass the signature check. If it does not, the installed app is left as it was.</li>
-    <li><b>Only GitHub is asked.</b> The request carries the app's version and nothing about your clusters, accounts or Mac.</li>
+    <li><b>Only GitHub is asked.</b> The request carries the app's version and nothing about your clusters, accounts or computer.</li>
     <li><b>Yours to switch off.</b> Settings has a switch for automatic updates and a button to check now. Nothing is installed until you say so.</li>
   </ul>
 </section>
 
+<section class="feature" id="platforms">
+  <header class="sec">
+    <p class="crumb">09 / <em>Mac and Linux</em></p>
+    <h2>The same app on both</h2>
+    <p>One Zig codebase, drawn natively on each: an AppKit window with Metal on macOS, a GTK 3 window on Ubuntu. The chain, the AWS edge, the terminal and the plugins work the same on both.</p>
+  </header>
+  <div class="platforms">
+    <article class="platform">
+      <figure class="window">
+        <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+        <img src="assets/shots/overview-dark.png" width="2960" height="1840" loading="lazy" alt="Kuberdev on macOS: the Overview of the demo cluster prod-use1, with its node, pod and target-group counts and the failing signals.">
+      </figure>
+      <div class="platform-body">
+        <p class="label">macOS</p>
+        <dl class="specs">
+          <div><dt>System</dt><dd>macOS 13 Ventura or newer</dd></div>
+          <div><dt>Chips</dt><dd>Apple silicon and Intel, one universal app</dd></div>
+          <div><dt>Package</dt><dd>DMG, drag onto Applications</dd></div>
+          <div><dt>Updates</dt><dd>Installs itself when you choose to</dd></div>
+          <div><dt>Keys</dt><dd><kbd>⌘K</kbd> search, <kbd>⌘1</kbd>… pages</dd></div>
+        </dl>
+        <div class="cta">
+          <a class="btn primary" data-live="dmg" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.13.2/Kuberdev-0.13.2.dmg">Download for Mac <small data-live="size">5.6 MB</small></a>
+          <a class="btn" href="#mac" data-pick="mac">Install steps</a>
+        </div>
+      </div>
+    </article>
+    <article class="platform">
+      <figure class="window gtk">
+        <span class="gtk-bar" aria-hidden="true">Kuberdev<i></i></span>
+        <img src="assets/shots/linux-overview.png" width="2960" height="1840" loading="lazy" alt="Kuberdev on Ubuntu: the same Overview of the demo cluster in a GTK window, with Ctrl+K in the search box.">
+      </figure>
+      <div class="platform-body">
+        <p class="label">Linux</p>
+        <dl class="specs">
+          <div><dt>System</dt><dd>Ubuntu 22.04 LTS and 24.04 LTS</dd></div>
+          <div><dt>CPUs</dt><dd>Intel and AMD (amd64), ARM (arm64)</dd></div>
+          <div><dt>Package</dt><dd>.deb, installed with apt</dd></div>
+          <div><dt>Updates</dt><dd>The notice opens the release page</dd></div>
+          <div><dt>Keys</dt><dd><kbd>Ctrl+K</kbd> search, <kbd>Ctrl+1</kbd>… pages</dd></div>
+        </dl>
+        <div class="cta">
+          <a class="btn primary" data-live="deb-amd64" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.13.2/kuberdev_0.13.2_amd64.deb">amd64 .deb</a>
+          <a class="btn" data-live="deb-arm64" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.13.2/kuberdev_0.13.2_arm64.deb">arm64 .deb</a>
+          <a class="btn" href="#linux" data-pick="linux">Install steps</a>
+        </div>
+      </div>
+    </article>
+  </div>
+</section>
+
 <section class="feature" id="install">
   <header class="sec">
-    <p class="crumb">09 / <em>Install</em></p>
+    <p class="crumb">10 / <em>Install</em></p>
     <h2>Three steps</h2>
   </header>
+  <div class="seg os-tabs" role="tablist" aria-label="System">
+    <button type="button" role="tab" id="tab-mac" aria-controls="mac" aria-selected="true">macOS</button>
+    <button type="button" role="tab" id="tab-linux" aria-controls="linux" aria-selected="false">Ubuntu</button>
+  </div>
+  <div class="os-panel" id="mac" role="tabpanel" aria-labelledby="tab-mac">
   <ol class="steps">
     <li>
       <h3>Download and drag</h3>
       <p>Open the DMG and drag Kuberdev onto Applications.</p>
-      <a class="btn primary" data-live="dmg" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.13.2/Kuberdev-0.13.2.dmg"><span data-live="dmg-name">Kuberdev-0.13.2.dmg</span> <small data-live="size">2.8 MB</small></a>
+      <a class="btn primary" data-live="dmg" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.13.2/Kuberdev-0.13.2.dmg"><span data-live="dmg-name">Kuberdev-0.13.2.dmg</span> <small data-live="size">5.6 MB</small></a>
       <p class="muted">SHA-256 <code class="wrap" data-live="sha256">published with the release</code></p>
     </li>
     <li>
@@ -346,23 +401,35 @@
       <p>It finds <code>kubectl</code> with your kubeconfig and AWS CLI v2 with your signed-in profile. Metrics Server is needed for live CPU and memory. From here on, new versions install from inside the app.</p>
     </li>
   </ol>
-  <div class="source" id="linux">
-    <div>
-      <p class="label">On Ubuntu 22.04 or 24.04 · .deb</p>
+  </div>
+  <div class="os-panel" id="linux" role="tabpanel" aria-labelledby="tab-linux">
+  <ol class="steps">
+    <li>
+      <h3>Download the .deb</h3>
+      <p>Pick the one for your computer's CPU. <code>dpkg --print-architecture</code> prints which: amd64 or arm64.</p>
       <div class="cta">
-        <a class="btn primary" data-live="deb-amd64" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.13.2/kuberdev_0.13.2_amd64.deb">Intel and AMD · amd64</a>
-        <a class="btn" data-live="deb-arm64" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.13.2/kuberdev_0.13.2_arm64.deb">ARM · arm64</a>
+        <a class="btn primary" data-live="deb-amd64" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.13.2/kuberdev_0.13.2_amd64.deb">kuberdev_0.13.2_amd64.deb</a>
+        <a class="btn" data-live="deb-arm64" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.13.2/kuberdev_0.13.2_arm64.deb">arm64</a>
       </div>
+      <p class="muted">Each file has its SHA-256 beside it on the <a href="https://github.com/aviralsharmaa/kuberdev/releases/latest">release page</a>.</p>
+    </li>
+    <li>
+      <h3>Install it with apt</h3>
+      <p>On Ubuntu 22.04 or 24.04. apt brings GTK 3 with it, if the computer does not have it yet.</p>
       <div class="cmd"><code>sudo apt install ./kuberdev_0.13.2_amd64.deb</code><button type="button" data-copy="sudo apt install ./kuberdev_0.13.2_amd64.deb">Copy</button></div>
-    </div>
-    <p class="muted">Then open Kuberdev from the app grid, or run <code>kuberdev</code>. It uses the <code>kubectl</code> and AWS CLI on the computer, as it does on a Mac. When a new version is out, it says so and opens the release page.</p>
+    </li>
+    <li>
+      <h3>Open Kuberdev</h3>
+      <p>From the app grid, or run <code>kuberdev</code>. It finds <code>kubectl</code> and AWS CLI v2 from apt, snap or <code>~/bin</code>, with your kubeconfig and signed-in profile. When a new version is out, it says so and opens the release page.</p>
+    </li>
+  </ol>
   </div>
   <div class="source">
     <div>
       <p class="label">Build from source · Zig 0.17.1</p>
       <div class="cmd"><code>git clone https://github.com/aviralsharmaa/kuberdev &amp;&amp; cd kuberdev &amp;&amp; zig build run</code><button type="button" data-copy="git clone https://github.com/aviralsharmaa/kuberdev &amp;&amp; cd kuberdev &amp;&amp; zig build run">Copy</button></div>
     </div>
-    <p class="muted">One app for Apple silicon and Intel Macs. The pictures on this page show a made-up demo cluster, never a real one.</p>
+    <p class="muted">One universal app for Apple silicon and Intel Macs, and one .deb per CPU for Ubuntu. The pictures on this page show a made-up demo cluster, never a real one.</p>
   </div>
 </section>
 

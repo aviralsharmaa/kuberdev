@@ -1,5 +1,6 @@
 // Kuberdev site: appearance switch, the working model of the chain, the dark/light
-// comparison, the icon picker, the copy buttons and the newest release. No dependencies.
+// comparison, the icon picker, the visitor's system, the install tabs, the copy buttons and the
+// newest release. No dependencies.
 (function () {
   "use strict";
   var root = document.documentElement;
@@ -115,6 +116,58 @@
     grid.append(b);
   });
 
+  // ---- the visitor's system: on Linux the Linux download leads, and an ARM computer gets the
+  // arm64 package. Anything else keeps the page as written, with the Mac first.
+  var ua = navigator.userAgent || "";
+  var onLinux = /Linux/.test(ua) && !/Android/.test(ua);
+  if (onLinux) {
+    var mac = document.querySelector('.hero [data-os="mac"]'), linux = document.querySelector('.hero [data-os="linux"]');
+    if (mac && linux) {
+      mac.classList.remove("primary");
+      linux.classList.add("primary");
+      mac.parentNode.insertBefore(linux, mac);
+      if (/aarch64|arm64|armv8/i.test(ua)) {
+        linux.dataset.live = "deb-arm64";
+        linux.href = linux.href.replace(/_amd64\.deb$/, "_arm64.deb");
+        linux.querySelector("[data-cpu]").textContent = "arm64 .deb";
+        document.querySelectorAll("#linux .cmd").forEach(function (c) {
+          var code = c.querySelector("code"), copy = c.querySelector("[data-copy]");
+          code.textContent = code.textContent.replace("_amd64.deb", "_arm64.deb");
+          copy.dataset.copy = copy.dataset.copy.replace("_amd64.deb", "_arm64.deb");
+        });
+      }
+    }
+  }
+
+  // ---- install tabs, one per system: the visitor's own first, or the one a link names
+  var tabs = document.querySelectorAll('[role="tab"]');
+  function pick(id, focus) {
+    tabs.forEach(function (t) {
+      var on = t.getAttribute("aria-controls") === id;
+      t.setAttribute("aria-selected", String(on));
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
+      if (on && focus) t.focus();
+    });
+  }
+  if (tabs.length) {
+    tabs.forEach(function (t, i) {
+      t.addEventListener("click", function () { pick(t.getAttribute("aria-controls")); });
+      t.addEventListener("keydown", function (e) {
+        if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+        var next = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+        pick(next.getAttribute("aria-controls"), true);
+      });
+    });
+    var fromLink = function () { var h = location.hash.slice(1); if (h === "mac" || h === "linux") { pick(h); return true; } return false; };
+    if (!fromLink()) pick(onLinux ? "linux" : "mac");
+    window.addEventListener("hashchange", fromLink);
+    // A link to a tab that is already named in the address still has to show it.
+    document.querySelectorAll("[data-pick]").forEach(function (a) {
+      a.addEventListener("click", function () { pick(a.dataset.pick); });
+    });
+  }
+
   // ---- the newest release, from GitHub: the page is right the moment a release is out, before
   // the site itself is published again. Without an answer the page keeps what it was built with.
   if (window.fetch && document.querySelector("[data-live]")) {
@@ -128,7 +181,6 @@
         each("dmg", function (a) { a.href = dmg.browser_download_url; });
         each("dmg-name", function (e) { e.textContent = dmg.name; });
         each("size", function (e) { e.textContent = mb + " MB"; });
-        each("size-num", function (e) { e.firstChild.textContent = mb; });
         each("version", function (e) { e.textContent = "Kuberdev " + release.tag_name.replace(/^v/, ""); });
         if (/^sha256:[0-9a-f]{64}$/.test(dmg.digest || "")) each("sha256", function (e) { e.textContent = dmg.digest.slice(7); });
         ["amd64", "arm64"].forEach(function (cpu) {
