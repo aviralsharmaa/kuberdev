@@ -2,6 +2,7 @@
 //! The pictures are drawn by resources/logos/make.py: `small` (128 px) is shown in the rail
 //! and in Settings, `dock` (512 px, with the Dock's margin) becomes the running app's icon.
 const std = @import("std");
+const builtin = @import("builtin");
 const objc = @import("myzig").objc;
 
 pub const Logo = struct { slug: []const u8, name: []const u8, small: []const u8, dock: []const u8 };
@@ -34,7 +35,9 @@ pub fn find(slug: []const u8) ?usize {
 
 /// Makes `all[i]` the Dock icon of the running app. Main thread only. macOS shows this
 /// while the app runs; Finder, and the Dock once the app has quit, show the bundle's icon.
+/// On Linux the launcher shows the icon of the desktop entry, so nothing changes there.
 pub fn showInDock(i: usize) void {
+    if (builtin.os.tag != .macos) return;
     const bytes = all[i].dock;
     const data = objc.msg(objc.Object, objc.class("NSData"), "dataWithBytes:length:", .{ bytes.ptr, @as(objc.NSUInteger, bytes.len) });
     const image = objc.msg(?objc.Object, objc.alloc("NSImage"), "initWithData:", .{data}) orelse return;

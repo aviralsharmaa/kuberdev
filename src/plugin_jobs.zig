@@ -5,6 +5,7 @@
 //! and the API key are in a 0600 file under $TMPDIR (private to this user on macOS), never in
 //! curl's arguments, and the files are removed once curl is done.
 const std = @import("std");
+const places = @import("places.zig");
 const ui = @import("myzig").ui;
 const mainthread = @import("mainthread");
 const plugins = @import("plugins.zig");
@@ -59,7 +60,7 @@ const alert_gap_ms = 60 * 1000;
 
 fn path(buf: []u8) ?[]const u8 {
     const home = std.c.getenv("HOME") orelse return null;
-    return std.fmt.bufPrint(buf, "{s}/Library/Application Support/Kuberdev/plugins.tsv", .{std.mem.span(home)}) catch null;
+    return std.fmt.bufPrint(buf, "{s}/" ++ places.support ++ "/plugins.tsv", .{std.mem.span(home)}) catch null;
 }
 
 pub fn load(s: *app.State) void {
@@ -271,7 +272,7 @@ pub fn openUrl(s: *app.State, url: []const u8) void {
 
 fn openThread(s: *app.State, url: []u8) void {
     defer s.gpa.free(url);
-    var r = process.runWithTimeout(s.gpa, s.io, "/usr/bin/open", &.{url}, 10) catch |e| {
+    var r = process.runWithTimeout(s.gpa, s.io, places.opener, &.{url}, 10) catch |e| {
         log.warn("plugins", "could not open a SigNoz link: {s}", .{@errorName(e)});
         return;
     };

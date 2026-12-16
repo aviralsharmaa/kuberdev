@@ -4,7 +4,7 @@
 
 **Website:** [kuberdev.in](https://kuberdev.in) · **Download:** [latest release](https://github.com/aviralsharmaa/kuberdev/releases/latest)
 
-Kuberdev is a native macOS workspace for Kubernetes and its connected AWS infrastructure. It is written entirely in Zig 0.17.1 and uses an AppKit window, Metal rendering, native controls, and a native PTY.
+Kuberdev is a native workspace for Kubernetes and its connected AWS infrastructure, on macOS and on Ubuntu 22.04 and 24.04. It is written entirely in Zig 0.17.1 and uses native controls and a native PTY: on a Mac an AppKit window with Metal rendering, on Linux a GTK 3 window.
 
 ## Screenshots
 
@@ -54,7 +54,7 @@ The application and repository contain no Swift, SwiftUI, Electron, React, HTML,
 - Mandatory Kubernetes-to-AWS topology: a chain from namespace to the internet edge that opens one hop at a time, with issue paths, an inspector, a table fallback, and bounded multi-cluster comparison
 - Kubernetes Ingress-to-AWS load-balancer deployment links
 - Issues that quote Kubernetes and AWS exactly: the reason and container, the exit code and what it means, the message, recent warning events, and each unhealthy target's health-check reason. Where the chain stops, the card says why
-- Resizable bottom PTY terminal with multiple tabs, terminal-native Tab completion, stop/clear controls, mutation confirmation, and a protected `sudo` launcher using the macOS administrator prompt
+- Resizable bottom PTY terminal with multiple tabs, terminal-native Tab completion, stop/clear controls, and mutation confirmation; `sudo` does not run in it
 - Finder-safe discovery of Homebrew, user, application-managed, Docker, OrbStack, Rancher Desktop, MacPorts, and system tool locations
 - Ten app icons to choose from in Settings, each joining Lord Kuber, the developer, and the cluster; the Gada prompt is the default
 - A session log for every launch, with page timings and crash traces and no tokens, Secret values, or credentials
@@ -111,6 +111,7 @@ The webhook, address and key stay in `~/Library/Application Support/Kuberdev/plu
 ## Requirements
 
 - A Mac with Apple silicon or an Intel processor, running macOS 13 (Ventura) or newer. Zig and the bundled terminal library both need macOS 13, so older versions cannot open the app.
+- Or Ubuntu 22.04 or 24.04 with a desktop, on Intel/AMD (amd64) or ARM (arm64). The `.deb` brings GTK 3 with it.
 - Zig 0.17.1 for source builds
 - `kubectl` and a kubeconfig for Kubernetes inventory (the setup guide helps create or add one)
 - Metrics Server for live CPU and memory values
@@ -154,6 +155,30 @@ The app is built twice, for Apple silicon and for Intel, and the two are joined 
 app. The Intel build uses myzig with the patch in `vendor/patches/` (Intel Macs need a different
 Objective-C call for methods that return a large struct); `scripts/build-app.sh` applies it.
 
+## Linux
+
+Each release carries `kuberdev_<version>_amd64.deb` and `kuberdev_<version>_arm64.deb` for Ubuntu
+22.04 and 24.04:
+
+```bash
+sudo apt install ./kuberdev_<version>_amd64.deb
+```
+
+Kuberdev then opens from the app grid, or as `kuberdev`. It keeps its settings in
+`~/.config/kuberdev` and its log in `~/.local/state/kuberdev/kuberdev.log`. When a new version is
+out it says so and opens the release page; install the new `.deb` the same way.
+
+To build the packages (needs `dpkg-deb`, so run it on Debian or Ubuntu) and try one:
+
+```bash
+./scripts/build-linux.sh            # dist/linux/kuberdev_<version>_{amd64,arm64}.deb
+sudo apt install ./dist/linux/kuberdev_*_amd64.deb
+./scripts/test-linux.sh             # uses it against the demo cluster on a virtual display
+```
+
+The app is built against glibc 2.35, Ubuntu 22.04's, so 24.04 runs the same file. GTK 3 is loaded
+when the app starts, so the binary links nothing but libc.
+
 ## Release
 
 Changes reach `main` through pull requests only, and releases are published from `main` by CI.
@@ -161,11 +186,13 @@ Changes reach `main` through pull requests only, and releases are published from
 
 1. Each pull request adds a line to `changes/` for what people will notice.
 2. CI (`.github/workflows/ci.yml`) builds, runs the four test suites, builds the DMG as a release
-   would, and checks the changelog line.
+   would, and checks the changelog line. On Ubuntu 22.04 and 24.04, for both CPUs, it runs the
+   same tests, builds the `.deb`, installs it with apt and uses it (`scripts/test-linux.sh`).
 3. A release is a pull request with the output of `scripts/bump-version.py X.Y.Z`. Merging it runs
    `.github/workflows/release.yml`, which tests, builds the DMG with `scripts/build-release.sh`,
    and publishes the GitHub release with the DMG, its checksum, `update.txt` and notes taken from
    `CHANGELOG.md`, then the website. Installed copies learn about the release from `update.txt`.
+   A Linux job then builds both `.deb` files, installs and uses one, and attaches them.
 
 The default package is ad-hoc signed for local use. Public distribution requires a Developer ID Application certificate and Apple notarization credentials:
 

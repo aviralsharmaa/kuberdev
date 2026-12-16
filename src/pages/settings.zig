@@ -3,6 +3,7 @@
 //! Environment: the tools Kuberdev found, the AWS profile, what it may change, and the logs.
 //! Plugins: Slack and SigNoz (plugins_page.zig).
 const std = @import("std");
+const places = @import("../places.zig");
 const ui = @import("myzig").ui;
 const app = @import("../app_state.zig");
 const th = @import("../ui_theme.zig");
@@ -22,7 +23,7 @@ pub fn draw(s: *app.State, c: *ui.Context) void {
     {
         var hr = cm.headerRow(c);
         defer hr.end();
-        th.pageHeader(c, "Settings / ", app.settings_labels[@intFromEnum(tab)], "Settings", c.print("Kuberdev {s} · kept on this Mac", .{s.version}), pg.w);
+        th.pageHeader(c, "Settings / ", app.settings_labels[@intFromEnum(tab)], "Settings", c.print("Kuberdev {s} · kept on " ++ places.this_machine, .{s.version}), pg.w);
     }
     {
         var tabs = ui.div(c).row().wFull().gap(6).pb(18).itemsCenter();
@@ -86,7 +87,7 @@ fn general(s: *app.State, c: *ui.Context) void {
                 defer head.end();
                 var left = ui.div(c).column().gap(4);
                 ui.text(c, "App icon", .{ .size = 13, .color = th.bone });
-                ui.text(c, "In the rail and the Dock. Kept for the next launch.", .{ .size = 11, .mono = true, .color = th.bone4 });
+                ui.text(c, places.icon_shown ++ " Kept for the next launch.", .{ .size = 11, .mono = true, .color = th.bone4 });
                 left.end();
                 th.mono(c, logos.all[s.icon].name, 11, th.sig);
             }
@@ -129,7 +130,7 @@ fn general(s: *app.State, c: *ui.Context) void {
         var box = card(c, "Getting started");
         defer box.end();
         {
-            var r = row(c, "Setup guide", "Checks this Mac, then kubeconfig files, Teleport, EKS, GKE or AKS, and a tour.");
+            var r = row(c, "Setup guide", "Checks " ++ places.this_machine ++ ", then kubeconfig files, Teleport, EKS, GKE or AKS, and a tour.");
             defer r.end();
             if (th.button(c, "Open", false)) s.openSetup(.welcome);
         }
@@ -146,17 +147,17 @@ fn general(s: *app.State, c: *ui.Context) void {
 const ToolInfo = struct { t: process.Tool, name: []const u8, why: []const u8, install: []const u8, required: bool = false };
 
 const tools = [_]ToolInfo{
-    .{ .t = .kubectl, .name = "kubectl", .why = "Reads every cluster.", .install = "brew install kubectl", .required = true },
-    .{ .t = .aws, .name = "AWS CLI", .why = "Load balancers, target groups, certificates, subnets, Route 53, and EKS sign-in.", .install = "brew install awscli" },
-    .{ .t = .tsh, .name = "Teleport tsh", .why = "Clusters reached through Teleport.", .install = "brew install teleport" },
-    .{ .t = .gcloud, .name = "gcloud", .why = "GKE clusters.", .install = "brew install --cask google-cloud-sdk" },
-    .{ .t = .az, .name = "Azure CLI", .why = "AKS clusters.", .install = "brew install azure-cli" },
+    .{ .t = .kubectl, .name = "kubectl", .why = "Reads every cluster.", .install = places.install.kubectl, .required = true },
+    .{ .t = .aws, .name = "AWS CLI", .why = "Load balancers, target groups, certificates, subnets, Route 53, and EKS sign-in.", .install = places.install.aws },
+    .{ .t = .tsh, .name = "Teleport tsh", .why = "Clusters reached through Teleport.", .install = places.install.tsh },
+    .{ .t = .gcloud, .name = "gcloud", .why = "GKE clusters.", .install = places.install.gcloud },
+    .{ .t = .az, .name = "Azure CLI", .why = "AKS clusters.", .install = places.install.az },
 };
 
 fn environment(s: *app.State, c: *ui.Context) void {
     if (s.setup.arena == null or s.setup.at_gen != s.gen) s.refreshSetup();
     {
-        var box = card(c, "Tools on this Mac");
+        var box = card(c, "Tools on " ++ places.this_machine);
         defer box.end();
         for (tools) |x| {
             const where = s.tool(x.t);
@@ -201,7 +202,7 @@ fn environment(s: *app.State, c: *ui.Context) void {
         {
             var r = row(c, "Session log", log.path());
             defer r.end();
-            if (th.button(c, "Open in Finder", false)) s.openLogs();
+            if (th.button(c, "Open in " ++ places.file_manager, false)) s.openLogs();
         }
         {
             var r = row(c, "What is written", "Pages opened, loads and their timings, errors, and commands sent from a Run or Type button. Never tokens, Secret values or credentials, and never what you type in the terminal yourself.");

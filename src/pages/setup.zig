@@ -4,6 +4,7 @@
 //! and a tour of the sections. Commands are typed into the terminal below, never run: the
 //! person presses Return.
 const std = @import("std");
+const places = @import("../places.zig");
 const ui = @import("myzig").ui;
 const app = @import("../app_state.zig");
 const th = @import("../ui_theme.zig");
@@ -12,7 +13,7 @@ const kubeconfigs = @import("../kubeconfigs.zig");
 const cm = @import("common.zig");
 
 const steps = [_]struct { step: app.SetupStep, name: []const u8, sub: []const u8 }{
-    .{ .step = .welcome, .name = "Check this Mac", .sub = "kubectl, kubeconfig, tools" },
+    .{ .step = .welcome, .name = "Check " ++ places.this_machine, .sub = "kubectl, kubeconfig, tools" },
     .{ .step = .kubeconfig, .name = "Kubeconfig files", .sub = "which files kubectl reads" },
     .{ .step = .teleport, .name = "Teleport", .sub = "sign in with tsh" },
     .{ .step = .create, .name = "Create a kubeconfig", .sub = "EKS, GKE, AKS or by hand" },
@@ -85,11 +86,11 @@ fn footer(s: *app.State, c: *ui.Context, at: usize) void {
 // ---------------------------------------------------------------- 01 Check this Mac
 
 fn welcome(s: *app.State, c: *ui.Context) void {
-    th.note(c, "Read-only", "Kuberdev reads your clusters with kubectl and the AWS CLI on this Mac, signed in as you. It changes nothing unless you type a command and confirm it, and it never copies tokens, keys or certificates.");
-    th.h2(c, "What this Mac has");
+    th.note(c, "Read-only", "Kuberdev reads your clusters with kubectl and the AWS CLI on " ++ places.this_machine ++ ", signed in as you. It changes nothing unless you type a command and confirm it, and it never copies tokens, keys or certificates.");
+    th.h2(c, "What " ++ places.this_machine ++ " has");
     const kubectl = s.tool(.kubectl);
     _ = check(c, if (kubectl != null) .ok else .crit, "kubectl", kubectl orelse "Not found. Kuberdev reads clusters through it.", null);
-    if (kubectl == null) installHint(s, c, "brew install kubectl");
+    if (kubectl == null) installHint(s, c, places.install.kubectl);
 
     var files: usize = 0;
     var contexts: usize = 0;
@@ -120,7 +121,7 @@ fn welcome(s: *app.State, c: *ui.Context) void {
         _ = check(c, .ok, "AWS CLI", c.print("{s} · load balancers, target groups, certificates, Route 53", .{p}), null);
     } else {
         _ = check(c, .unk, "AWS CLI", "Not found. Needed for the AWS pages and for EKS sign-in.", null);
-        installHint(s, c, "brew install awscli");
+        installHint(s, c, places.install.aws);
     }
     if (check(c, if (s.tool(.tsh) != null) .ok else .unk, "Teleport tsh", s.tool(.tsh) orelse "Not found. Only needed if you reach clusters through Teleport.", "Steps")) s.setup.step = .teleport;
     _ = check(c, if (s.tool(.gcloud) != null) .ok else .unk, "gcloud", s.tool(.gcloud) orelse "Not found. Only needed for GKE clusters.", null);
@@ -444,9 +445,9 @@ const sections = [_]Section{
     .{ .key = "03", .name = "Chain", .what = "Namespace → workload → pod → Service → Ingress → target group → load balancer → Route 53. Failing hops are red; each card says what Kubernetes says, and where the chain stops, why.", .open = .topology },
     .{ .key = "03", .name = "Compare clusters", .what = "What differs between two contexts: versions, workloads and their images.", .open = .topology, .compare = true },
     .{ .key = "04", .name = "AWS", .what = "Load balancers, target groups, certificates, subnets and Route 53 for your AWS profile and region.", .open = .aws },
-    .{ .key = "⌘,", .name = "Settings", .what = "Clusters and their kubeconfig files, the tools Kuberdev found, updates and logs, and plugins for Slack and SigNoz. ⌘1 to ⌘9 switch context.", .open = .settings },
-    .{ .key = "⌘J", .name = "Terminal", .what = "A shell whose kubectl is tied to the current context. Commands that change something ask first." },
-    .{ .key = "⌘K", .name = "Search", .what = "Find any object, AWS resource or page. ⌘R reloads the cluster, ⇧⌘R AWS, ⌘, opens Settings." },
+    .{ .key = places.cmd ++ ",", .name = "Settings", .what = "Clusters and their kubeconfig files, the tools Kuberdev found, updates and logs, and plugins for Slack and SigNoz. " ++ places.cmd ++ "1 to " ++ places.cmd ++ "9 switch context.", .open = .settings },
+    .{ .key = places.cmd ++ "J", .name = "Terminal", .what = "A shell whose kubectl is tied to the current context. Commands that change something ask first." },
+    .{ .key = places.cmd ++ "K", .name = "Search", .what = "Find any object, AWS resource or page. " ++ places.cmd ++ "R reloads the cluster, " ++ places.shift_cmd ++ "R AWS, " ++ places.cmd ++ ", opens Settings." },
 };
 
 fn tour(s: *app.State, c: *ui.Context) void {

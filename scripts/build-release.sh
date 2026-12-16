@@ -16,6 +16,8 @@
 #
 #   gh release create v<version> --title "Kuberdev <version>" --notes-file release-notes.md \
 #     Kuberdev-<version>.dmg Kuberdev-<version>.dmg.sha256 update.txt
+#
+# The Linux packages come from scripts/build-linux.sh and are attached to the same release.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -67,11 +69,15 @@ printf '%s  %s\n' "$SHA" "$DMG_NAME" > "$OUT_DIR/$DMG_NAME.sha256"
   printf '`%s` · Apple silicon and Intel, macOS %s or newer · %s MB\n\n' "$DMG_NAME" "$MIN_MACOS" "$SIZE_MB"
   printf 'SHA-256 `%s`\n\n' "$SHA"
   printf 'Have Kuberdev 0.10 or newer? It offers this update by itself: choose **Install and restart**.\n\n'
+  printf '### Linux\n\n'
+  printf 'Ubuntu 22.04 and 24.04: `kuberdev_%s_amd64.deb` for Intel and AMD, `kuberdev_%s_arm64.deb` for ARM, each with its SHA-256 beside it.\n\n' "$VERSION" "$VERSION"
+  printf '```\nsudo apt install ./kuberdev_%s_amd64.deb\n```\n\n' "$VERSION"
+  printf 'Then open **Kuberdev** from the app grid, or run `kuberdev`. When a newer version is out, Kuberdev says so and opens its release page.\n\n'
   printf '## How updates work\n\n'
   printf -- '- Kuberdev asks github.com for the newest release when it starts and every six hours. The request carries the app version and nothing about your clusters, accounts or Mac.\n'
   printf -- '- A download is accepted only from this repository, and is installed only if its SHA-256 and the app signature check out. Otherwise the installed app is left as it was.\n'
   printf -- '- The automatic check can be switched off in Settings.\n\n'
-  printf '## First install\n\n'
+  printf '## First install on a Mac\n\n'
   printf '1. Open the DMG and drag **Kuberdev** onto **Applications**.\n'
   printf '2. This build is not notarized by Apple, so macOS refuses the first launch. Open **System Settings → Privacy & Security** and choose **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/Kuberdev.app`.\n'
   printf '3. Kuberdev uses the `kubectl` and AWS CLI v2 already on your Mac.\n\n'

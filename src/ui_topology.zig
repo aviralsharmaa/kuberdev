@@ -5,6 +5,7 @@
 //! rotated boxes, and everything off screen is skipped.
 //! Contract: design-options/futuristic-ui/topology.js and NOTES.md.
 const std = @import("std");
+const places = @import("places.zig");
 const myzig = @import("myzig");
 const ui = myzig.ui;
 const th = @import("ui_theme.zig");
@@ -1414,7 +1415,7 @@ fn issuesHud(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
     {
         var hint = ui.div(c).column().wFull().px(14).py(9);
         defer hint.end();
-        ui.text(c, "+ opens the next hop, − closes it. Double-click opens the route to the edge. Drag to move, ⌘-scroll or pinch to zoom, F fits, Esc clears.", .{ .size = 10, .mono = true, .color = th.bone4, .wrap = true });
+        ui.text(c, "+ opens the next hop, − closes it. Double-click opens the route to the edge. Drag to move, " ++ places.cmd_name ++ "-scroll or pinch to zoom, F fits, Esc clears.", .{ .size = 10, .mono = true, .color = th.bone4, .wrap = true });
     }
 }
 
@@ -1896,7 +1897,7 @@ fn minimap(s: *app.State, c: *ui.Context, g: *topology.Graph) void {
 /// from the namespaces.
 fn layoutPath(buf: []u8) ?[]const u8 {
     const home = std.c.getenv("HOME") orelse return null;
-    return std.fmt.bufPrint(buf, "{s}/Library/Application Support/Kuberdev/layout.tsv", .{std.mem.span(home)}) catch null;
+    return std.fmt.bufPrint(buf, "{s}/" ++ places.support ++ "/layout.tsv", .{std.mem.span(home)}) catch null;
 }
 
 pub fn loadLayout(s: *app.State) void {

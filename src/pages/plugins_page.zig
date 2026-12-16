@@ -1,6 +1,7 @@
 //! Settings · Plugins: Slack (an incoming webhook) and SigNoz (links and an error count).
 //! The fields apply on Save, or when a plugin is turned on.
 const std = @import("std");
+const places = @import("../places.zig");
 const ui = @import("myzig").ui;
 const app = @import("../app_state.zig");
 const th = @import("../ui_theme.zig");
@@ -14,7 +15,7 @@ pub fn draw(s: *app.State, c: *ui.Context) void {
     {
         var box = settings.card(c, "Where these are kept");
         defer box.end();
-        var r = settings.row(c, "On this Mac only", "~/Library/Application Support/Kuberdev/plugins.tsv, readable by you alone and never written to the log. curl gets the webhook and the key from a private file it deletes after each request, never on its command line.");
+        var r = settings.row(c, "On " ++ places.this_machine ++ " only", "~/" ++ places.support ++ "/plugins.tsv, readable by you alone and never written to the log. curl gets the webhook and the key from a private file it deletes after each request, never on its command line.");
         r.end();
     }
 }

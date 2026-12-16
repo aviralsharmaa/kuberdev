@@ -1,5 +1,7 @@
 //! Kuberdev: native macOS Kubernetes and AWS workspace, written in Zig.
 const std = @import("std");
+const builtin = @import("builtin");
+const places = @import("places.zig");
 const myzig = @import("myzig");
 const mainthread = @import("mainthread");
 const app = @import("app_state.zig");
@@ -192,12 +194,12 @@ pub fn main(init: std.process.Init) !void {
     while (args.next()) |argument| {
         if (std.mem.startsWith(u8, argument, "--myzig-snapshot=") or std.mem.eql(u8, argument, "--myzig-hidden")) scripted = true;
         if (std.mem.eql(u8, argument, "--kuberdev-smoke-test") or std.mem.eql(u8, argument, "--cluster-smoke-test")) {
-            try std.Io.File.stdout().writeStreamingAll(init.io, "Kuberdev native Zig macOS application " ++ version ++ "\n");
+            try std.Io.File.stdout().writeStreamingAll(init.io, "Kuberdev native Zig " ++ places.system ++ " application " ++ version ++ "\n");
             return;
         }
         if (std.mem.eql(u8, argument, "--kuberdev-log-path")) {
             const home = getenv("HOME") orelse "~";
-            const out = try std.fmt.allocPrint(init.gpa, "{s}/Library/Logs/Kuberdev/kuberdev.log\n", .{home});
+            const out = try std.fmt.allocPrint(init.gpa, "{s}/" ++ places.logs ++ "/kuberdev.log\n", .{home});
             defer init.gpa.free(out);
             try std.Io.File.stdout().writeStreamingAll(init.io, out);
             return;
@@ -257,6 +259,9 @@ pub fn main(init: std.process.Init) !void {
         end_reason = "failed to open the window";
         return e;
     };
+    // myzig on Linux keeps the title given above before GTK's window exists and never shows it:
+    // set it again now, or the taskbar reads the program's name, "kuberdev".
+    if (builtin.os.tag == .linux) window.setTitle("Kuberdev");
     log.info("ui", "window opened 1480×920", .{});
     state.window = window;
     state.terminals.setWindow(window);

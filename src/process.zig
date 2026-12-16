@@ -1,4 +1,5 @@
 const std = @import("std");
+const places = @import("places.zig");
 
 pub const Tool = enum { kubectl, aws, tsh, gcloud, az };
 
@@ -34,7 +35,7 @@ const home_directories = [_][]const u8{
     ".local/bin",
     "bin",
     ".rd/bin",
-    "Library/Application Support/Kuberdev/bin",
+    places.support ++ "/bin",
     "google-cloud-sdk/bin",
 };
 
@@ -51,6 +52,8 @@ const standard_directories = [_][]const u8{
     "/Applications/Rancher Desktop.app/Contents/Resources/resources/darwin/bin",
     "/usr/local/aws-cli",
     "/opt/homebrew/share/google-cloud-sdk/bin",
+    "/snap/bin",
+    "/home/linuxbrew/.linuxbrew/bin",
 };
 
 pub const Located = struct {

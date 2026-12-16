@@ -2,6 +2,8 @@
 //! the numbered rail, the page, the terminal drawer, and the overlays (context menu, ⌘K search,
 //! Add Cluster, toast). Contract: design-options/futuristic-ui/index.html and app.js.
 const std = @import("std");
+const builtin = @import("builtin");
+const places = @import("places.zig");
 const myzig = @import("myzig");
 const ui = myzig.ui;
 const th = @import("ui_theme.zig");
@@ -116,7 +118,7 @@ fn topBar(s: *app.State, c: *ui.Context) void {
             s.search_sel = 0;
         }
         th.mono(c, if (search_w >= 250) "Search objects, AWS, pages" else if (search_w >= 170) "Search objects" else "Search", 12, th.bone4);
-        kbd(c, "⌘K");
+        kbd(c, places.cmd ++ "K");
     }
     var spacer = ui.div(c).grow();
     spacer.end();
@@ -507,7 +509,7 @@ fn contextMenu(s: *app.State, c: *ui.Context) void {
         const server_style: ui.TextStyle = .{ .size = 10, .mono = true, .color = th.bone4 };
         ui.text(c, th.fit(c, if (ctx.server.len > 0) ctx.server else ctx.cluster, server_style, text_w), server_style);
         col.end();
-        if (i < 9) th.mono(c, c.print("⌘{d}", .{i + 1}), 10, th.bone4);
+        if (i < 9) th.mono(c, c.print(places.cmd ++ "{d}", .{i + 1}), 10, th.bone4);
     }
     var line = ui.div(c).wFull().h(1).bg(th.rule);
     line.end();
@@ -592,7 +594,7 @@ fn updateNotice(s: *app.State, c: *ui.Context) void {
             "Downloading in the background. Keep working: a notification says when it is ready."
         else if (s.update_ready)
             "Downloaded and checked. Installing takes a few seconds, then Kuberdev restarts."
-        else if (can_install) "Kuberdev restarts when it is done." else "Opens the release page. Drag the new app onto Applications.";
+        else if (can_install) "Kuberdev restarts when it is done." else if (builtin.os.tag == .macos) "Opens the release page. Drag the new app onto Applications." else "Opens the release page. Download the package for this computer and install it.";
         ui.text(c, text, .{ .size = 11.5, .color = if (busy or s.update_ready) th.sig else th.bone3, .wrap = true });
     }
     if (busy) return;

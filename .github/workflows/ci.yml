@@ -1,5 +1,7 @@
 # Every pull request: build, run the four test suites, build the DMG exactly as a release would
-# (kept as a download on the run for 14 days), and check the change has a changelog line.
+# (kept as a download on the run for 14 days), and check the change has a changelog line. On
+# Ubuntu 22.04 and 24.04, for both CPUs: the same tests, then the .deb is built, installed with
+# apt and used on a virtual display (scripts/test-linux.sh).
 name: CI
 
 on:
@@ -57,6 +59,44 @@ jobs:
             ${{ runner.temp }}/release/*.sha256
             ${{ runner.temp }}/release/update.txt
             ${{ runner.temp }}/release/release-notes.md
+          retention-days: 14
+
+  linux:
+    name: Linux (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-22.04-arm, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - name: Virtual display and the test's tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends xvfb xauth x11-utils dpkg-dev
+      - name: Build the .deb
+        run: ./scripts/build-linux.sh "$(dpkg --print-architecture)"
+      - name: Install it with apt (this brings GTK 3, which the app tests need too)
+        run: sudo apt-get install -y ./dist/linux/kuberdev_*_"$(dpkg --print-architecture)".deb
+      - name: App tests
+        run: xvfb-run -a zig build test --summary all
+      - name: Kubernetes and AWS parser tests
+        run: zig build test-core --summary all
+      - name: Topology chain tests
+        run: zig build test-topology --summary all
+      - name: Terminal tests
+        run: zig build test-terminal --summary all
+      - name: Use it
+        run: ./scripts/test-linux.sh "$RUNNER_TEMP/linux-test"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kuberdev-linux-${{ matrix.os }}-${{ github.sha }}
+          path: |
+            dist/linux/*.deb
+            dist/linux/*.sha256
+            ${{ runner.temp }}/linux-test
           retention-days: 14
 
   changelog:

@@ -2,6 +2,8 @@
 //! small services every page uses (trace into the chain, toast, copy, run in the terminal).
 //! Pages read and write `State`; they never block the main thread.
 const std = @import("std");
+const builtin = @import("builtin");
+const places = @import("places.zig");
 const myzig = @import("myzig");
 const mainthread = @import("mainthread");
 const ui = myzig.ui;
@@ -818,7 +820,7 @@ pub const State = struct {
     /// sections; never anything about clusters or credentials (plugins keep theirs apart).
     fn settingsPath(buf: []u8) ?[]const u8 {
         const home = std.c.getenv("HOME") orelse return null;
-        return std.fmt.bufPrint(buf, "{s}/Library/Application Support/Kuberdev/settings.tsv", .{std.mem.span(home)}) catch null;
+        return std.fmt.bufPrint(buf, "{s}/" ++ places.support ++ "/settings.tsv", .{std.mem.span(home)}) catch null;
     }
 
     pub fn loadSettings(s: *State) void {
@@ -1035,6 +1037,8 @@ pub const State = struct {
     /// development build, an app run from the disk image, a folder that is not ours to write, a
     /// macOS that is too old) the notice offers the release page instead.
     pub fn updateInstallable(s: *State) bool {
+        // A release carries a macOS disk image only: on Linux the notice offers the release page.
+        if (builtin.os.tag != .macos) return false;
         if (s.update_latest) |*m| {
             if (!update.runsHere(m)) return false;
         } else return false;
@@ -1139,7 +1143,7 @@ pub const State = struct {
         const m = s.update_latest orelse return;
         var buf: [128]u8 = undefined;
         const url = std.fmt.bufPrint(&buf, "{s}{s}", .{ update.release_page_prefix, m.version() }) catch return;
-        var r = process.runWithTimeout(s.gpa, s.io, "/usr/bin/open", &.{url}, 10) catch |e| {
+        var r = process.runWithTimeout(s.gpa, s.io, places.opener, &.{url}, 10) catch |e| {
             log.warn("update", "could not open the release page: {s}", .{@errorName(e)});
             return;
         };
@@ -1154,7 +1158,9 @@ pub const State = struct {
     }
 
     fn openLogsThread(s: *State) void {
-        var r = process.runWithTimeout(s.gpa, s.io, "/usr/bin/open", &.{ "-R", log.path() }, 10) catch |e| {
+        // Finder selects the file; xdg-open has no such option, so Linux opens the folder.
+        const args: []const []const u8 = if (builtin.os.tag == .macos) &.{ "-R", log.path() } else &.{log.dir()};
+        var r = process.runWithTimeout(s.gpa, s.io, places.opener, args, 10) catch |e| {
             log.warn("app", "could not open the log folder: {s}", .{@errorName(e)});
             return;
         };

@@ -209,10 +209,12 @@ pub const Terminal = struct {
             .height = s[1] *| s[3],
         });
         // Stacks of their own size: Windows commits a thread's whole stack,
-        // and the default (16 MB) made each terminal cost 48 MB.
+        // and the default (16 MB) made each terminal cost 48 MB. 1 MB each:
+        // glibc takes a thread's TLS from its stack, and Zig's 256 KB signal
+        // stack is TLS, so a 256 KB stack fails to start on Linux.
         t.reader = try std.Thread.spawn(.{ .stack_size = 1 << 20 }, readLoop, .{t});
-        t.waiter = try std.Thread.spawn(.{ .stack_size = 256 << 10 }, waitLoop, .{t});
-        t.writer = try std.Thread.spawn(.{ .stack_size = 256 << 10 }, writeLoop, .{t});
+        t.waiter = try std.Thread.spawn(.{ .stack_size = 1 << 20 }, waitLoop, .{t});
+        t.writer = try std.Thread.spawn(.{ .stack_size = 1 << 20 }, writeLoop, .{t});
     }
 
     fn readLoop(t: *Terminal) void {

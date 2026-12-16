@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kuberdev — Kubernetes and its AWS edge, one hop at a time</title>
-<meta name="description" content="Kuberdev is a native macOS workspace for Kubernetes and the AWS infrastructure connected to it. It follows every request from namespace to DNS and points at the hop that is broken.">
+<meta name="description" content="Kuberdev is a native macOS and Linux workspace for Kubernetes and the AWS infrastructure connected to it. It follows every request from namespace to DNS and points at the hop that is broken.">
 <meta name="theme-color" content="#0b0b0a">
 <link rel="canonical" href="https://kuberdev.in/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://kuberdev.in/">
 <meta property="og:site_name" content="Kuberdev">
 <meta property="og:title" content="Kuberdev — Kubernetes and its AWS edge, one hop at a time">
-<meta property="og:description" content="A native macOS workspace written in Zig. Read-only by default. 2.8 MB.">
+<meta property="og:description" content="A native macOS and Linux workspace written in Zig. Read-only by default. 2.8 MB.">
 <meta property="og:image" content="https://kuberdev.in/assets/og.png">
 <meta property="og:image:width" content="1600">
 <meta property="og:image:height" content="840">
@@ -56,15 +56,17 @@
 
 <section class="hero" id="top">
   <div class="hero-copy">
-    <p class="crumb">00 / <em data-live="version">Kuberdev 0.13.2</em> · macOS</p>
+    <p class="crumb">00 / <em data-live="version">Kuberdev 0.13.2</em> · macOS and Linux</p>
     <h1>Kubernetes and its AWS edge, <span>one hop at a time.</span></h1>
-    <p class="lead">A native macOS workspace written in Zig. It reads your cluster, follows every request from namespace to DNS, and points at the hop that is broken.</p>
+    <p class="lead">A native workspace for macOS and Linux, written in Zig. It reads your cluster, follows every request from namespace to DNS, and points at the hop that is broken.</p>
     <div class="cta">
       <a class="btn primary" data-live="dmg" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.13.2/Kuberdev-0.13.2.dmg">Download for Mac <small data-live="size">2.8 MB</small></a>
+      <a class="btn" href="#linux">Linux .deb</a>
       <a class="btn" href="#install">How to install</a>
     </div>
     <ul class="facts">
       <li>macOS 13 or newer</li>
+      <li>Ubuntu 22.04 and 24.04</li>
       <li>Apple silicon and Intel</li>
       <li>Read-only by default</li>
       <li>No Electron, no web view</li>
@@ -344,6 +346,17 @@
       <p>It finds <code>kubectl</code> with your kubeconfig and AWS CLI v2 with your signed-in profile. Metrics Server is needed for live CPU and memory. From here on, new versions install from inside the app.</p>
     </li>
   </ol>
+  <div class="source" id="linux">
+    <div>
+      <p class="label">On Ubuntu 22.04 or 24.04 · .deb</p>
+      <div class="cta">
+        <a class="btn primary" data-live="deb-amd64" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.13.2/kuberdev_0.13.2_amd64.deb">Intel and AMD · amd64</a>
+        <a class="btn" data-live="deb-arm64" href="https://github.com/aviralsharmaa/kuberdev/releases/download/v0.13.2/kuberdev_0.13.2_arm64.deb">ARM · arm64</a>
+      </div>
+      <div class="cmd"><code>sudo apt install ./kuberdev_0.13.2_amd64.deb</code><button type="button" data-copy="sudo apt install ./kuberdev_0.13.2_amd64.deb">Copy</button></div>
+    </div>
+    <p class="muted">Then open Kuberdev from the app grid, or run <code>kuberdev</code>. It uses the <code>kubectl</code> and AWS CLI on the computer, as it does on a Mac. When a new version is out, it says so and opens the release page.</p>
+  </div>
   <div class="source">
     <div>
       <p class="label">Build from source · Zig 0.17.1</p>
