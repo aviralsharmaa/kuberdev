@@ -81,7 +81,7 @@ ul, ol { list-style: none; }
 .seg { display: flex; }
 .seg button, .tbtn, .cmd button { padding: 8px 10px; background: var(--ink1); color: var(--bone2); border: 1px solid var(--rule3); cursor: pointer; }
 .seg button + button { border-left: 0; }
-.seg button[aria-pressed="true"] { background: var(--sig); color: var(--on-sig); border-color: var(--sig); }
+.seg button[aria-pressed="true"], .seg button[aria-selected="true"] { background: var(--sig); color: var(--on-sig); border-color: var(--sig); }
 .tbtn:hover, .cmd button:hover { background: var(--ink3); color: var(--bone); }
 
 /* ---------------------------------------------------------------- hero */
@@ -211,6 +211,32 @@ main { padding: 0 max(20px, calc(50vw - var(--page) / 2 + 20px)); overflow-x: cl
 .cmd button { border: 0; border-left: 1px solid var(--rule3); color: var(--sig); }
 .source { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 30px; align-items: end; margin-top: 26px; }
 .source .label { margin-bottom: 10px; }
+
+/* Mac and Linux: the two windows side by side, each with what it needs. */
+.platforms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--rule2); border: 1px solid var(--rule2); }
+/* Subgrid, so both systems' details start on one line under windows of different heights. */
+.platform { background: var(--ink1); padding: 26px; display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: 24px; min-width: 0; }
+.platform .window { align-self: start; }
+.platform .window { box-shadow: var(--shadow); }
+.platform-body { display: flex; flex-direction: column; gap: 14px; flex: 1; }
+.platform-body > .label { color: var(--sig); font-size: 12px; }
+.specs { margin: 0; display: grid; border-top: 1px solid var(--rule2); }
+.specs div { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--rule2); }
+.specs dt { font: 600 11px/1.9 var(--mono); letter-spacing: 0.09em; text-transform: uppercase; color: var(--bone3); }
+.specs dd { margin: 0; color: var(--bone2); font-size: 15px; }
+.platform .cta { margin: auto 0 0; padding-top: 6px; }
+/* Ubuntu's title bar, drawn above the picture as GTK draws it. */
+.gtk-bar { position: relative; display: flex; align-items: center; justify-content: center; height: 2.9cqw; min-height: 22px; background: var(--ink3); border-bottom: 1px solid var(--rule2); font: 700 max(10px, 1.05cqw) var(--sans); color: var(--bone2); }
+.gtk-bar i { position: absolute; right: 1cqw; top: 50%; translate: 0 -50%; width: max(12px, 1.4cqw); aspect-ratio: 1; border-radius: 50%; background: var(--ink4); }
+.gtk-bar i::before, .gtk-bar i::after { content: ""; position: absolute; left: 50%; top: 50%; width: 46%; height: 1.5px; background: var(--bone2); translate: -50% -50%; rotate: 45deg; }
+.gtk-bar i::after { rotate: -45deg; }
+
+/* Install: one tab per system. Without scripts both lists show, one after the other. */
+.os-tabs { margin-bottom: 18px; }
+.os-tabs button { padding: 10px 16px; }
+.os-panel + .os-panel { margin-top: 18px; }
+.os-panel[hidden] + .os-panel, .os-panel + .os-panel:not([hidden]) { margin-top: 0; }
+.steps .cta { margin: 0; }
 .source .cta { margin: 0 0 12px; }
 
 .foot { max-width: var(--page); margin: 96px auto 0; padding: 26px 20px 40px; border-top: 1px solid var(--rule2); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 14px; font: 12px var(--mono); color: var(--bone3); }
@@ -220,11 +246,8 @@ main { padding: 0 max(20px, calc(50vw - var(--page) / 2 + 20px)); overflow-x: cl
 .foot a { color: var(--bone2); }
 
 /* ---------------------------------------------------------------- narrower windows */
-@media (max-width: 1320px) {
+@media (max-width: 1560px) {
   .nav a { padding: 8px 6px; }
-  .nav a i { margin-right: 3px; }
-}
-@media (max-width: 1240px) {
   .nav a i { display: none; }
 }
 
@@ -233,7 +256,8 @@ main { padding: 0 max(20px, calc(50vw - var(--page) / 2 + 20px)); overflow-x: cl
   .hero { grid-template-columns: minmax(0, 1fr); padding-top: 48px; gap: 36px; }
   .hero-shot { margin-right: 0; perspective: none; }
   .tilt { width: 100%; transform: none; }
-  .split, .split.flip, .icons, .source, .updates, .points.three { grid-template-columns: minmax(0, 1fr); gap: 26px; }
+  .split, .split.flip, .icons, .source, .updates, .points.three, .platforms { grid-template-columns: minmax(0, 1fr); gap: 26px; }
+  .platforms { gap: 1px; }
   .points.three { gap: 0; }
   .split.flip > .window { order: 0; }
   .cards, .kpis { grid-template-columns: repeat(2, 1fr); }

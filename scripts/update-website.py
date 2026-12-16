@@ -69,18 +69,17 @@ page = root / "website" / "index.html"
 text = page.read_text()
 swaps = [
     (r"<!-- changelog:start -->.*?<!-- changelog:end -->", lambda m: "<!-- changelog:start -->\n" + block + "\n    <!-- changelog:end -->", 1),
-    (r"releases/download/v\d+\.\d+\.\d+/Kuberdev-[\d.]+(?:-arm64)?\.dmg", f"releases/download/v{version}/{dmg}", 2),
+    (r"releases/download/v\d+\.\d+\.\d+/Kuberdev-[\d.]+(?:-arm64)?\.dmg", f"releases/download/v{version}/{dmg}", 3),
     (r'(<span data-live="dmg-name">)[^<]*(</span>)', rf"\g<1>{dmg}\g<2>", 1),
     (r'(data-live="version">Kuberdev )[^<]*(<)', rf"\g<1>{version}\g<2>", 2),
     (r'(<code class="wrap" data-live="sha256">)[^<]*(</code>)', rf"\g<1>{sha or 'published with the release'}\g<2>", 1),
-    (r"<li>macOS [\d.]+ or newer</li>", f"<li>macOS {min_macos.removesuffix('.0')} or newer</li>", 1),
-    (r"releases/download/v\d+\.\d+\.\d+/kuberdev_[\d.]+_(amd64|arm64)\.deb", rf"releases/download/v{version}/kuberdev_{version}_\g<1>.deb", 2),
-    (r"\./kuberdev_[\d.]+_amd64\.deb", f"./kuberdev_{version}_amd64.deb", 2),
+    (r"<li>macOS [\d.]+ or newer ·", f"<li>macOS {min_macos.removesuffix('.0')} or newer ·", 1),
+    (r"releases/download/v\d+\.\d+\.\d+/kuberdev_[\d.]+_(amd64|arm64)\.deb", rf"releases/download/v{version}/kuberdev_{version}_\g<1>.deb", 5),
+    (r"(\./|>)kuberdev_[\d.]+_amd64\.deb", rf"\g<1>kuberdev_{version}_amd64.deb", 3),
 ]
 if size_mb:
     swaps += [
-        (r'(<small data-live="size">)[^<]*(</small>)', rf"\g<1>{size_mb} MB\g<2>", 2),
-        (r'(<p class="num" data-live="size-num">)[\d.]+(<small>MB</small>)', rf"\g<1>{size_mb}\g<2>", 1),
+        (r'(<small data-live="size">)[^<]*(</small>)', rf"\g<1>{size_mb} MB\g<2>", 3),
     ]
 for pattern, new, want in swaps:
     text, count = re.subn(pattern, new, text, flags=re.S)
