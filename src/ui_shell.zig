@@ -72,7 +72,8 @@ fn topBar(s: *app.State, c: *ui.Context) void {
     {
         var brand = ui.div(c).row().w(if (s.rail_min) rail_min_w + lights_w else rail_w).hFull().gap(10).pl(lights_w).itemsCenter();
         defer brand.end();
-        _ = ui.image(c, .{ .key = logos.all[s.icon].slug, .bytes = logos.all[s.icon].small, .size = .{ .w = 22, .h = 22 }, .radius = 5, .label = "Kuberdev" });
+        const mark = logos.active(s.icon);
+        _ = ui.image(c, .{ .key = mark.slug, .bytes = mark.small, .size = .{ .w = 22, .h = 22 }, .radius = 5, .label = "Kuberdev" });
         if (!s.rail_min) ui.text(c, "KUBERDEV", .{ .size = 11, .weight = .bold, .mono = true, .color = th.bone });
     }
     // The bar never runs past the window. As it narrows the search box shrinks, down to
@@ -205,7 +206,7 @@ fn rail(s: *app.State, c: *ui.Context) void {
         if (section(s, c, "gf.nav.overview", "Overview", s.route == .overview, null, false)) s.go(.overview);
         if (section(s, c, "gf.nav.resources", "Resources", s.route == .resources, .resources, resAlert(s))) s.go(.resources);
         if (open(s, .resources)) for (app.res_labels, 0..) |label, i| {
-            const tab: app.ResTab = @enumFromInt(i);
+            const tab: app.ResTab = @fromBackingInt(@intCast(i));
             const cnt = resCount(s, tab);
             if (subItem(c, label, cnt.n, cnt.sev, s.route == .resources and s.res_tab == tab)) {
                 s.go(.resources);
@@ -233,7 +234,7 @@ fn rail(s: *app.State, c: *ui.Context) void {
         gap(c);
         if (section(s, c, "gf.nav.aws", "AWS", s.route == .aws, .aws, false)) s.go(.aws);
         if (open(s, .aws)) for (app.aws_labels, 0..) |label, i| {
-            const tab: app.AwsTab = @enumFromInt(i);
+            const tab: app.AwsTab = @fromBackingInt(@intCast(i));
             if (subItem(c, label, awsCount(s, tab), .ok, s.route == .aws and s.aws_tab == tab)) {
                 s.go(.aws);
                 s.aws_tab = tab;
@@ -725,11 +726,11 @@ fn searchHits(s: *app.State, c: *ui.Context) []const Hit {
     for (pages) |p| if (matches(p[0], ql)) out.append(a, p[1]) catch {};
     for (app.res_labels, 0..) |label, i| {
         const key = c.print("resources {s}", .{label});
-        if (matches(key, ql)) out.append(a, .{ .kind = "Page", .icon = null, .name = c.print("Resources · {s}", .{label}), .sev = .ok, .action = .{ .res = @enumFromInt(i) } }) catch {};
+        if (matches(key, ql)) out.append(a, .{ .kind = "Page", .icon = null, .name = c.print("Resources · {s}", .{label}), .sev = .ok, .action = .{ .res = @fromBackingInt(@intCast(i)) } }) catch {};
     }
     for (app.aws_labels, 0..) |label, i| {
         const key = c.print("aws {s}", .{label});
-        if (matches(key, ql)) out.append(a, .{ .kind = "Page", .icon = null, .name = c.print("AWS · {s}", .{label}), .sev = .ok, .action = .{ .aws = @enumFromInt(i) } }) catch {};
+        if (matches(key, ql)) out.append(a, .{ .kind = "Page", .icon = null, .name = c.print("AWS · {s}", .{label}), .sev = .ok, .action = .{ .aws = @fromBackingInt(@intCast(i)) } }) catch {};
     }
     for (s.kube.context_items) |ctx| {
         if (matches(c.print("context {s}", .{ctx.name}), ql)) out.append(a, .{ .kind = "Context", .icon = null, .name = ctx.name, .sev = .ok, .action = .{ .context = ctx.name } }) catch {};

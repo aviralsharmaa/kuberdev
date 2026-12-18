@@ -13,6 +13,7 @@ const process = @import("process.zig");
 const ui_topology = @import("ui_topology.zig");
 const log = @import("log.zig");
 const ui_theme = @import("ui_theme.zig");
+const style = @import("style.zig");
 
 const version = @import("build_options").version;
 
@@ -65,6 +66,7 @@ fn view(s: *app.State, c: *myzig.ui.Context) void {
     logChanges(s);
     dropStaleAtlasCopy(c);
     shell.view(s, c);
+    style.restyle(c);
 }
 
 var atlas_side: u32 = 0;
@@ -273,6 +275,7 @@ pub fn main(init: std.process.Init) !void {
     state.loadKubeconfigs();
     state.applyEnvironment();
     if (!scripted and !state.setup_done) state.openSetup(.welcome);
+    style.reload(state);
     applyStartRoute(state);
     logos.showInDock(state.icon);
     if (!scripted) ui_topology.loadLayout(state);
@@ -321,7 +324,7 @@ fn applyStartRoute(s: *app.State) void {
     if (std.mem.eql(u8, head, "resources")) {
         s.route = .resources;
         for (app.res_labels, 0..) |label, i| if (std.ascii.eqlIgnoreCase(label, sub)) {
-            s.res_tab = @enumFromInt(i);
+            s.res_tab = @fromBackingInt(@intCast(i));
         };
     } else if (std.mem.eql(u8, head, "topology")) {
         s.route = .topology;
@@ -349,4 +352,5 @@ test {
     _ = @import("kubeconfigs.zig");
     _ = log;
     _ = ui_theme;
+    _ = style;
 }

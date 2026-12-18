@@ -10,7 +10,7 @@ const topology = @import("topology.zig");
 /// signal, amber and red are deepened so they still read as text on a light ground.
 pub const Mode = enum { dark, light };
 
-const Palette = struct {
+pub const Palette = struct {
     ink0: u24,
     ink1: u24,
     ink2: u24,
@@ -29,7 +29,7 @@ const Palette = struct {
     crit: u24,
 };
 
-const dark_palette: Palette = .{
+pub const default_dark: Palette = .{
     .ink0 = 0x0b0b0a,
     .ink1 = 0x111110,
     .ink2 = 0x181816,
@@ -48,7 +48,7 @@ const dark_palette: Palette = .{
     .crit = 0xff4b3a,
 };
 
-const light_palette: Palette = .{
+pub const default_light: Palette = .{
     .ink0 = 0xf4f3ee,
     .ink1 = 0xfbfaf6,
     .ink2 = 0xecebe4,
@@ -67,29 +67,36 @@ const light_palette: Palette = .{
     .crit = 0xcf2a1b,
 };
 
+/// The palettes in use: the two above, or those a style file changed (style.zig).
+pub var dark_palette: Palette = default_dark;
+pub var light_palette: Palette = default_light;
+/// Font families a style file may set (null: the system's), and the numerals font.
+pub var font: ?[]const u8 = null;
+pub var mono_font: ?[]const u8 = null;
+
 // The colors every page draws with. They are variables so the appearance can change while the
 // app runs: `set` is the only writer, and it runs on the main thread between frames.
 pub var mode: Mode = .dark;
-pub var ink0 = ui.Color.hex(dark_palette.ink0);
-pub var ink1 = ui.Color.hex(dark_palette.ink1);
-pub var ink2 = ui.Color.hex(dark_palette.ink2);
-pub var ink3 = ui.Color.hex(dark_palette.ink3);
-pub var ink4 = ui.Color.hex(dark_palette.ink4);
-pub var rule = ui.Color.hex(dark_palette.rule);
-pub var rule2 = ui.Color.hex(dark_palette.rule2);
-pub var rule3 = ui.Color.hex(dark_palette.rule3);
-pub var bone = ui.Color.hex(dark_palette.bone);
-pub var bone2 = ui.Color.hex(dark_palette.bone2);
-pub var bone3 = ui.Color.hex(dark_palette.bone3);
-pub var bone4 = ui.Color.hex(dark_palette.bone4);
-pub var sig = ui.Color.hex(dark_palette.sig);
-pub var warn = ui.Color.hex(dark_palette.warn);
-pub var crit = ui.Color.hex(dark_palette.crit);
+pub var ink0 = ui.Color.hex(default_dark.ink0);
+pub var ink1 = ui.Color.hex(default_dark.ink1);
+pub var ink2 = ui.Color.hex(default_dark.ink2);
+pub var ink3 = ui.Color.hex(default_dark.ink3);
+pub var ink4 = ui.Color.hex(default_dark.ink4);
+pub var rule = ui.Color.hex(default_dark.rule);
+pub var rule2 = ui.Color.hex(default_dark.rule2);
+pub var rule3 = ui.Color.hex(default_dark.rule3);
+pub var bone = ui.Color.hex(default_dark.bone);
+pub var bone2 = ui.Color.hex(default_dark.bone2);
+pub var bone3 = ui.Color.hex(default_dark.bone3);
+pub var bone4 = ui.Color.hex(default_dark.bone4);
+pub var sig = ui.Color.hex(default_dark.sig);
+pub var warn = ui.Color.hex(default_dark.warn);
+pub var crit = ui.Color.hex(default_dark.crit);
 pub const brand = ui.Color.hex(0xf59a45);
-pub var theme: ui.Theme = themeOf(.dark, dark_palette);
+pub var theme: ui.Theme = themeOf(.dark, default_dark);
 
 /// Numerals and page titles: ships with macOS.
-pub const num_family = "DIN Condensed";
+pub var num_family: []const u8 = "DIN Condensed";
 
 fn themeOf(m: Mode, p: Palette) ui.Theme {
     var t = if (m == .dark) ui.Theme.dark_theme else ui.Theme.light;
@@ -108,6 +115,10 @@ fn themeOf(m: Mode, p: Palette) ui.Theme {
     t.danger = .hex(p.crit);
     t.success = .hex(p.bone2);
     t.ring = .hex(p.sig);
+    if (!@inComptime()) {
+        t.font = font;
+        t.mono_font = mono_font;
+    }
     return t;
 }
 

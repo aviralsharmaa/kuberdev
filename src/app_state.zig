@@ -133,6 +133,9 @@ pub const State = struct {
     plug: plugin_jobs.Ui = .{},
     /// The app icon, an index into `logos.all`.
     icon: usize = logos.default,
+    /// The style file chosen in Settings (style.zig); empty when none.
+    style_file: [1024]u8 = undefined,
+    style_file_len: usize = 0,
     /// A screenshot or scripted run: nothing it does is written to the saved settings or layout.
     ephemeral: bool = false,
 
@@ -838,6 +841,10 @@ pub const State = struct {
             if (std.mem.eql(u8, name, "icon")) if (logos.find(value)) |i| {
                 s.icon = i;
             };
+            if (std.mem.eql(u8, name, "style") and value.len <= s.style_file.len) {
+                @memcpy(s.style_file[0..value.len], value);
+                s.style_file_len = value.len;
+            }
             if (std.mem.eql(u8, name, "updates")) s.update_auto = !std.mem.eql(u8, value, "off");
             if (std.mem.eql(u8, name, "setup")) s.setup_done = std.mem.eql(u8, value, "done");
             if (std.mem.eql(u8, name, "rail_closed")) {
@@ -862,10 +869,19 @@ pub const State = struct {
 
     /// Switches the app icon now (the rail and the Dock) and remembers it for the next launch.
     pub fn setIcon(s: *State, i: usize) void {
-        if (s.icon == i) return;
+        if (s.icon == i and logos.custom == null) return;
         s.icon = i;
+        logos.custom = null;
         logos.showInDock(i);
         log.info("app", "app icon → {s}", .{logos.all[i].slug});
+        s.saveSettings();
+    }
+
+    /// Makes `path` (empty: none) the style file and remembers it for the next launch.
+    pub fn setStyleFile(s: *State, path: []const u8) void {
+        const n = @min(path.len, s.style_file.len);
+        @memcpy(s.style_file[0..n], path[0..n]);
+        s.style_file_len = n;
         s.saveSettings();
     }
 
@@ -887,10 +903,11 @@ pub const State = struct {
             if (closed.items.len > 0) closed.appendBounded(',') catch {};
             closed.appendSliceBounded(@tagName(r)) catch {};
         }
-        var buf: [640]u8 = undefined;
-        file.writeStreamingAll(s.io, std.fmt.bufPrint(&buf, "theme\t{s}\nicon\t{s}\nupdates\t{s}\nupdate_seen\t{s}\nsetup\t{s}\nrail_closed\t{s}\n", .{
+        var buf: [2048]u8 = undefined;
+        file.writeStreamingAll(s.io, std.fmt.bufPrint(&buf, "theme\t{s}\nicon\t{s}\nupdates\t{s}\nupdate_seen\t{s}\nsetup\t{s}\nrail_closed\t{s}\nstyle\t{s}\n", .{
             @tagName(th.mode),                       logos.all[s.icon].slug,              if (s.update_auto) "on" else "off",
             s.update_seen_buf[0..s.update_seen_len], if (s.setup_done) "done" else "new", closed.items,
+            s.style_file[0..s.style_file_len],
         }) catch return) catch {};
     }
 

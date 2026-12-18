@@ -10,6 +10,7 @@ const th = @import("../ui_theme.zig");
 const process = @import("../process.zig");
 const logos = @import("../logos.zig");
 const log = @import("../log.zig");
+const style = @import("../style.zig");
 const cm = @import("common.zig");
 const clusters = @import("clusters.zig");
 const plugins_page = @import("plugins_page.zig");
@@ -23,13 +24,13 @@ pub fn draw(s: *app.State, c: *ui.Context) void {
     {
         var hr = cm.headerRow(c);
         defer hr.end();
-        th.pageHeader(c, "Settings / ", app.settings_labels[@intFromEnum(tab)], "Settings", c.print("Kuberdev {s} · kept on " ++ places.this_machine, .{s.version}), pg.w);
+        th.pageHeader(c, "Settings / ", app.settings_labels[@backingInt(tab)], "Settings", c.print("Kuberdev {s} · kept on " ++ places.this_machine, .{s.version}), pg.w);
     }
     {
         var tabs = ui.div(c).row().wFull().gap(6).pb(18).itemsCenter();
         defer tabs.end();
         for (app.settings_labels, 0..) |label, i| {
-            const t: app.SettingsTab = @enumFromInt(i);
+            const t: app.SettingsTab = @fromBackingInt(@intCast(i));
             if (tabButton(c, label, t == tab)) s.settings_tab = t;
         }
     }
@@ -80,6 +81,24 @@ fn general(s: *app.State, c: *ui.Context) void {
             if (th.toggle(c, "Light", th.mode == .light)) s.setTheme(.light);
         }
         {
+            const file = if (style.status.path.len > 0) style.status.path.get() else "No style file";
+            var r = row(c, "Style file", c.print("Colors, corners, borders, shadow, fonts and the app icon from one text file. {s}", .{style.status.note.get()}));
+            defer r.end();
+            var pick = ui.div(c).row().gap(6).itemsCenter();
+            defer pick.end();
+            th.mono(c, th.fit(c, file, .{ .size = 11, .mono = true }, 260), 11, if (style.status.ok) th.sig else th.bone4);
+            if (th.button(c, "Choose…", false)) style.pick(s);
+            if (th.button(c, "Reload", false)) {
+                style.reload(s);
+                s.redraw();
+            }
+            if (s.style_file_len > 0 and th.button(c, "Clear", false)) {
+                s.setStyleFile("");
+                style.reload(s);
+                s.redraw();
+            }
+        }
+        {
             var block = ui.div(c).column().wFull().px(18).py(14).gap(12);
             defer block.end();
             {
@@ -89,7 +108,7 @@ fn general(s: *app.State, c: *ui.Context) void {
                 ui.text(c, "App icon", .{ .size = 13, .color = th.bone });
                 ui.text(c, places.icon_shown ++ " Kept for the next launch.", .{ .size = 11, .mono = true, .color = th.bone4 });
                 left.end();
-                th.mono(c, logos.all[s.icon].name, 11, th.sig);
+                th.mono(c, logos.active(s.icon).name, 11, th.sig);
             }
             var icons = ui.div(c).row().wFull().gap(10);
             defer icons.end();
