@@ -1,0 +1,360 @@
+{
+  "schema": "kuberdev-dashboard/1",
+  "title": "Ingress and ALB",
+  "description": "Requests, 5xx and latency at the load balancer, from ALB access logs shipped to SigNoz (service.name = aws-alb).",
+  "range": "1h",
+  "refresh": "1m",
+  "panels": [
+    {
+      "id": "requests",
+      "title": "Requests",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 2
+      },
+      "query": {
+        "start": "{{from}}",
+        "end": "{{to}}",
+        "schemaVersion": "v1",
+        "requestType": "scalar",
+        "compositeQuery": {
+          "queries": [
+            {
+              "type": "builder_query",
+              "spec": {
+                "name": "A",
+                "signal": "logs",
+                "filter": {
+                  "expression": "service.name = 'aws-alb'"
+                },
+                "aggregations": [
+                  {
+                    "expression": "count()"
+                  }
+                ],
+                "limit": 1
+              }
+            }
+          ]
+        }
+      },
+      "transform": [
+        {
+          "op": "select",
+          "path": "data.data.results[0].data"
+        },
+        {
+          "op": "map",
+          "fields": {
+            "requests": "[0]"
+          }
+        }
+      ],
+      "widget": {
+        "type": "stat",
+        "value": "requests",
+        "sub": "through the load balancer"
+      }
+    },
+    {
+      "id": "share-5xx",
+      "title": "5xx share",
+      "grid": {
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 2
+      },
+      "query": {
+        "start": "{{from}}",
+        "end": "{{to}}",
+        "schemaVersion": "v1",
+        "requestType": "scalar",
+        "compositeQuery": {
+          "queries": [
+            {
+              "type": "builder_query",
+              "spec": {
+                "name": "A",
+                "signal": "logs",
+                "filter": {
+                  "expression": "service.name = 'aws-alb'"
+                },
+                "aggregations": [
+                  {
+                    "expression": "count()"
+                  }
+                ],
+                "limit": 1
+              }
+            },
+            {
+              "type": "builder_query",
+              "spec": {
+                "name": "B",
+                "signal": "logs",
+                "filter": {
+                  "expression": "service.name = 'aws-alb' AND elb_status_code >= 500"
+                },
+                "aggregations": [
+                  {
+                    "expression": "count()"
+                  }
+                ],
+                "limit": 1
+              }
+            }
+          ]
+        }
+      },
+      "transform": [
+        {
+          "op": "select",
+          "path": "data.data"
+        },
+        {
+          "op": "map",
+          "fields": {
+            "total": "results[0].data[0][0]",
+            "bad": "results[1].data[0][0]"
+          }
+        },
+        {
+          "op": "compute",
+          "as": "share",
+          "expr": "bad / total * 100"
+        },
+        {
+          "op": "unit",
+          "col": "share",
+          "to": "%"
+        }
+      ],
+      "widget": {
+        "type": "stat",
+        "value": "share",
+        "sub": "of requests answered 5xx",
+        "warn": 0.5,
+        "crit": 2,
+        "decimals": 2
+      }
+    },
+    {
+      "id": "target-time",
+      "title": "Target time",
+      "grid": {
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 2
+      },
+      "query": {
+        "start": "{{from}}",
+        "end": "{{to}}",
+        "schemaVersion": "v1",
+        "requestType": "scalar",
+        "compositeQuery": {
+          "queries": [
+            {
+              "type": "builder_query",
+              "spec": {
+                "name": "A",
+                "signal": "logs",
+                "filter": {
+                  "expression": "service.name = 'aws-alb'"
+                },
+                "aggregations": [
+                  {
+                    "expression": "avg(target_processing_time)"
+                  }
+                ],
+                "limit": 1
+              }
+            }
+          ]
+        }
+      },
+      "transform": [
+        {
+          "op": "select",
+          "path": "data.data.results[0].data"
+        },
+        {
+          "op": "map",
+          "fields": {
+            "seconds": "[0]"
+          }
+        },
+        {
+          "op": "unit",
+          "col": "seconds",
+          "from": "s",
+          "to": "ms"
+        }
+      ],
+      "widget": {
+        "type": "stat",
+        "value": "seconds",
+        "sub": "average time the app took",
+        "warn": 500,
+        "crit": 2000
+      }
+    },
+    {
+      "id": "by-status",
+      "title": "Requests over time by status",
+      "grid": {
+        "x": 0,
+        "y": 2,
+        "w": 8,
+        "h": 4
+      },
+      "query": {
+        "start": "{{from}}",
+        "end": "{{to}}",
+        "schemaVersion": "v1",
+        "requestType": "time_series",
+        "compositeQuery": {
+          "queries": [
+            {
+              "type": "builder_query",
+              "spec": {
+                "name": "A",
+                "signal": "logs",
+                "filter": {
+                  "expression": "service.name = 'aws-alb'"
+                },
+                "stepInterval": "{{step}}",
+                "groupBy": [
+                  {
+                    "name": "elb_status_code"
+                  }
+                ],
+                "aggregations": [
+                  {
+                    "expression": "count()"
+                  }
+                ],
+                "limit": 6,
+                "order": [
+                  {
+                    "key": {
+                      "name": "count()"
+                    },
+                    "direction": "desc"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "transform": [
+        {
+          "op": "select",
+          "path": "data.data.results[0].aggregations[0].series"
+        },
+        {
+          "op": "map",
+          "each": "values",
+          "fields": {
+            "status": "$label('elb_status_code')",
+            "t": "timestamp",
+            "requests": "value"
+          }
+        }
+      ],
+      "widget": {
+        "type": "timeseries",
+        "x": "t",
+        "y": "requests",
+        "series": "status"
+      }
+    },
+    {
+      "id": "hosts-5xx",
+      "title": "Hosts with 5xx",
+      "grid": {
+        "x": 8,
+        "y": 2,
+        "w": 4,
+        "h": 4
+      },
+      "query": {
+        "start": "{{from}}",
+        "end": "{{to}}",
+        "schemaVersion": "v1",
+        "requestType": "scalar",
+        "compositeQuery": {
+          "queries": [
+            {
+              "type": "builder_query",
+              "spec": {
+                "name": "A",
+                "signal": "logs",
+                "filter": {
+                  "expression": "service.name = 'aws-alb' AND elb_status_code >= 500"
+                },
+                "groupBy": [
+                  {
+                    "name": "host"
+                  }
+                ],
+                "aggregations": [
+                  {
+                    "expression": "count()"
+                  }
+                ],
+                "limit": 8,
+                "order": [
+                  {
+                    "key": {
+                      "name": "count()"
+                    },
+                    "direction": "desc"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "transform": [
+        {
+          "op": "select",
+          "path": "data.data.results[0].data"
+        },
+        {
+          "op": "map",
+          "fields": {
+            "host": "[0]",
+            "errors": "[1]"
+          }
+        },
+        {
+          "op": "sort",
+          "col": "errors",
+          "order": "desc"
+        },
+        {
+          "op": "top",
+          "n": 8
+        },
+        {
+          "op": "state",
+          "col": "errors",
+          "warn": 5,
+          "crit": 50
+        }
+      ],
+      "widget": {
+        "type": "bar",
+        "label": "host",
+        "value": "errors",
+        "state": "state"
+      }
+    }
+  ]
+}

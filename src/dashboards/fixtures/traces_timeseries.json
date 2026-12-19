@@ -1,0 +1,153 @@
+{
+ "status": "success",
+ "data": {
+  "type": "time_series",
+  "meta": {
+   "rowsScanned": 1000,
+   "bytesScanned": 10000,
+   "durationMs": 120,
+   "stepIntervals": {
+    "A": 1800
+   }
+  },
+  "data": {
+   "results": [
+    {
+     "queryName": "A",
+     "aggregations": [
+      {
+       "index": 0,
+       "alias": "__result_0",
+       "meta": {},
+       "series": [
+        {
+         "labels": [
+          {
+           "key": {
+            "name": "service.name",
+            "signal": "",
+            "fieldContext": "",
+            "fieldDataType": ""
+           },
+           "value": "payments-api"
+          }
+         ],
+         "values": [
+          {
+           "timestamp": 1797662700000,
+           "value": 2117414664.53,
+           "partial": true
+          },
+          {
+           "timestamp": 1797664500000,
+           "value": 486976368.24
+          },
+          {
+           "timestamp": 1797666300000,
+           "value": 216005336,
+           "partial": true
+          }
+         ]
+        },
+        {
+         "labels": [
+          {
+           "key": {
+            "name": "service.name",
+            "signal": "",
+            "fieldContext": "",
+            "fieldDataType": ""
+           },
+           "value": "checkout"
+          }
+         ],
+         "values": [
+          {
+           "timestamp": 1797662700000,
+           "value": 296234224.44,
+           "partial": true
+          },
+          {
+           "timestamp": 1797664500000,
+           "value": 83692907.75
+          },
+          {
+           "timestamp": 1797666300000,
+           "value": 61698595.03,
+           "partial": true
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "index": 1,
+       "alias": "__result_1",
+       "meta": {},
+       "series": [
+        {
+         "labels": [
+          {
+           "key": {
+            "name": "service.name",
+            "signal": "",
+            "fieldContext": "",
+            "fieldDataType": ""
+           },
+           "value": "payments-api"
+          }
+         ],
+         "values": [
+          {
+           "timestamp": 1797662700000,
+           "value": 17352,
+           "partial": true
+          },
+          {
+           "timestamp": 1797664500000,
+           "value": 18596
+          },
+          {
+           "timestamp": 1797666300000,
+           "value": 6671,
+           "partial": true
+          }
+         ]
+        },
+        {
+         "labels": [
+          {
+           "key": {
+            "name": "service.name",
+            "signal": "",
+            "fieldContext": "",
+            "fieldDataType": ""
+           },
+           "value": "checkout"
+          }
+         ],
+         "values": [
+          {
+           "timestamp": 1797662700000,
+           "value": 47925,
+           "partial": true
+          },
+          {
+           "timestamp": 1797664500000,
+           "value": 36894
+          },
+          {
+           "timestamp": 1797666300000,
+           "value": 12103,
+           "partial": true
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

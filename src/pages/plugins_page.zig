@@ -8,10 +8,12 @@ const th = @import("../ui_theme.zig");
 const plugins = @import("../plugins.zig");
 const plugin_jobs = @import("../plugin_jobs.zig");
 const settings = @import("settings.zig");
+const dashboards = @import("dashboards.zig");
 
 pub fn draw(s: *app.State, c: *ui.Context) void {
     slack(s, c);
     signoz(s, c);
+    dashboards.settingsCard(s, c);
     {
         var box = settings.card(c, "Where these are kept");
         defer box.end();

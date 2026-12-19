@@ -279,10 +279,18 @@ fn openThread(s: *app.State, url: []u8) void {
     r.deinit(s.gpa);
 }
 
-const Reply = struct { code: u8, status: u16, body: []const u8 };
+pub const Reply = struct { code: u8, status: u16, body: []const u8 };
 
-/// One request through curl, with everything secret in a private config file.
-fn curl(s: *app.State, a: std.mem.Allocator, url: []const u8, headers: []const []const u8, body: ?[]const u8) !Reply {
+/// One query_range call for the dashboards (src/dashboards): any thread, and nothing of `State`
+/// is read, so it can outlive it. The reply's body is in `a`.
+pub fn queryRangeFor(io: std.Io, gpa: std.mem.Allocator, a: std.mem.Allocator, cfg: *const plugins.Config, base: []const u8, body: []const u8) !Reply {
+    const key = try std.fmt.allocPrint(a, "SIGNOZ-API-KEY: {s}", .{cfg.signoz_key.slice()});
+    return curl(.{ .io = io, .gpa = gpa }, a, try std.fmt.allocPrint(a, "{s}/api/v5/query_range", .{base}), &.{ "Content-Type: application/json", key }, body);
+}
+
+/// One request through curl, with everything secret in a private config file. `s` is the State
+/// or anything with `io` and `gpa`.
+fn curl(s: anytype, a: std.mem.Allocator, url: []const u8, headers: []const []const u8, body: ?[]const u8) !Reply {
     const tmp = std.mem.trimEnd(u8, if (std.c.getenv("TMPDIR")) |t| std.mem.span(t) else "/tmp", "/");
     var rnd: [8]u8 = undefined;
     std.Io.random(s.io, &rnd);
@@ -302,7 +310,7 @@ fn curl(s: *app.State, a: std.mem.Allocator, url: []const u8, headers: []const [
     return .{ .code = r.code, .status = sp.status, .body = try a.dupe(u8, sp.body) };
 }
 
-fn writePrivate(s: *app.State, p: []const u8, bytes: []const u8, perms: std.Io.File.Permissions) !void {
+fn writePrivate(s: anytype, p: []const u8, bytes: []const u8, perms: std.Io.File.Permissions) !void {
     var f = try std.Io.Dir.cwd().createFile(s.io, p, .{ .exclusive = true, .permissions = perms });
     defer f.close(s.io);
     try f.writeStreamingAll(s.io, bytes);

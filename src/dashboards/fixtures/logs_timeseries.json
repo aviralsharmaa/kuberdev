@@ -1,0 +1,125 @@
+{
+ "status": "success",
+ "data": {
+  "type": "time_series",
+  "meta": {
+   "rowsScanned": 1000,
+   "bytesScanned": 10000,
+   "durationMs": 120,
+   "stepIntervals": {
+    "A": 900
+   }
+  },
+  "data": {
+   "results": [
+    {
+     "queryName": "A",
+     "aggregations": [
+      {
+       "index": 0,
+       "alias": "__result_0",
+       "meta": {},
+       "series": [
+        {
+         "labels": [
+          {
+           "key": {
+            "name": "service.name",
+            "signal": "",
+            "fieldContext": "",
+            "fieldDataType": ""
+           },
+           "value": "payments-api"
+          }
+         ],
+         "values": [
+          {
+           "timestamp": 1797662700000,
+           "value": 3,
+           "partial": true
+          },
+          {
+           "timestamp": 1797663600000,
+           "value": 22
+          },
+          {
+           "timestamp": 1797664500000,
+           "value": 16
+          },
+          {
+           "timestamp": 1797665400000,
+           "value": 24
+          },
+          {
+           "timestamp": 1797666300000,
+           "value": 3,
+           "partial": true
+          }
+         ]
+        },
+        {
+         "labels": [
+          {
+           "key": {
+            "name": "service.name",
+            "signal": "",
+            "fieldContext": "",
+            "fieldDataType": ""
+           },
+           "value": "checkout"
+          }
+         ],
+         "values": [
+          {
+           "timestamp": 1797663600000,
+           "value": 1,
+           "partial": true
+          },
+          {
+           "timestamp": 1797664500000,
+           "value": 1,
+           "partial": true
+          }
+         ]
+        },
+        {
+         "labels": [
+          {
+           "key": {
+            "name": "service.name",
+            "signal": "",
+            "fieldContext": "",
+            "fieldDataType": ""
+           },
+           "value": "storefront"
+          }
+         ],
+         "values": [
+          {
+           "timestamp": 1797662700000,
+           "value": 10,
+           "partial": true
+          },
+          {
+           "timestamp": 1797663600000,
+           "value": 11
+          },
+          {
+           "timestamp": 1797664500000,
+           "value": 7
+          },
+          {
+           "timestamp": 1797665400000,
+           "value": 13,
+           "partial": true
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

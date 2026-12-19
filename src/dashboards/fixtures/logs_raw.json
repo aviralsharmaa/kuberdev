@@ -1,0 +1,117 @@
+{
+ "status": "success",
+ "data": {
+  "type": "raw",
+  "meta": {
+   "rowsScanned": 1000,
+   "bytesScanned": 10000,
+   "durationMs": 120,
+   "stepIntervals": {
+    "A": 5
+   }
+  },
+  "data": {
+   "results": [
+    {
+     "queryName": "A",
+     "nextCursor": "",
+     "rows": [
+      {
+       "data": {
+        "attributes_bool": {},
+        "attributes_number": {
+         "code.line.number": 283,
+         "status_code": 401
+        },
+        "attributes_string": {
+         "code.file.path": "/app/services/auth.py",
+         "code.function.name": "login",
+         "response_text": "{\"detail\":\"Invalid credentials\"}"
+        },
+        "body": {
+         "message": "Auth service login failed with non-200 response"
+        },
+        "id": "log1",
+        "resources_string": {
+         "deployment.environment": "prod",
+         "k8s.container.name": "payments-api",
+         "k8s.deployment.name": "payments-api",
+         "k8s.namespace.name": "payments",
+         "k8s.pod.name": "payments-api-58d5fc69c8-aaaaa",
+         "service.name": "payments-api"
+        },
+        "scope_name": "app.services.auth",
+        "severity_number": 17,
+        "severity_text": "ERROR",
+        "timestamp": 1797666366197603585
+       },
+       "timestamp": "2026-12-19T07:46:06.197603584Z"
+      },
+      {
+       "data": {
+        "attributes_bool": {},
+        "attributes_number": {
+         "code.line.number": 283,
+         "status_code": 401
+        },
+        "attributes_string": {
+         "code.file.path": "/app/services/auth.py",
+         "code.function.name": "login",
+         "response_text": "{\"detail\":\"Invalid credentials\"}"
+        },
+        "body": {
+         "message": "Auth service login failed with non-200 response"
+        },
+        "id": "log2",
+        "resources_string": {
+         "deployment.environment": "prod",
+         "k8s.container.name": "payments-api",
+         "k8s.deployment.name": "payments-api",
+         "k8s.namespace.name": "payments",
+         "k8s.pod.name": "payments-api-58d5fc69c8-bbbbb",
+         "service.name": "payments-api"
+        },
+        "scope_name": "app.services.auth",
+        "severity_number": 17,
+        "severity_text": "ERROR",
+        "timestamp": 1797666366197603586
+       },
+       "timestamp": "2026-12-19T07:45:55.724470272Z"
+      },
+      {
+       "data": {
+        "attributes_bool": {},
+        "attributes_number": {
+         "code.line.number": 283,
+         "status_code": 401
+        },
+        "attributes_string": {
+         "code.file.path": "/app/services/auth.py",
+         "code.function.name": "login",
+         "response_text": "{\"detail\":\"Invalid credentials\"}"
+        },
+        "body": {
+         "message": "Auth service login failed with non-200 response"
+        },
+        "id": "log3",
+        "resources_string": {
+         "deployment.environment": "prod",
+         "k8s.container.name": "payments-api",
+         "k8s.deployment.name": "payments-api",
+         "k8s.namespace.name": "payments",
+         "k8s.pod.name": "payments-api-58d5fc69c8-aaaaa",
+         "service.name": "payments-api"
+        },
+        "scope_name": "app.services.auth",
+        "severity_number": 17,
+        "severity_text": "ERROR",
+        "timestamp": 1797666366197603587
+       },
+       "timestamp": "2026-12-19T07:45:40.000000000Z"
+      }
+     ]
+    }
+   ]
+  }
+ }
+}
