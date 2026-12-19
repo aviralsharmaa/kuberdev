@@ -27,6 +27,15 @@ pub const all = [_]Logo{
 /// Gada prompt. It is also resources/icon.png, the icon built into the app bundle.
 pub const default: usize = 5;
 
+/// A picture a style file asks for (style.zig): shown in the rail and the Dock in place of the
+/// icon chosen in Settings, until that is chosen again.
+pub var custom: ?Logo = null;
+
+/// The icon being shown: the style file's picture, else `all[i]`.
+pub fn active(i: usize) Logo {
+    return custom orelse all[i];
+}
+
 /// The index of the icon saved as `slug`.
 pub fn find(slug: []const u8) ?usize {
     for (all, 0..) |l, i| if (std.mem.eql(u8, l.slug, slug)) return i;
@@ -38,7 +47,7 @@ pub fn find(slug: []const u8) ?usize {
 /// On Linux the launcher shows the icon of the desktop entry, so nothing changes there.
 pub fn showInDock(i: usize) void {
     if (builtin.os.tag != .macos) return;
-    const bytes = all[i].dock;
+    const bytes = active(i).dock;
     const data = objc.msg(objc.Object, objc.class("NSData"), "dataWithBytes:length:", .{ bytes.ptr, @as(objc.NSUInteger, bytes.len) });
     const image = objc.msg(?objc.Object, objc.alloc("NSImage"), "initWithData:", .{data}) orelse return;
     defer objc.release(image);

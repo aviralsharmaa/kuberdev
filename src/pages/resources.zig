@@ -9,6 +9,8 @@ const th = @import("../ui_theme.zig");
 const topology = @import("../topology.zig");
 const km = @import("../kube_model.zig");
 const cm = @import("common.zig");
+const glance = @import("../glance.zig");
+const gui = @import("glance_ui.zig");
 
 const Cache = struct {
     key: cm.Key = .{},
@@ -16,7 +18,16 @@ const Cache = struct {
     total: usize = 0,
     rows2: std.ArrayList(u32) = .empty,
     total2: usize = 0,
+    /// At a glance: rows of each state before the chips (failing, degraded, healthy) and what
+    /// the pickers can choose. `opts` lives in one of two arenas, so a popover that is open
+    /// while the list is rebuilt still reads memory that is there.
+    counts: [3]u32 = .{ 0, 0, 0 },
+    opts: glance.Opts = .{},
+    opt_arena: [2]?std.heap.ArenaAllocator = .{ null, null },
+    flip: u1 = 0,
 };
+/// The state chips and picks of each tab.
+var filters: [app.res_labels.len]glance.Filter = @splat(.{});
 var caches: [app.res_labels.len]Cache = @splat(.{});
 
 /// Lookups per snapshot generation.
@@ -135,17 +146,10 @@ pub fn draw(s: *app.State, c: *ui.Context) void {
     const mp = ensureMaps(s);
     const cache = &caches[ti];
     const q = std.mem.trim(u8, s.res_filter[ti].text(), " \t");
-    if (cache.key.changed(s.gen, &.{ s.namespace(), q })) rebuild(s, s.res_tab, cache, q);
-    {
-        var bar = ui.div(c).row().wFull().gap(10).pb(12).itemsCenter();
-        defer bar.end();
-        var f = ui.div(c).row().w(280).h(28).px(10).itemsCenter().bg(th.ink1).border(th.rule2);
-        _ = ui.textField(c, &s.res_filter[ti], .{ .placeholder = c.print("Filter {s}", .{std.ascii.lowerString(c.alloc().alloc(u8, label.len) catch @constCast(label), label)}), .width = .fill, .bare = true, .size = 12 });
-        f.end();
-        const all = s.res_tab == .nodes;
-        th.mono(c, c.print("{d} of {d}{s}", .{ cache.rows.items.len, cache.total, if (all) " · cluster-scoped" else "" }), 11, th.bone4);
-        if (s.res_tab == .network or s.res_tab == .autoscaling) th.mono(c, c.print("· {d} of {d} {s}", .{ cache.rows2.items.len, cache.total2, if (s.res_tab == .network) "ingresses" else "VPAs" }), 11, th.bone4);
-    }
+    const fh = filters[ti].hash();
+    const sh = s.glance.scope.hash();
+    if (cache.key.changed(s.gen, &.{ s.namespace(), q, std.mem.asBytes(&fh), std.mem.asBytes(&sh) })) rebuild(s, s.res_tab, cache, q, mp);
+    filterBar(s, c, ti, label, cache);
     if (s.kube_loading and s.synced_at_ms == 0) {
         cm.empty(c, c.print("Loading {s}…", .{if (s.kube.context().len > 0) s.kube.context() else "the cluster"}));
         return;
@@ -157,7 +161,7 @@ pub fn draw(s: *app.State, c: *ui.Context) void {
     const two = s.res_tab == .network or s.res_tab == .autoscaling;
     const room = pg.h - (if (s.res_tab == .secrets) @as(f32, 160) else 112);
     const cap1 = if (two) @max(170, room * 0.55) else room;
-    if (cache.rows.items.len == 0) cm.empty(c, c.print("Nothing here for {s}.", .{cm.scopeText(c, s)})) else switch (s.res_tab) {
+    if (cache.rows.items.len == 0) cm.empty(c, if (filters[ti].any()) "No row matches the chips and pickers above." else c.print("Nothing here for {s}.", .{cm.scopeText(c, s)})) else switch (s.res_tab) {
         .pods => pods(s, c, cache.rows.items, cap1, mp),
         .nodes => nodes(s, c, cache.rows.items, cap1, mp),
         .namespaces => namespaces(s, c, cache.rows.items, cap1, mp),
@@ -176,13 +180,14 @@ pub fn draw(s: *app.State, c: *ui.Context) void {
             cm.empty(c, if (s.res_tab == .autoscaling and !s.kube.vpa_available) "The VerticalPodAutoscaler API is not installed in this cluster." else c.print("Nothing here for {s}.", .{cm.scopeText(c, s)}));
         } else if (s.res_tab == .network) ingresses(s, c, cache.rows2.items, cap2, mp) else vpas(s, c, cache.rows2.items, cap2);
     }
+    savedViews(s, c, ti);
 }
 
 fn add(list: *std.ArrayList(u32), i: usize) void {
     list.append(cm.heap, @intCast(i)) catch {};
 }
 
-fn rebuild(s: *app.State, tab: app.ResTab, cache: *Cache, q: []const u8) void {
+fn rebuild(s: *app.State, tab: app.ResTab, cache: *Cache, q: []const u8, mp: *Maps) void {
     cache.rows.clearRetainingCapacity();
     cache.rows2.clearRetainingCapacity();
     cache.total = 0;
@@ -256,6 +261,79 @@ fn rebuild(s: *app.State, tab: app.ResTab, cache: *Cache, q: []const u8) void {
             if (cm.matches(&.{ w.name, w.namespace, w.kind, w.status, w.image }, q)) add(&cache.rows, i);
         },
     }
+    facets(s, tab, cache, mp);
+}
+
+// ---------------------------------------------------------------- state of a row
+
+fn nodeSev(n: *const km.Node, metric: ?km.NodeMetric) topology.Sev {
+    var sev: topology.Sev = if (!n.ready) .crit else if (n.pressure.len > 0) .warn else .ok;
+    if (metric) |x| sev = sev.worst(th.pctSev(x.cpu_percent)).worst(th.pctSev(x.memory_percent));
+    return sev;
+}
+
+fn nsSev(n: *const km.Namespace, st: [3]usize) topology.Sev {
+    return if (st[2] > 0) .crit else if (st[1] > 0 or !std.mem.eql(u8, n.phase, "Active")) .warn else .ok;
+}
+
+fn svcSev(eps: ?[2]usize) topology.Sev {
+    return if (eps) |e| (if (e[1] == 0) .warn else if (e[0] == e[1]) .ok else if (e[0] == 0) .crit else .warn) else .ok;
+}
+
+fn eventSev(e: *const km.Event) topology.Sev {
+    return if (std.mem.eql(u8, e.reason, "OOMKilled")) .crit else if (std.mem.eql(u8, e.event_type, "Warning")) .warn else .ok;
+}
+
+fn pvcSev(n: *const km.Storage) topology.Sev {
+    return if (std.mem.eql(u8, n.status, "Bound")) .ok else if (std.mem.eql(u8, n.status, "Lost")) .crit else .warn;
+}
+
+fn hpaAtMax(n: *const km.Autoscaler) bool {
+    const cur = std.fmt.parseInt(i64, n.current, 10) catch n.current_replicas;
+    return n.max_replicas > 0 and cur >= n.max_replicas;
+}
+
+/// Which pickers a tab offers: rows without owners, nodes or labels have none to choose by.
+const Picks = struct { owner: bool = false, label: bool = false, node: bool = false };
+
+fn picksOf(tab: app.ResTab) Picks {
+    return switch (tab) {
+        .pods => .{ .owner = true, .label = true, .node = true },
+        .workloads => .{ .label = true },
+        else => .{},
+    };
+}
+
+/// The fact of row `i` of `tab`: its state, and what the pickers choose by.
+fn factOf(s: *app.State, tab: app.ResTab, i: u32, mp: *Maps, al: std.mem.Allocator) glance.RowFact {
+    const k = &s.kube;
+    return switch (tab) {
+        .pods => .{ .sev = cm.podSev(&k.pod_items[i]), .owner = ownerOf(&k.pod_items[i]), .node = k.pod_items[i].node_name, .labels = k.pod_items[i].labels },
+        .nodes => .{ .sev = nodeSev(&k.node_items[i], if (mp.node_metric.get(k.node_items[i].name)) |mi| k.node_metrics[mi] else null) },
+        .namespaces => .{ .sev = nsSev(&k.namespace_items[i], mp.ns_pods.get(k.namespace_items[i].name) orelse [3]usize{ 0, 0, 0 }) },
+        .network => .{ .sev = svcSev(mp.eps.get(k2(al, k.network_items[i].namespace, k.network_items[i].name))) },
+        .events => .{ .sev = eventSev(&k.event_items[i]) },
+        .storage => .{ .sev = pvcSev(&k.storage_items[i]) },
+        .autoscaling => .{ .sev = if (hpaAtMax(&k.autoscaler_items[i])) .warn else .ok },
+        .workloads => .{ .sev = cm.wlSev(&k.workload_items[i]), .labels = k.workload_items[i].selector },
+        .configmaps, .secrets => .{ .sev = .ok },
+    };
+}
+
+/// Counts the rows of the first table by state, applies the chips and pickers, and puts the
+/// failing rows first. Runs with the rest of `rebuild`, so only when the snapshot, the scope, the
+/// text or a facet changed.
+fn facets(s: *app.State, tab: app.ResTab, cache: *Cache, mp: *Maps) void {
+    const ti = @backingInt(tab);
+    // The next arena is the one not in use: the other keeps what an open popover reads.
+    cache.flip ^= 1;
+    if (cache.opt_arena[cache.flip]) |*ar| _ = ar.reset(.retain_capacity) else cache.opt_arena[cache.flip] = .init(cm.heap);
+    const al = cache.opt_arena[cache.flip].?.allocator();
+    const facts = al.alloc(glance.RowFact, cache.rows.items.len) catch return;
+    for (cache.rows.items, facts) |i, *f| {
+        f.* = factOf(s, tab, i, mp, al);
+    }
+    glance.facet(al, &cache.rows, facts, &filters[ti], &cache.counts, &cache.opts);
 }
 
 // ---------------------------------------------------------------- tabs
@@ -297,8 +375,7 @@ fn nodes(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *Maps) 
     while (tb.next()) |r| {
         const n = &s.kube.node_items[rows[r]];
         const metric: ?km.NodeMetric = if (mp.node_metric.get(n.name)) |mi| s.kube.node_metrics[mi] else null;
-        var sev: topology.Sev = if (!n.ready) .crit else if (n.pressure.len > 0) .warn else .ok;
-        if (metric) |x| sev = sev.worst(th.pctSev(x.cpu_percent)).worst(th.pctSev(x.memory_percent));
+        const sev = nodeSev(n, metric);
         const tid = c.print("node:{s}", .{n.name});
         if (tb.clicked()) cm.traceTo(s, tid);
         while (tb.cell()) |col| switch (col) {
@@ -329,7 +406,7 @@ fn namespaces(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *M
         const n = &s.kube.namespace_items[rows[r]];
         const st = mp.ns_pods.get(n.name) orelse [3]usize{ 0, 0, 0 };
         const iss = mp.ns_issues.get(n.name) orelse 0;
-        const sev: topology.Sev = if (st[2] > 0) .crit else if (st[1] > 0 or !std.mem.eql(u8, n.phase, "Active")) .warn else .ok;
+        const sev = nsSev(n, st);
         const tid = c.print("ns:{s}", .{n.name});
         if (tb.clicked()) cm.traceTo(s, tid);
         while (tb.cell()) |col| switch (col) {
@@ -359,7 +436,7 @@ fn services(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32, mp: *Map
     while (tb.next()) |r| {
         const n = &s.kube.network_items[rows[r]];
         const eps = mp.eps.get(c.print("{s}\x00{s}", .{ n.namespace, n.name }));
-        const sev: topology.Sev = if (eps) |e| (if (e[1] == 0) .warn else if (e[0] == e[1]) .ok else if (e[0] == 0) .crit else .warn) else .ok;
+        const sev = svcSev(eps);
         const tid = c.print("svc:{s}/{s}", .{ n.namespace, n.name });
         if (tb.clicked()) cm.traceTo(s, tid);
         while (tb.cell()) |col| switch (col) {
@@ -477,7 +554,7 @@ fn events(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
     var tb = cm.table(c, &s.res_table[6], &cols, rows.len, cm.tableHeight(rows.len, cap));
     while (tb.next()) |r| {
         const e = &s.kube.event_items[rows[r]];
-        const sev: topology.Sev = if (std.mem.eql(u8, e.reason, "OOMKilled")) .crit else if (std.mem.eql(u8, e.event_type, "Warning")) .warn else .ok;
+        const sev = eventSev(e);
         const target = eventTarget(c, e);
         if (tb.clicked()) {
             if (target.len > 0) cm.traceTo(s, target) else s.toast(c.print("Not linked · The chain has no {s} hops. It draws namespaces, workloads, pods, Services, Ingresses, nodes, HPAs and claims.", .{e.object_kind}));
@@ -500,7 +577,7 @@ fn storage(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
     var tb = cm.table(c, &s.res_table[7], &cols, rows.len, cm.tableHeight(rows.len, cap));
     while (tb.next()) |r| {
         const n = &s.kube.storage_items[rows[r]];
-        const sev: topology.Sev = if (std.mem.eql(u8, n.status, "Bound")) .ok else if (std.mem.eql(u8, n.status, "Lost")) .crit else .warn;
+        const sev = pvcSev(n);
         const tid = c.print("pvc:{s}/{s}", .{ n.namespace, n.name });
         if (tb.clicked()) cm.traceTo(s, tid);
         while (tb.cell()) |col| switch (col) {
@@ -522,8 +599,7 @@ fn hpas(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
     var tb = cm.table(c, &s.res_table[8], &cols, rows.len, cm.tableHeight(rows.len, cap));
     while (tb.next()) |r| {
         const n = &s.kube.autoscaler_items[rows[r]];
-        const cur = std.fmt.parseInt(i64, n.current, 10) catch n.current_replicas;
-        const at_max = n.max_replicas > 0 and cur >= n.max_replicas;
+        const at_max = hpaAtMax(n);
         const sev: topology.Sev = if (at_max) .warn else .ok;
         const tid = c.print("hpa:{s}/{s}", .{ n.namespace, n.name });
         if (tb.clicked()) cm.traceTo(s, tid);
@@ -593,4 +669,221 @@ fn workloads(s: *app.State, c: *ui.Context, rows: []const u32, cap: f32) void {
         };
     }
     tb.end();
+}
+
+// ---------------------------------------------------------------- chips, pickers, saved views
+
+const PickKind = enum { none, owner, label, node, save };
+var pick: PickKind = .none;
+var pick_tab: usize = 0;
+var pick_anchor: ui.Rect = .{};
+var pick_search: ui.TextBuffer = .{};
+var save_name: ui.TextBuffer = .{};
+
+pub fn closePicker() void {
+    pick = .none;
+}
+
+fn openPicker(kind: PickKind, tab: usize, anchor: ui.Rect) void {
+    pick = if (pick == kind and pick_tab == tab) .none else kind;
+    pick_tab = tab;
+    pick_anchor = anchor;
+    pick_search.set("");
+    save_name.set("");
+}
+
+/// A pick as a chip with a cross: "owner: payments-worker ✕".
+fn pickChip(c: *ui.Context, kind: []const u8, value: []const u8) bool {
+    var b = ui.div(c).row().h(22).px(8).gap(6).itemsCenter().control().bg(th.ink1).border(th.rule2).hover(th.ink2);
+    defer b.end();
+    const style: ui.TextStyle = .{ .size = 11, .mono = true, .color = th.bone2 };
+    ui.text(c, c.print("{s}: {s}", .{ kind, th.fit(c, value, style, 180) }), style);
+    ui.text(c, "✕", .{ .size = 10, .mono = true, .color = th.bone4 });
+    return b.clicked();
+}
+
+fn filterBar(s: *app.State, c: *ui.Context, ti: usize, label: []const u8, cache: *Cache) void {
+    const f = &filters[ti];
+    const pk = picksOf(s.res_tab);
+    var bar = ui.div(c).row().wFull().gap(8).pb(12).itemsCenter();
+    defer bar.end();
+    {
+        var fld = ui.div(c).row().w(300).h(28).px(10).itemsCenter().bg(th.ink1).border(th.rule2);
+        defer fld.end();
+        _ = ui.textField(c, &s.res_filter[ti], .{ .placeholder = c.print("Filter {s}", .{std.ascii.lowerString(c.alloc().alloc(u8, label.len) catch @constCast(label), label)}), .width = .fill, .bare = true, .size = 12 });
+    }
+    if (gui.chip(c, "Failing", cache.counts[0], .crit, f.mask & glance.bit_fail != 0)) f.mask ^= glance.bit_fail;
+    if (gui.chip(c, "Degraded", cache.counts[1], .warn, f.mask & glance.bit_degr != 0)) f.mask ^= glance.bit_degr;
+    if (gui.chip(c, "Healthy", cache.counts[2], .plain, f.mask & glance.bit_ok != 0)) f.mask ^= glance.bit_ok;
+    var gap = ui.div(c).w(8);
+    gap.end();
+    inline for (.{ .{ "owner", &f.owner }, .{ "label", &f.label }, .{ "node", &f.node } }) |e| {
+        var i: usize = 0;
+        while (i < e[1].n) {
+            if (pickChip(c, e[0], e[1].name(i))) {
+                var copy: [96]u8 = undefined;
+                const v = e[1].name(i);
+                @memcpy(copy[0..v.len], v);
+                e[1].toggle(copy[0..v.len]);
+            } else i += 1;
+        }
+    }
+    if (pk.owner and gui.chip(c, "+ Owner", null, .plain, pick == .owner and pick_tab == ti)) openPicker(.owner, ti, gui.last_rect);
+    if (pk.label and gui.chip(c, "+ Label", null, .plain, pick == .label and pick_tab == ti)) openPicker(.label, ti, gui.last_rect);
+    if (pk.node and gui.chip(c, "+ Node", null, .plain, pick == .node and pick_tab == ti)) openPicker(.node, ti, gui.last_rect);
+    var sp = ui.div(c).grow();
+    sp.end();
+    th.mono(c, c.print("{d} of {d}{s}", .{ cache.rows.items.len, cache.total, if (s.res_tab == .nodes) " · cluster-scoped" else "" }), 11, th.bone4);
+    if (s.res_tab == .network or s.res_tab == .autoscaling) th.mono(c, c.print("· {d} of {d} {s}", .{ cache.rows2.items.len, cache.total2, if (s.res_tab == .network) "ingresses" else "VPAs" }), 11, th.bone4);
+    if (gui.small(c, "Save view", false)) openPicker(.save, ti, gui.last_rect);
+}
+
+fn savedViews(s: *app.State, c: *ui.Context, ti: usize) void {
+    const g = &s.glance;
+    var gap = ui.div(c).h(14);
+    gap.end();
+    var box = ui.div(c).row().wFull().gap(10).px(12).py(10).itemsCenter().bg(th.ink1).border(th.rule2);
+    defer box.end();
+    var edge = ui.div(c).size(2, 14).bg(th.sig);
+    edge.end();
+    ui.text(c, "SAVED VIEWS", .{ .size = 10, .weight = .semibold, .mono = true, .color = th.sig });
+    var any = false;
+    var apply: ?usize = null;
+    var drop: ?usize = null;
+    for (g.views[0..g.n_views], 0..) |*v, i| {
+        if (v.tab != ti) continue;
+        if (any) th.mono(c, "·", 12, th.bone4);
+        any = true;
+        var chip = ui.div(c).row().gap(6).itemsCenter();
+        defer chip.end();
+        var name = ui.div(c).control().hover(th.ink2).px(2);
+        if (name.clicked()) apply = i;
+        ui.text(c, v.nameText(), .{ .size = 12, .color = th.bone2 });
+        name.end();
+        var x = ui.div(c).control().px(2);
+        if (x.clicked()) drop = i;
+        ui.tooltip(c, x.interaction(), "Delete this view");
+        ui.text(c, "✕", .{ .size = 9, .mono = true, .color = th.bone4 });
+        x.end();
+    }
+    if (!any) ui.text(c, "Save view keeps the state chips and picks of this table under a name.", .{ .size = 12, .color = th.bone3 });
+    if (apply) |i| {
+        const v = &g.views[i];
+        filters[ti] = v.filter;
+        s.res_filter[ti].set(v.textValue());
+    }
+    if (drop) |i| g.removeView(i);
+}
+
+/// The picker and the save-view popover, over the whole window.
+pub fn overlay(s: *app.State, c: *ui.Context) void {
+    if (pick == .none) return;
+    if (s.route != .resources or @backingInt(s.res_tab) != pick_tab) return closePicker();
+    var back = ui.div(c).absolute().wFull().hFull();
+    if (back.clicked()) closePicker();
+    back.end();
+    const cache = &caches[pick_tab];
+    const f = &filters[pick_tab];
+    const w: f32 = 300;
+    const x = @max(8, @min(pick_anchor.x, c.size.w - w - 12));
+    var pop = ui.div(c).absolute().offset(x, pick_anchor.y + pick_anchor.h + 4).w(w).column().bg(th.ink1).border(th.rule2).shadowMd();
+    defer pop.end();
+    _ = pop.interaction();
+    {
+        var head = ui.div(c).row().wFull().px(12).py(10).itemsCenter().justifyBetween().border(th.rule);
+        defer head.end();
+        th.label(c, switch (pick) {
+            .owner => "Owner",
+            .label => "Label",
+            .node => "Node",
+            else => "Save view",
+        }, th.bone3);
+        gui.kbd(c, "esc");
+    }
+    if (pick == .save) {
+        {
+            var body = ui.div(c).column().wFull().px(12).py(10).gap(6);
+            defer body.end();
+            th.mono(c, "A name for this table's state chips, pickers and filter text.", 10.5, th.bone3);
+            var fld = ui.div(c).row().wFull().h(28).px(10).itemsCenter().bg(th.ink0).border(th.sig);
+            defer fld.end();
+            _ = ui.textField(c, &save_name, .{ .placeholder = "My payments", .width = .fill, .bare = true, .size = 12 });
+        }
+        var foot = ui.div(c).row().wFull().gap(8).px(12).py(10).itemsCenter().justifyEnd().border(th.rule);
+        defer foot.end();
+        const name = std.mem.trim(u8, save_name.text(), " ");
+        if (gui.small(c, "Cancel", false)) closePicker();
+        if (gui.small(c, "Save", true) and name.len > 0 and name.len <= glance.view_name_max) {
+            var v: glance.View = .{ .tab = @intCast(pick_tab), .filter = f.* };
+            @memcpy(v.name[0..name.len], name);
+            v.name_len = @intCast(name.len);
+            const q = std.mem.trim(u8, s.res_filter[pick_tab].text(), " \t");
+            const qn = @min(q.len, v.text.len);
+            @memcpy(v.text[0..qn], q[0..qn]);
+            v.text_len = @intCast(qn);
+            if (s.glance.addView(v)) s.toast("View saved") else s.toast("Sixteen views is the most: delete one first");
+            closePicker();
+        }
+        return;
+    }
+    const picks: *glance.Picks = switch (pick) {
+        .owner => &f.owner,
+        .label => &f.label,
+        else => &f.node,
+    };
+    const opts: []const glance.Opt = switch (pick) {
+        .owner => cache.opts.owner,
+        .label => cache.opts.label,
+        else => cache.opts.node,
+    };
+    {
+        var q = ui.div(c).row().wFull().px(12).py(8).border(th.rule);
+        defer q.end();
+        var fld = ui.div(c).row().wFull().h(28).px(10).itemsCenter().bg(th.ink0).border(th.sig);
+        defer fld.end();
+        _ = ui.textField(c, &pick_search, .{ .placeholder = switch (pick) {
+            .owner => "Find an owner",
+            .label => "Find a label (app=…)",
+            else => "Find a node",
+        }, .width = .fill, .bare = true, .size = 12 });
+    }
+    var chosen: ?[]const u8 = null;
+    {
+        var body = ui.div(c).column().wFull().maxH(300).scrollY().py(4);
+        defer body.end();
+        const q = std.mem.trim(u8, pick_search.text(), " ");
+        var shown: usize = 0;
+        for (opts) |o| {
+            if (q.len > 0 and !cm.matches(&.{o.name}, q)) continue;
+            if (shown >= 200) break;
+            shown += 1;
+            var row = ui.div(c).row().wFull().px(12).py(6).gap(9).itemsCenter().control().hover(th.ink2);
+            defer row.end();
+            if (row.clicked()) chosen = o.name;
+            const on = picks.has(o.name);
+            gui.checkbox(c, on);
+            const st: ui.TextStyle = .{ .size = 11.5, .mono = true, .color = if (on) th.bone else th.bone2 };
+            ui.text(c, th.fit(c, o.name, st, 190), st);
+            var sp = ui.div(c).grow();
+            sp.end();
+            th.mono(c, c.print("{d}", .{o.n}), 10.5, th.bone4);
+        }
+        if (shown == 0) {
+            var none = ui.div(c).px(12).py(10);
+            defer none.end();
+            th.mono(c, if (opts.len == 0) "Nothing to choose from here." else "No match.", 11, th.bone3);
+        }
+    }
+    {
+        var foot = ui.div(c).row().wFull().px(12).py(10).itemsCenter().justifyBetween().border(th.rule);
+        defer foot.end();
+        if (gui.small(c, "Clear", false)) while (picks.n > 0) {
+            var copy: [96]u8 = undefined;
+            const v = picks.name(0);
+            @memcpy(copy[0..v.len], v);
+            picks.toggle(copy[0..v.len]);
+        };
+        if (gui.small(c, "Done", true)) closePicker();
+    }
+    if (chosen) |name| picks.toggle(name);
 }

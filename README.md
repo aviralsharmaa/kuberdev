@@ -39,6 +39,7 @@ The application and repository contain no Swift, SwiftUI, Electron, React, HTML,
 ## Features
 
 - Signal Graphite interface in a dark and a light appearance, where color only ever means state; switch it in Settings (⌘, or the foot of the rail) and it is kept for the next launch
+- Needs you, the home page: every problem ranked worst first with its evidence, the hops it crosses and how long it has lasted, a drawer with the details, and the objects you pinned when nothing is wrong. Changes lists what differs since your last look, and Apps lists each workload with its whole route. State chips with counts, owner, label and node pickers and saved views sit above every Resources table, and the namespace filter takes several namespaces
 - Kubernetes Pods, Nodes, Namespaces, Network, ConfigMaps, Secret metadata, Events, Storage, Autoscaling, and Workloads
 - Kubeconfig context switching, namespace filters, text search, clickable row context, and exact Service port-forward commands
 - Live CPU and memory metrics, requests and limits, OOMKilled and restart alerts, owner context, Service-to-Pod mapping, HPA/VPA context, and donut charts
@@ -48,6 +49,7 @@ The application and repository contain no Swift, SwiftUI, Electron, React, HTML,
 - Settings as a page: General (appearance, icon, updates, setup guide), Clusters, Environment (the tools found, the AWS profile and region, what Kuberdev may change, the session log) and Plugins
 - Rail sections that fold to their heading, kept for the next launch; collapsed, the rail shows an icon per section with a red dot where something fails
 - Text in every page and in the chain inspector selects and copies (⌘C); Copy writes an object, an issue or a table row out as text to paste into a chat or a ticket
+- A style file: colors for both appearances, corner radius, border width, shadow, fonts and your own app icon from one text file (import as many as you like in Settings · General · Style and switch between them or back to the default, or `KUBERDEV_STYLE=<path>`). Start from [`resources/styles/example.conf`](resources/styles/example.conf)
 - A terminal in the app's own colors, dark or light, following the appearance
 - Slack plugin: an incoming webhook, a Send to Slack button on any issue, and optional alerts when a new failing issue appears
 - SigNoz plugin: an object's logs and traces in SigNoz from the chain inspector, and its error logs over the last 15 minutes counted with an API key

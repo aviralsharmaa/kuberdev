@@ -13,6 +13,10 @@ const process = @import("process.zig");
 const ui_topology = @import("ui_topology.zig");
 const log = @import("log.zig");
 const ui_theme = @import("ui_theme.zig");
+const style = @import("style.zig");
+// at-a-glance pages go here
+
+// dashboards pages go here
 
 const version = @import("build_options").version;
 
@@ -65,6 +69,7 @@ fn view(s: *app.State, c: *myzig.ui.Context) void {
     logChanges(s);
     dropStaleAtlasCopy(c);
     shell.view(s, c);
+    style.restyle(c);
 }
 
 var atlas_side: u32 = 0;
@@ -134,7 +139,6 @@ fn onNotification(s: *app.State, r: myzig.NotificationResponse) void {
 
 fn pageName(s: *const app.State) []const u8 {
     return switch (s.route) {
-        .overview => "overview",
         .resources => switch (s.res_tab) {
             inline else => |t| "resources/" ++ @tagName(t),
         },
@@ -145,6 +149,8 @@ fn pageName(s: *const app.State) []const u8 {
         .settings => switch (s.settings_tab) {
             inline else => |t| "settings/" ++ @tagName(t),
         },
+        // Pages without tabs (overview, new ones) need no edit here.
+        else => @tagName(s.route),
     };
 }
 
@@ -273,6 +279,7 @@ pub fn main(init: std.process.Init) !void {
     state.loadKubeconfigs();
     state.applyEnvironment();
     if (!scripted and !state.setup_done) state.openSetup(.welcome);
+    style.reload(state);
     applyStartRoute(state);
     logos.showInDock(state.icon);
     if (!scripted) ui_topology.loadLayout(state);
@@ -321,7 +328,7 @@ fn applyStartRoute(s: *app.State) void {
     if (std.mem.eql(u8, head, "resources")) {
         s.route = .resources;
         for (app.res_labels, 0..) |label, i| if (std.ascii.eqlIgnoreCase(label, sub)) {
-            s.res_tab = @enumFromInt(i);
+            s.res_tab = @fromBackingInt(@intCast(i));
         };
     } else if (std.mem.eql(u8, head, "topology")) {
         s.route = .topology;
@@ -337,6 +344,8 @@ fn applyStartRoute(s: *app.State) void {
     } else if (std.mem.eql(u8, head, "clusters")) {
         s.route = .settings;
         s.settings_tab = .clusters;
+    } else if (std.meta.stringToEnum(app.Route, head)) |r| {
+        s.route = r;
     }
 }
 
@@ -349,4 +358,5 @@ test {
     _ = @import("kubeconfigs.zig");
     _ = log;
     _ = ui_theme;
+    _ = style;
 }
