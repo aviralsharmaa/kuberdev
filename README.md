@@ -109,6 +109,21 @@ Settings · Plugins turns them on. Both are off until you add an address.
 
 The webhook, address and key stay in `~/Library/Application Support/Kuberdev/plugins.tsv`, readable by you alone, and never reach the log. Requests go through `curl`, which reads them from a private file it deletes afterwards, never from its command line.
 
+## Dashboards
+
+Dashboards are files. A coding agent (Claude Code or any other) writes `<name>.dashboard.json` into a folder on your computer, and Kuberdev draws it from SigNoz data as soon as the file is saved. There is nothing to import and nothing to set up inside Kuberdev beyond the SigNoz address and key in Settings · Plugins.
+
+| | |
+|---|---|
+| macOS | `~/Library/Application Support/Kuberdev/dashboards/` |
+| Linux | `~/.config/kuberdev/dashboards/` |
+
+- **Ask for one.** Dashboards, Ask Claude… copies a prompt that names the folder and tells the agent to read `AGENTS.md` and `DATA.md` there and to use the SigNoz MCP server to find the data. Both documents (and three working examples) are kept in the folder by Kuberdev; their source is in [`docs/dashboards/`](docs/dashboards/).
+- **Nine widgets:** stat, time series, bar, table, status grid, gauge, heatmap, top list and text. A panel's query is a SigNoz v5 `query_range` body with `{{from}}`, `{{to}}`, `{{step}}`, `{{namespaces}}` and `{{context}}` filled in by Kuberdev. A declarative transform (`select`, `map`, `filter`, `group`, `sum`, `rate`, `compute`, `sort`, `top`, `unit`, `state`) turns the answer into rows. No code runs.
+- **Header:** time range 15m to 7d, refresh off to 5m (never faster than 15 s, and only while the page is open), at most 4 requests at once and one per panel.
+- **Errors are shown on the panel**, naming the step and what was found. A new or changed file shows a review (the live answer and the output of every step) with Keep and Disable.
+- **Read only.** A dashboard cannot change a cluster or SigNoz, cannot run code and never sees the API key. SigNoz is reached over https (plain http only for localhost).
+
 ## Requirements
 
 - A Mac with Apple silicon or an Intel processor, running macOS 13 (Ventura) or newer. Zig and the bundled terminal library both need macOS 13, so older versions cannot open the app.

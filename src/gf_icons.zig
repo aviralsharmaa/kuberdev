@@ -40,6 +40,7 @@ const icons = [_]struct { []const u8, []const u8 }{
     .{ "gf.nav.topology", head ++ "<rect x=\"1.8\" y=\"6.6\" width=\"2.8\" height=\"2.8\" rx=\".6\"/><rect x=\"11.4\" y=\"2.4\" width=\"2.8\" height=\"2.8\" rx=\".6\"/><rect x=\"11.4\" y=\"10.8\" width=\"2.8\" height=\"2.8\" rx=\".6\"/><path d=\"M4.6 8h3.2M7.8 8V3.8h3.6M7.8 8v4.2h3.6\"/>" ++ tail },
     .{ "gf.nav.aws", head ++ "<path d=\"M4.5 10.6h7.1a2.6 2.6 0 0 0 .2-5.2 3.8 3.8 0 0 0-7.3-.9A3 3 0 0 0 4.5 10.6z\"/><path d=\"M8 10.6v2.2M8 12.8l-2.2 1.2M8 12.8l2.2 1.2\"/>" ++ tail },
     // dashboards icons go here
+    .{ "gf.nav.dashboards", head ++ "<rect x=\"2\" y=\"2.4\" width=\"5.2\" height=\"4.4\" rx=\".6\"/><rect x=\"8.8\" y=\"2.4\" width=\"5.2\" height=\"7\" rx=\".6\"/><rect x=\"2\" y=\"8.2\" width=\"5.2\" height=\"5.4\" rx=\".6\"/><path d=\"M8.8 11.4h5.2M8.8 13.6h3\"/>" ++ tail },
     // The shell: Settings and the rail's collapse.
     .{ "gf.settings", head ++ "<circle cx=\"8\" cy=\"8\" r=\"2.2\"/><path d=\"M8 1.6v1.8M8 12.6v1.8M1.6 8h1.8M12.6 8h1.8M3.5 3.5l1.3 1.3M11.2 11.2l1.3 1.3M3.5 12.5l1.3-1.3M11.2 4.8l1.3-1.3\"/><circle cx=\"8\" cy=\"8\" r=\"4.6\"/>" ++ tail },
     .{ "gf.sidebar", head ++ "<rect x=\"1.8\" y=\"2.6\" width=\"12.4\" height=\"10.8\" rx=\"1.4\"/><path d=\"M6 2.6v10.8M10.4 6.2L8.6 8l1.8 1.8\"/>" ++ tail },

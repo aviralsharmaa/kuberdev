@@ -29,6 +29,7 @@ pub const Route = enum {
     topology,
     aws,
     // dashboards pages go here
+    dashboards,
     settings,
 };
 pub const SettingsTab = enum {
@@ -47,6 +48,7 @@ pub const RailSection = enum {
     topology,
     aws,
     // dashboards rail sections go here
+    dashboards,
 };
 pub const ResTab = enum { pods, nodes, namespaces, network, configmaps, secrets, events, storage, autoscaling, workloads };
 pub const res_labels = [_][]const u8{ "Pods", "Nodes", "Namespaces", "Network", "ConfigMaps", "Secrets", "Events", "Storage", "Autoscaling", "Workloads" };
@@ -152,6 +154,8 @@ pub const State = struct {
     /// Slack and SigNoz (plugins.zig), and their requests and alerts (plugin_jobs.zig).
     plugins: plugins.Config = .{},
     plug: plugin_jobs.Ui = .{},
+    /// Dashboards from the watched folder (dashboards/state.zig).
+    dash: @import("dashboards/state.zig").State = .{},
     /// The app icon, an index into `logos.all`.
     icon: usize = logos.default,
     /// The style file chosen in Settings (style.zig); empty when none.

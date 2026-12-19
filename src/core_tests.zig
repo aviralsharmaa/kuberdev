@@ -20,6 +20,7 @@ test {
     _ = @import("dashboards/query.zig");
     _ = @import("dashboards/view.zig");
     _ = @import("dashboards/store.zig");
+    _ = @import("dashboards/prompt.zig");
     _ = @import("dashboards/examples_test.zig");
 }
 

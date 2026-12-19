@@ -19,6 +19,7 @@ const settings_page = @import("pages/settings.zig");
 const setup = @import("pages/setup.zig");
 const compare = @import("pages/compare.zig");
 // dashboards pages go here
+const dash_page = @import("pages/dashboards.zig");
 
 const logos = @import("logos.zig");
 
@@ -244,6 +245,12 @@ fn rail(s: *app.State, c: *ui.Context) void {
             }
         };
         // dashboards rail sections go here
+        dash_page.pump(s);
+        gap(c);
+        if (section(s, c, "gf.nav.dashboards", "Dashboards", s.route == .dashboards, .dashboards, dash_page.needsLook(s))) s.go(.dashboards);
+        if (open(s, .dashboards)) for (dash_page.railItems(s, c)) |it| {
+            if (subItem(c, it.label, it.count, it.sev, it.on)) dash_page.openItem(s, it.index);
+        };
     }
     hline(c);
     var foot = ui.div(c).column().wFull().px(if (s.rail_min) 8 else 12).pt(10).gap(6);
@@ -456,6 +463,7 @@ fn page(s: *app.State, c: *ui.Context) void {
         .topology => compare.draw(s, c),
         .aws => aws_page.draw(s, c),
         // dashboards pages go here
+        .dashboards => dash_page.draw(s, c),
         .settings => settings_page.draw(s, c),
     }
 }

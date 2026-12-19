@@ -1,0 +1,31 @@
+{
+  "schema": "kuberdev-dashboard/1",
+  "title": "Panel states",
+  "description": "One panel for each way a panel can fail. Made for the screenshots.",
+  "panels": [
+    { "title": "Errors by service", "grid": { "x": 0, "y": 0, "w": 4, "h": 3 },
+      "query": { "requestType": "time_series", "compositeQuery": { "queries": [ { "type": "builder_query", "spec": { "name": "A", "signal": "logs", "stepInterval": "{{step}}", "filter": { "expression": "severity_text = 'ERROR'" }, "groupBy": [ { "name": "service.name" } ], "aggregations": [ { "expression": "count()" } ], "limit": 5 } } ] } },
+      "transform": [ { "op": "select", "path": "data.data.results[0].aggregations[0].series" }, { "op": "map", "fields": { "service": "label('service')", "errors": "sum(values[*].value)" } } ],
+      "widget": { "type": "bar", "label": "service", "value": "errors" } },
+    { "title": "P99 latency", "grid": { "x": 4, "y": 0, "w": 4, "h": 3 },
+      "query": { "requestType": "scalar", "compositeQuery": { "queries": [ { "type": "builder_query", "spec": { "name": "A", "signal": "traces", "filter": { "expression": "FORCE403" }, "aggregations": [ { "expression": "p99(duration_nano)" } ], "limit": 1 } } ] } },
+      "transform": [ { "op": "select", "path": "data.data.results[0].data" }, { "op": "map", "fields": { "p99": "[0]" } } ],
+      "widget": { "type": "stat", "value": "p99" } },
+    { "title": "Slowest endpoints", "grid": { "x": 8, "y": 0, "w": 4, "h": 3 },
+      "query": { "requestType": "scalar", "compositeQuery": { "queries": [ { "type": "builder_query", "spec": { "name": "A", "signal": "traces", "filter": { "expression": "FORCE400" }, "aggregations": [ { "expression": "count()" } ], "limit": 1 } } ] } },
+      "transform": [ { "op": "select", "path": "data.data.results[0].data" }, { "op": "map", "fields": { "n": "[0]" } } ],
+      "widget": { "type": "stat", "value": "n" } },
+    { "title": "Apdex", "grid": { "x": 0, "y": 3, "w": 4, "h": 3 },
+      "query": { "requestType": "scalar", "compositeQuery": { "queries": [ { "type": "builder_query", "spec": { "name": "A", "signal": "traces", "filter": { "expression": "FORCEEMPTY" }, "aggregations": [ { "expression": "count()" } ], "limit": 1 } } ] } },
+      "transform": [ { "op": "select", "path": "data.data.results[0].data" }, { "op": "map", "fields": { "n": "[0]" } } ],
+      "widget": { "type": "stat", "value": "n" } },
+    { "title": "Requests", "grid": { "x": 4, "y": 3, "w": 4, "h": 3 },
+      "query": { "requestType": "scalar", "compositeQuery": { "queries": [ { "type": "builder_query", "spec": { "name": "A", "signal": "traces", "aggregations": [ { "expression": "count()" } ], "limit": 1 } } ] } },
+      "transform": [ { "op": "select", "path": "data.data.results[0].data" }, { "op": "map", "fields": { "n": "[0]" } } ],
+      "widget": { "type": "stat", "value": "total" } },
+    { "title": "Error rate", "grid": { "x": 8, "y": 3, "w": 4, "h": 3 },
+      "query": { "requestType": "scalar", "compositeQuery": { "queries": [ { "type": "builder_query", "spec": { "name": "A", "signal": "traces", "aggregations": [ { "expression": "count()" } ], "limit": 1 } } ] } },
+      "transform": [ { "op": "select", "path": "data.data.results[0].data" }, { "op": "map", "fields": { "n": "[0]" } } ],
+      "widget": { "type": "stat", "value": "n", "colour": "red" } }
+  ]
+}
