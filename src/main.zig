@@ -14,6 +14,9 @@ const ui_topology = @import("ui_topology.zig");
 const log = @import("log.zig");
 const ui_theme = @import("ui_theme.zig");
 const style = @import("style.zig");
+// at-a-glance pages go here
+
+// dashboards pages go here
 
 const version = @import("build_options").version;
 
@@ -136,7 +139,6 @@ fn onNotification(s: *app.State, r: myzig.NotificationResponse) void {
 
 fn pageName(s: *const app.State) []const u8 {
     return switch (s.route) {
-        .overview => "overview",
         .resources => switch (s.res_tab) {
             inline else => |t| "resources/" ++ @tagName(t),
         },
@@ -147,6 +149,8 @@ fn pageName(s: *const app.State) []const u8 {
         .settings => switch (s.settings_tab) {
             inline else => |t| "settings/" ++ @tagName(t),
         },
+        // Pages without tabs (overview, new ones) need no edit here.
+        else => @tagName(s.route),
     };
 }
 
@@ -340,6 +344,8 @@ fn applyStartRoute(s: *app.State) void {
     } else if (std.mem.eql(u8, head, "clusters")) {
         s.route = .settings;
         s.settings_tab = .clusters;
+    } else if (std.meta.stringToEnum(app.Route, head)) |r| {
+        s.route = r;
     }
 }
 

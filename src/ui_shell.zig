@@ -11,12 +11,14 @@ const app = @import("app_state.zig");
 const topology = @import("topology.zig");
 const teleport = @import("teleport.zig");
 const ui_topology = @import("ui_topology.zig");
+// at-a-glance pages go here
 const overview = @import("pages/overview.zig");
 const resources = @import("pages/resources.zig");
 const aws_page = @import("pages/aws_page.zig");
 const settings_page = @import("pages/settings.zig");
 const setup = @import("pages/setup.zig");
 const compare = @import("pages/compare.zig");
+// dashboards pages go here
 
 const logos = @import("logos.zig");
 
@@ -203,6 +205,7 @@ fn rail(s: *app.State, c: *ui.Context) void {
     var body = ui.div(c).column().wFull().grow().scrollY();
     {
         defer body.end();
+        // at-a-glance rail sections go here
         if (section(s, c, "gf.nav.overview", "Overview", s.route == .overview, null, false)) s.go(.overview);
         if (section(s, c, "gf.nav.resources", "Resources", s.route == .resources, .resources, resAlert(s))) s.go(.resources);
         if (open(s, .resources)) for (app.res_labels, 0..) |label, i| {
@@ -240,6 +243,7 @@ fn rail(s: *app.State, c: *ui.Context) void {
                 s.aws_tab = tab;
             }
         };
+        // dashboards rail sections go here
     }
     hline(c);
     var foot = ui.div(c).column().wFull().px(if (s.rail_min) 8 else 12).pt(10).gap(6);
@@ -446,10 +450,12 @@ fn page(s: *app.State, c: *ui.Context) void {
     ui.scroll(c, .{ .width = .fill, .height = .fill, .padding = .{ .top = 22, .left = 28, .right = 28, .bottom = 48 }, .gap = 0, .background = th.ink0, .selectable = true });
     defer ui.end(c);
     switch (s.route) {
+        // at-a-glance pages go here
         .overview => overview.draw(s, c),
         .resources => resources.draw(s, c),
         .topology => compare.draw(s, c),
         .aws => aws_page.draw(s, c),
+        // dashboards pages go here
         .settings => settings_page.draw(s, c),
     }
 }

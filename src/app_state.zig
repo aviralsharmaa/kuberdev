@@ -22,11 +22,32 @@ const kubeconfigs = @import("kubeconfigs.zig");
 const plugins = @import("plugins.zig");
 const plugin_jobs = @import("plugin_jobs.zig");
 
-pub const Route = enum { overview, resources, topology, aws, settings };
-pub const SettingsTab = enum { general, clusters, environment, plugins };
+pub const Route = enum {
+    // at-a-glance pages go here
+    overview,
+    resources,
+    topology,
+    aws,
+    // dashboards pages go here
+    settings,
+};
+pub const SettingsTab = enum {
+    // at-a-glance settings tabs go here
+    general,
+    clusters,
+    environment,
+    plugins,
+    // dashboards settings tabs go here
+};
 pub const settings_labels = [_][]const u8{ "General", "Clusters", "Environment", "Plugins" };
 /// The rail's sections that fold: Resources, Topology, AWS.
-pub const RailSection = enum { resources, topology, aws };
+pub const RailSection = enum {
+    // at-a-glance rail sections go here
+    resources,
+    topology,
+    aws,
+    // dashboards rail sections go here
+};
 pub const ResTab = enum { pods, nodes, namespaces, network, configmaps, secrets, events, storage, autoscaling, workloads };
 pub const res_labels = [_][]const u8{ "Pods", "Nodes", "Namespaces", "Network", "ConfigMaps", "Secrets", "Events", "Storage", "Autoscaling", "Workloads" };
 pub const AwsTab = enum { lb, tg, acm, net, dns };
@@ -889,6 +910,7 @@ pub const State = struct {
         s.saveSettings();
     }
 
+    // Features keep their own settings file; do not add keys here.
     fn saveSettings(s: *State) void {
         if (s.ephemeral) return;
         var pbuf: [1024]u8 = undefined;
