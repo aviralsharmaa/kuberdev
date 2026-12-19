@@ -12,6 +12,11 @@ const topology = @import("topology.zig");
 const teleport = @import("teleport.zig");
 const ui_topology = @import("ui_topology.zig");
 // at-a-glance pages go here
+const needs_page = @import("pages/needs.zig");
+const changes_page = @import("pages/changes.zig");
+const apps_page = @import("pages/apps.zig");
+const gui = @import("pages/glance_ui.zig");
+const gsync = @import("glance_sync.zig");
 const overview = @import("pages/overview.zig");
 const resources = @import("pages/resources.zig");
 const aws_page = @import("pages/aws_page.zig");
@@ -42,6 +47,7 @@ pub fn view(s: *app.State, c: *ui.Context) void {
         vline(c);
         mainArea(s, c);
     }
+    gui.overlays(s, c);
     if (s.ctx_menu_open) contextMenu(s, c);
     if (s.search_open) searchOverlay(s, c);
     if (s.update_open) updateNotice(s, c);
@@ -179,20 +185,7 @@ fn clusterSev(s: *app.State) topology.Sev {
 }
 
 fn nsSelect(s: *app.State, c: *ui.Context) void {
-    const items = s.kube.namespace_items;
-    const options = c.alloc().alloc([]const u8, items.len + 1) catch return;
-    options[0] = "all namespaces";
-    var index: usize = 0;
-    for (items, 0..) |n, i| {
-        options[i + 1] = n.name;
-        if (s.ns_len > 0 and std.mem.eql(u8, n.name, s.namespace())) index = i + 1;
-    }
-    var row = ui.div(c).row().h(30).pl(10).gap(8).itemsCenter().bg(th.ink1).border(th.rule2);
-    defer row.end();
-    th.label(c, "NS", th.bone3);
-    if (ui.select(c, &index, options, &s.ns_select, .{ .width = .{ .px = 190 }, .label = "Namespace filter" }).changed) {
-        s.setNamespace(if (index == 0) "" else options[index]);
-    }
+    gui.nsPicker(s, c);
 }
 
 // ---------------------------------------------------------------- rail
@@ -206,6 +199,8 @@ fn rail(s: *app.State, c: *ui.Context) void {
     {
         defer body.end();
         // at-a-glance rail sections go here
+        gsync.tick(s);
+        gui.railSections(s, c);
         if (section(s, c, "gf.nav.overview", "Overview", s.route == .overview, null, false)) s.go(.overview);
         if (section(s, c, "gf.nav.resources", "Resources", s.route == .resources, .resources, resAlert(s))) s.go(.resources);
         if (open(s, .resources)) for (app.res_labels, 0..) |label, i| {
@@ -374,7 +369,7 @@ fn resCount(s: *app.State, tab: app.ResTab) Count {
                 sev = sev.worst(.warn);
             };
         },
-        .namespaces => n = if (s.ns_len == 0) k.namespace_items.len else 1,
+        .namespaces => n = if (s.glance.multi()) s.glance.scope.n else if (s.ns_len == 0) k.namespace_items.len else 1,
         .network => {
             for (k.network_items) |x| if (s.inNamespace(x.namespace) and std.mem.eql(u8, x.kind, "Service")) {
                 n += 1;
@@ -451,6 +446,9 @@ fn page(s: *app.State, c: *ui.Context) void {
     defer ui.end(c);
     switch (s.route) {
         // at-a-glance pages go here
+        .needs => needs_page.draw(s, c),
+        .changes => changes_page.draw(s, c),
+        .apps => apps_page.draw(s, c),
         .overview => overview.draw(s, c),
         .resources => resources.draw(s, c),
         .topology => compare.draw(s, c),

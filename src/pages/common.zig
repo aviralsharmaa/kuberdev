@@ -194,7 +194,10 @@ pub fn traceCell(s: *app.State, c: *ui.Context, tb: *Table, id: []const u8) void
     defer r.end();
     var spacer = ui.div(c).grow();
     spacer.end();
-    if (hover) copyIcon(s, c, id);
+    if (hover) {
+        pinIcon(s, c, id);
+        copyIcon(s, c, id);
+    }
     if (!onChain(s, id)) {
         ui.text(c, "NOT LINKED", .{ .size = 9, .weight = .semibold, .mono = true, .color = if (hover) th.bone2 else th.bone4 });
         return;
@@ -210,6 +213,16 @@ fn copyIcon(s: *app.State, c: *ui.Context, id: []const u8) void {
     ui.icon(c, "doc.on.doc", .{ .size = 11, .color = th.bone2 });
     ui.tooltip(c, b.interaction(), "Copy as text");
     if (b.clicked()) if (copy_text.object(c.alloc(), s.fullGraph(), id, s.kube.context())) |text| s.copyText(c, text, "the row") else |_| {};
+}
+
+/// Pins the row's object to the Needs you page (a star), or unpins it. Shown while the row is hovered.
+fn pinIcon(s: *app.State, c: *ui.Context, id: []const u8) void {
+    const on = s.glance.pinned(id);
+    var b = ui.div(c).px(3).py(2).control().hover(th.ink3);
+    defer b.end();
+    ui.icon(c, if (on) "star.fill" else "star", .{ .size = 11, .color = if (on) th.sig else th.bone2 });
+    ui.tooltip(c, b.interaction(), if (on) "Unpin from Needs you" else "Pin to Needs you");
+    if (b.clicked()) s.glance.togglePin(id);
 }
 
 fn onChain(s: *app.State, id: []const u8) bool {
@@ -286,6 +299,10 @@ pub fn traceTo(s: *app.State, id: []const u8) void {
 }
 
 pub fn scopeText(c: *ui.Context, s: *const app.State) []const u8 {
+    if (s.glance.multi()) {
+        var buf: [253]u8 = undefined;
+        return c.print("ns/{s}", .{c.alloc().dupe(u8, s.glance.scope.encode(&buf)) catch ""});
+    }
     return if (s.ns_len == 0) "all namespaces" else c.print("ns/{s}", .{s.namespace()});
 }
 

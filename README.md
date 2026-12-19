@@ -39,6 +39,7 @@ The application and repository contain no Swift, SwiftUI, Electron, React, HTML,
 ## Features
 
 - Signal Graphite interface in a dark and a light appearance, where color only ever means state; switch it in Settings (⌘, or the foot of the rail) and it is kept for the next launch
+- Needs you, the home page: every problem ranked worst first with its evidence, the hops it crosses and how long it has lasted, a drawer with the details, and the objects you pinned when nothing is wrong. Changes lists what differs since your last look, and Apps lists each workload with its whole route. State chips with counts, owner, label and node pickers and saved views sit above every Resources table, and the namespace filter takes several namespaces
 - Kubernetes Pods, Nodes, Namespaces, Network, ConfigMaps, Secret metadata, Events, Storage, Autoscaling, and Workloads
 - Kubeconfig context switching, namespace filters, text search, clickable row context, and exact Service port-forward commands
 - Live CPU and memory metrics, requests and limits, OOMKilled and restart alerts, owner context, Service-to-Pod mapping, HPA/VPA context, and donut charts

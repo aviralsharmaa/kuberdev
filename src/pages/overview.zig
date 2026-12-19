@@ -136,7 +136,8 @@ fn rebuild(s: *app.State) void {
 
 pub fn draw(s: *app.State, c: *ui.Context) void {
     const pg = cm.page(c);
-    if (sum.key.changed(s.gen, &.{s.namespace()})) rebuild(s);
+    const sh = s.glance.scope.hash();
+    if (sum.key.changed(s.gen, &.{ s.namespace(), std.mem.asBytes(&sh) })) rebuild(s);
     const ctx = if (s.kube.context().len > 0) s.kube.context() else "no context";
     const server = s.currentServer();
     const region = app.eksRegion(server) orelse (if (s.cloud.region.len > 0) s.cloud.region else "local");

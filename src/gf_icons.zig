@@ -35,6 +35,9 @@ const icons = [_]struct { []const u8, []const u8 }{
     // The rail's sections: a gauge (Overview), a list in the Gada's seven-sided head (Resources),
     // a hop forking in two (Topology), a cloud over a load balancer's fork (AWS).
     // at-a-glance icons go here
+    .{ "gf.nav.needs", head ++ "<path d=\"M8 2l6 11H2z\"/><path d=\"M8 6.8v3\"/><path d=\"M8 11.5v.4\"/>" ++ tail },
+    .{ "gf.nav.changes", head ++ "<circle cx=\"8\" cy=\"8\" r=\"6\"/><path d=\"M8 4.6V8l2.6 1.6\"/>" ++ tail },
+    .{ "gf.nav.apps", head ++ "<rect x=\"2\" y=\"2\" width=\"5\" height=\"5\"/><rect x=\"9\" y=\"2\" width=\"5\" height=\"5\"/><rect x=\"2\" y=\"9\" width=\"5\" height=\"5\"/><rect x=\"9\" y=\"9\" width=\"5\" height=\"5\"/>" ++ tail },
     .{ "gf.nav.overview", head ++ "<path d=\"M2.6 11.4a5.4 5.4 0 0 1 10.8 0\"/><path d=\"M8 11.4l2.9-4\"/><path d=\"M2.4 13.6h11.2\"/><path d=\"M4.1 7.4l.7.6M8 5.4v.9\"/>" ++ dot("8", "11.4") ++ tail },
     .{ "gf.nav.resources", head ++ "<path d=\"M8 2.2l4.85 2.33 1.19 5.25-3.35 4.21H5.31L1.96 9.78l1.19-5.25z\"/><path d=\"M5.6 7.3h4.8M5.6 9.4h4.8M5.6 11.5h2.8\"/>" ++ tail },
     .{ "gf.nav.topology", head ++ "<rect x=\"1.8\" y=\"6.6\" width=\"2.8\" height=\"2.8\" rx=\".6\"/><rect x=\"11.4\" y=\"2.4\" width=\"2.8\" height=\"2.8\" rx=\".6\"/><rect x=\"11.4\" y=\"10.8\" width=\"2.8\" height=\"2.8\" rx=\".6\"/><path d=\"M4.6 8h3.2M7.8 8V3.8h3.6M7.8 8v4.2h3.6\"/>" ++ tail },

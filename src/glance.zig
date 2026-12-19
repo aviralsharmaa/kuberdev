@@ -329,6 +329,7 @@ fn put(m: *std.StringHashMapUnmanaged(u32), al: std.mem.Allocator, key: []const 
 /// Pods that appear or vanish are not changes (scaling and rollouts churn them); a workload,
 /// node, ConfigMap, Secret or target that appears or vanishes is.
 pub fn diff(al: std.mem.Allocator, prev: []const Fp, cur: []const Fp, now: i64, out: *std.ArrayList(Change)) !void {
+    const start = out.items.len;
     var tmp: std.heap.ArenaAllocator = .init(heap);
     defer tmp.deinit();
     const ta = tmp.allocator();
@@ -340,6 +341,20 @@ pub fn diff(al: std.mem.Allocator, prev: []const Fp, cur: []const Fp, now: i64, 
         if (before.get(c.key)) |pi| try changed(al, prev[pi], c, now, out) else try appeared(al, c, now, out);
     }
     for (prev) |p| if (!after.contains(p.key)) try vanished(al, p, now, out);
+    // The page lists newest last-in first, so put the least important of this batch first.
+    std.mem.sort(Change, out.items[start..], {}, struct {
+        fn rank(c: Change) u8 {
+            return @as(u8, @intFromBool(c.matters)) * 8 + switch (c.tone) {
+                .plain => @as(u8, 0),
+                .sig => 1,
+                .warn => 2,
+                .crit => 3,
+            };
+        }
+        fn lt(_: void, x: Change, y: Change) bool {
+            return rank(x) < rank(y);
+        }
+    }.lt);
 }
 
 fn add(al: std.mem.Allocator, out: *std.ArrayList(Change), c: Change) !void {
@@ -721,6 +736,9 @@ pub const State = struct {
     /// The first time this process looked at the context: "new" means newer than the last look,
     /// or newer than this when there was none.
     started_ms: i64 = 0,
+    /// With no saved last look: when the fingerprint of the last session was written, so what
+    /// changed while Kuberdev was closed counts as new.
+    default_look: i64 = 0,
     /// The problems of the last snapshot, for the rail and the counters strip.
     n_fail: u32 = 0,
     n_warn: u32 = 0,
@@ -778,7 +796,7 @@ pub const State = struct {
 
     pub fn lastLook(g: *const State) i64 {
         for (g.look.items) |l| if (std.mem.eql(u8, l.ctx, g.context())) return l.ms;
-        return g.started_ms;
+        return if (g.default_look > 0) g.default_look else g.started_ms;
     }
 
     pub fn markSeen(g: *State, now: i64) void {

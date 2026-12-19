@@ -21,9 +21,13 @@ const update = @import("update.zig");
 const kubeconfigs = @import("kubeconfigs.zig");
 const plugins = @import("plugins.zig");
 const plugin_jobs = @import("plugin_jobs.zig");
+const glance = @import("glance.zig");
 
 pub const Route = enum {
     // at-a-glance pages go here
+    needs,
+    changes,
+    apps,
     overview,
     resources,
     topology,
@@ -145,6 +149,8 @@ pub const State = struct {
     compare_table: ui.TableState = .{},
     drift_table: ui.TableState = .{},
     ns_select: ui.SelectState = .{},
+    /// At a glance (glance.zig): namespaces beyond one, first-seen times, the changes feed, pins, views.
+    glance: glance.State = .{},
     ctx_menu_open: bool = false,
     settings_tab: SettingsTab = .general,
     /// Rail sections folded to their heading, kept for the next launch.
@@ -269,6 +275,7 @@ pub const State = struct {
     }
 
     pub fn inNamespace(s: *const State, ns: []const u8) bool {
+        if (s.glance.multi()) return s.glance.scope.has(ns);
         return s.ns_len == 0 or std.mem.eql(u8, ns, s.namespace());
     }
 
