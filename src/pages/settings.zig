@@ -10,6 +10,7 @@ const th = @import("../ui_theme.zig");
 const process = @import("../process.zig");
 const logos = @import("../logos.zig");
 const log = @import("../log.zig");
+const style = @import("../style.zig");
 const cm = @import("common.zig");
 const clusters = @import("clusters.zig");
 const plugins_page = @import("plugins_page.zig");
@@ -23,13 +24,13 @@ pub fn draw(s: *app.State, c: *ui.Context) void {
     {
         var hr = cm.headerRow(c);
         defer hr.end();
-        th.pageHeader(c, "Settings / ", app.settings_labels[@intFromEnum(tab)], "Settings", c.print("Kuberdev {s} · kept on " ++ places.this_machine, .{s.version}), pg.w);
+        th.pageHeader(c, "Settings / ", app.settings_labels[@backingInt(tab)], "Settings", c.print("Kuberdev {s} · kept on " ++ places.this_machine, .{s.version}), pg.w);
     }
     {
         var tabs = ui.div(c).row().wFull().gap(6).pb(18).itemsCenter();
         defer tabs.end();
         for (app.settings_labels, 0..) |label, i| {
-            const t: app.SettingsTab = @enumFromInt(i);
+            const t: app.SettingsTab = @fromBackingInt(@intCast(i));
             if (tabButton(c, label, t == tab)) s.settings_tab = t;
         }
     }
@@ -80,6 +81,32 @@ fn general(s: *app.State, c: *ui.Context) void {
             if (th.toggle(c, "Light", th.mode == .light)) s.setTheme(.light);
         }
         {
+            // The default look, then every imported style; a file set by KUBERDEV_STYLE or chosen
+            // before the library existed shows as one more entry.
+            const env = std.c.getenv("KUBERDEV_STYLE") != null;
+            const active = style.activeIndex(s);
+            const outside = active == null and s.style_file_len > 0;
+            const options = c.alloc().alloc([]const u8, style.library_len + 1 + @intFromBool(outside)) catch return;
+            options[0] = "Kuberdev default";
+            for (style.library[0..style.library_len], 0..) |*e, i| options[i + 1] = e.name.get();
+            if (outside) options[options.len - 1] = c.print("{s} (outside the library)", .{std.fs.path.basename(s.style_file[0..s.style_file_len])});
+            var index: usize = if (active) |i| i + 1 else if (outside) options.len - 1 else 0;
+            const sub = if (env) c.print("Set for this launch by KUBERDEV_STYLE: {s}", .{style.status.note.get()}) else c.print("Colors, corners, borders, shadow, fonts and the icon. Import a file any coding agent writes from resources/styles/example.conf. {s}", .{style.status.note.get()});
+            var r = row(c, "Style", sub);
+            defer r.end();
+            var pick = ui.div(c).row().gap(6).itemsCenter();
+            defer pick.end();
+            if (ui.select(c, &index, options, &style.select_state, .{ .width = .{ .px = 220 }, .label = "Style" }).changed) {
+                if (index == 0) style.choose(s, null) else if (index <= style.library_len) style.choose(s, index - 1);
+            }
+            if (th.button(c, "Import…", false)) style.pick(s);
+            if (th.button(c, "Reload", false)) {
+                style.reload(s);
+                s.redraw();
+            }
+            if (th.button(c, "Folder", false)) style.showFolder(s);
+        }
+        {
             var block = ui.div(c).column().wFull().px(18).py(14).gap(12);
             defer block.end();
             {
@@ -89,7 +116,7 @@ fn general(s: *app.State, c: *ui.Context) void {
                 ui.text(c, "App icon", .{ .size = 13, .color = th.bone });
                 ui.text(c, places.icon_shown ++ " Kept for the next launch.", .{ .size = 11, .mono = true, .color = th.bone4 });
                 left.end();
-                th.mono(c, logos.all[s.icon].name, 11, th.sig);
+                th.mono(c, logos.active(s.icon).name, 11, th.sig);
             }
             var icons = ui.div(c).row().wFull().gap(10);
             defer icons.end();

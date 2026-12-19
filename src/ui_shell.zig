@@ -11,12 +11,14 @@ const app = @import("app_state.zig");
 const topology = @import("topology.zig");
 const teleport = @import("teleport.zig");
 const ui_topology = @import("ui_topology.zig");
+// at-a-glance pages go here
 const overview = @import("pages/overview.zig");
 const resources = @import("pages/resources.zig");
 const aws_page = @import("pages/aws_page.zig");
 const settings_page = @import("pages/settings.zig");
 const setup = @import("pages/setup.zig");
 const compare = @import("pages/compare.zig");
+// dashboards pages go here
 
 const logos = @import("logos.zig");
 
@@ -72,7 +74,8 @@ fn topBar(s: *app.State, c: *ui.Context) void {
     {
         var brand = ui.div(c).row().w(if (s.rail_min) rail_min_w + lights_w else rail_w).hFull().gap(10).pl(lights_w).itemsCenter();
         defer brand.end();
-        _ = ui.image(c, .{ .key = logos.all[s.icon].slug, .bytes = logos.all[s.icon].small, .size = .{ .w = 22, .h = 22 }, .radius = 5, .label = "Kuberdev" });
+        const mark = logos.active(s.icon);
+        _ = ui.image(c, .{ .key = mark.slug, .bytes = mark.small, .size = .{ .w = 22, .h = 22 }, .radius = 5, .label = "Kuberdev" });
         if (!s.rail_min) ui.text(c, "KUBERDEV", .{ .size = 11, .weight = .bold, .mono = true, .color = th.bone });
     }
     // The bar never runs past the window. As it narrows the search box shrinks, down to
@@ -202,10 +205,11 @@ fn rail(s: *app.State, c: *ui.Context) void {
     var body = ui.div(c).column().wFull().grow().scrollY();
     {
         defer body.end();
+        // at-a-glance rail sections go here
         if (section(s, c, "gf.nav.overview", "Overview", s.route == .overview, null, false)) s.go(.overview);
         if (section(s, c, "gf.nav.resources", "Resources", s.route == .resources, .resources, resAlert(s))) s.go(.resources);
         if (open(s, .resources)) for (app.res_labels, 0..) |label, i| {
-            const tab: app.ResTab = @enumFromInt(i);
+            const tab: app.ResTab = @fromBackingInt(@intCast(i));
             const cnt = resCount(s, tab);
             if (subItem(c, label, cnt.n, cnt.sev, s.route == .resources and s.res_tab == tab)) {
                 s.go(.resources);
@@ -233,12 +237,13 @@ fn rail(s: *app.State, c: *ui.Context) void {
         gap(c);
         if (section(s, c, "gf.nav.aws", "AWS", s.route == .aws, .aws, false)) s.go(.aws);
         if (open(s, .aws)) for (app.aws_labels, 0..) |label, i| {
-            const tab: app.AwsTab = @enumFromInt(i);
+            const tab: app.AwsTab = @fromBackingInt(@intCast(i));
             if (subItem(c, label, awsCount(s, tab), .ok, s.route == .aws and s.aws_tab == tab)) {
                 s.go(.aws);
                 s.aws_tab = tab;
             }
         };
+        // dashboards rail sections go here
     }
     hline(c);
     var foot = ui.div(c).column().wFull().px(if (s.rail_min) 8 else 12).pt(10).gap(6);
@@ -303,7 +308,9 @@ fn section(s: *app.State, c: *ui.Context, icon: []const u8, label: []const u8, o
     var head = ui.div(c).row().grow().gap(11).pl(16).py(9).itemsCenter().control();
     const clicked = head.clicked();
     if (on) {
-        var edge = ui.div(c).absolute().offset(0, 8).size(2, 18).bg(th.sig);
+        // Absolute boxes start at the parent's content origin, inside its padding: step back out
+        // over the 16 pt left padding to reach the rail's edge, and up over nothing (centred).
+        var edge = ui.div(c).absolute().offset(-16, -1).size(2, 18).bg(th.sig);
         edge.end();
     }
     ui.icon(c, icon, .{ .size = 16, .color = if (on) th.sig else th.bone3 });
@@ -341,7 +348,8 @@ fn subItem(c: *ui.Context, label: []const u8, count: ?usize, sev: topology.Sev, 
     defer row.end();
     const clicked = row.clicked();
     if (on) {
-        var tick = ui.div(c).absolute().offset(16, 10).size(16, 1).bg(th.sig);
+        // Inside the row's 42 pt left padding: 16 pt from the rail's edge, level with the text.
+        var tick = ui.div(c).absolute().offset(-26, 8).size(16, 1).bg(th.sig);
         tick.end();
     }
     ui.text(c, label, .{ .size = 12.5, .color = if (on) th.bone else th.bone3 });
@@ -442,10 +450,12 @@ fn page(s: *app.State, c: *ui.Context) void {
     ui.scroll(c, .{ .width = .fill, .height = .fill, .padding = .{ .top = 22, .left = 28, .right = 28, .bottom = 48 }, .gap = 0, .background = th.ink0, .selectable = true });
     defer ui.end(c);
     switch (s.route) {
+        // at-a-glance pages go here
         .overview => overview.draw(s, c),
         .resources => resources.draw(s, c),
         .topology => compare.draw(s, c),
         .aws => aws_page.draw(s, c),
+        // dashboards pages go here
         .settings => settings_page.draw(s, c),
     }
 }
@@ -725,11 +735,11 @@ fn searchHits(s: *app.State, c: *ui.Context) []const Hit {
     for (pages) |p| if (matches(p[0], ql)) out.append(a, p[1]) catch {};
     for (app.res_labels, 0..) |label, i| {
         const key = c.print("resources {s}", .{label});
-        if (matches(key, ql)) out.append(a, .{ .kind = "Page", .icon = null, .name = c.print("Resources · {s}", .{label}), .sev = .ok, .action = .{ .res = @enumFromInt(i) } }) catch {};
+        if (matches(key, ql)) out.append(a, .{ .kind = "Page", .icon = null, .name = c.print("Resources · {s}", .{label}), .sev = .ok, .action = .{ .res = @fromBackingInt(@intCast(i)) } }) catch {};
     }
     for (app.aws_labels, 0..) |label, i| {
         const key = c.print("aws {s}", .{label});
-        if (matches(key, ql)) out.append(a, .{ .kind = "Page", .icon = null, .name = c.print("AWS · {s}", .{label}), .sev = .ok, .action = .{ .aws = @enumFromInt(i) } }) catch {};
+        if (matches(key, ql)) out.append(a, .{ .kind = "Page", .icon = null, .name = c.print("AWS · {s}", .{label}), .sev = .ok, .action = .{ .aws = @fromBackingInt(@intCast(i)) } }) catch {};
     }
     for (s.kube.context_items) |ctx| {
         if (matches(c.print("context {s}", .{ctx.name}), ql)) out.append(a, .{ .kind = "Context", .icon = null, .name = ctx.name, .sev = .ok, .action = .{ .context = ctx.name } }) catch {};

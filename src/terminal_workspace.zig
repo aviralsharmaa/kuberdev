@@ -4,6 +4,7 @@ const myzig = @import("myzig");
 const ui = myzig.ui;
 const terminal = @import("terminal");
 const process = @import("process.zig");
+const th = @import("ui_theme.zig");
 
 pub const max_tabs = 8;
 
@@ -36,6 +37,30 @@ const light_terminal: terminal.Theme = .{
         0x7d7a70, 0xe0442f, 0x4a7a0a, 0xc26a00, 0x2b6fd6, 0xa24fc4, 0x13958b, 0x45433c,
     },
 };
+
+/// `base` with the ground, text, cursor and selection of a palette: a style file that changes
+/// the page colors changes the terminal's with them. The 16 ANSI colors stay as they are.
+fn withPalette(base: terminal.Theme, p: th.Palette) terminal.Theme {
+    if (std.meta.eql(p, if (base.background == dark_terminal.background) th.default_dark else th.default_light)) return base;
+    var t = base;
+    t.background = p.ink0;
+    t.foreground = p.bone;
+    t.cursor = p.sig;
+    t.cursor_text = p.ink0;
+    t.selection = mixRgb(p.ink0, p.sig, 0.22);
+    t.selection_text = p.bone;
+    return t;
+}
+
+fn mixRgb(a: u24, b: u24, f: f32) u24 {
+    var out: u24 = 0;
+    inline for ([_]u5{ 16, 8, 0 }) |shift| {
+        const x: f32 = @floatFromInt((a >> shift) & 0xff);
+        const y: f32 = @floatFromInt((b >> shift) & 0xff);
+        out |= @as(u24, @intFromFloat(@round(x + (y - x) * f))) << shift;
+    }
+    return out;
+}
 
 pub const Workspace = struct {
     gpa: std.mem.Allocator,
@@ -117,8 +142,8 @@ pub const Workspace = struct {
         tab.title_len = initial_title.len;
         if (tab.title_len == 0) tab.setTitle("Shell");
         tab.term = try terminal.Terminal.create(w.gpa, w.io, .{
-            .theme = light_terminal,
-            .dark_theme = dark_terminal,
+            .theme = withPalette(light_terminal, th.light_palette),
+            .dark_theme = withPalette(dark_terminal, th.dark_palette),
             .on_event = .{ .ctx = tab, .func = Tab.onEvent },
             .scrollback = 16 * 1024 * 1024,
             .font_size = 12.5,
