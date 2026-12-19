@@ -60,7 +60,7 @@ pub fn draw(s: *app.State, c: *ui.Context) void {
         if (k.entry.parsed.ok.panels[d.detail_panel].query) |q| {
             th.label(c, "Query behind this panel", th.bone4);
             const text = std.json.Stringify.valueAlloc(c.alloc(), q, .{ .whitespace = .indent_2 }) catch "";
-            var box = ui.div(c).column().wFull().p(10).bg(th.ink0).border(th.rule2);
+            var box = ui.div(c).column().wFull().p(10).bg(th.ink0).border(th.rule2).clip();
             defer box.end();
             var n: usize = 0;
             var ls = std.mem.splitScalar(u8, text, '\n');
