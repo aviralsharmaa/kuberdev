@@ -837,7 +837,11 @@ pub const State = struct {
             var f = std.mem.splitScalar(u8, line, '\t');
             const name = f.next() orelse continue;
             const value = std.mem.trim(u8, f.rest(), " \r");
-            if (std.mem.eql(u8, name, "theme")) if (std.meta.stringToEnum(th.Mode, value)) |m| th.set(m);
+            if (std.mem.eql(u8, name, "theme")) if (std.meta.stringToEnum(th.Mode, value)) |m| {
+                th.chosen_mode = m;
+                th.chosen_mode = m;
+                th.set(m);
+            };
             if (std.mem.eql(u8, name, "icon")) if (logos.find(value)) |i| {
                 s.icon = i;
             };
@@ -905,7 +909,7 @@ pub const State = struct {
         }
         var buf: [2048]u8 = undefined;
         file.writeStreamingAll(s.io, std.fmt.bufPrint(&buf, "theme\t{s}\nicon\t{s}\nupdates\t{s}\nupdate_seen\t{s}\nsetup\t{s}\nrail_closed\t{s}\nstyle\t{s}\n", .{
-            @tagName(th.mode),                       logos.all[s.icon].slug,              if (s.update_auto) "on" else "off",
+            @tagName(th.chosen_mode),                logos.all[s.icon].slug,              if (s.update_auto) "on" else "off",
             s.update_seen_buf[0..s.update_seen_len], if (s.setup_done) "done" else "new", closed.items,
             s.style_file[0..s.style_file_len],
         }) catch return) catch {};

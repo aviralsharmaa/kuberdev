@@ -78,6 +78,8 @@ pub var status: Status = .{};
 var current: ?Look = null;
 var held: Look = .{};
 var icon_serial: u32 = 0;
+/// The last picture loaded, kept so reloading the same style reuses it.
+var last_icon: ?logos.Logo = null;
 
 // ---------------------------------------------------------------- parsing
 
@@ -112,12 +114,36 @@ fn setColor(p: *th.Palette, key: []const u8, value: u24) bool {
     return false;
 }
 
+/// Six hex digits, then the end or a space: what follows the '#' of a color.
+fn isColorAt(rest: []const u8) bool {
+    if (rest.len < 6) return false;
+    for (rest[0..6]) |h| if (!std.ascii.isHex(h)) return false;
+    return rest.len == 6 or rest[6] == ' ' or rest[6] == '\t' or rest[6] == '\r';
+}
+
+/// `raw` without a trailing ` # note` or ` ; note` (a '#' that starts a color, or sits inside
+/// quotes, is kept).
+fn stripComment(raw: []const u8) []const u8 {
+    var quote: u8 = 0;
+    for (raw, 0..) |ch, i| {
+        if (quote != 0) {
+            if (ch == quote) quote = 0;
+        } else if (ch == '"' or ch == '\'') {
+            quote = ch;
+        } else if ((ch == '#' or ch == ';') and (i == 0 or raw[i - 1] == ' ' or raw[i - 1] == '\t')) {
+            // `# note` is a comment; `#0d1017` after `= ` is a color.
+            if (!(ch == '#' and isColorAt(raw[i + 1 ..]))) return raw[0..i];
+        }
+    }
+    return raw;
+}
+
 pub fn parse(text: []const u8) Look {
     var look: Look = .{};
     var section: Section = .both;
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |raw| {
-        const line = std.mem.trim(u8, raw, " \t\r");
+        const line = std.mem.trim(u8, stripComment(raw), " \t\r");
         if (line.len == 0 or line[0] == '#' or line[0] == ';') continue;
         if (line[0] == '[') {
             const name = std.mem.trim(u8, line, "[] \t");
@@ -191,7 +217,7 @@ pub fn apply(look: Look) void {
     th.mono_font = orNull(&held.mono_font);
     th.num_family = orNull(&held.title_font) orelse "DIN Condensed";
     current = held;
-    th.set(held.mode orelse th.mode);
+    th.set(held.mode orelse th.chosen_mode);
 }
 
 /// Back to the look the app ships with.
@@ -204,7 +230,7 @@ pub fn reset() void {
     th.mono_font = null;
     th.num_family = "DIN Condensed";
     logos.custom = null;
-    th.set(th.mode);
+    th.set(th.chosen_mode);
 }
 
 /// Runs once per frame after the page is built and before it is laid out: gives every box the
@@ -220,6 +246,13 @@ pub fn restyle(c: *ui.Context) void {
         if (st.border == null) continue;
         if (look.border_width) |w| st.border_width = w;
         const box = st.background != null or st.control;
+        // Status marks (8 pt squares) keep their shape: it backs the color for color-blind
+        // readers, so a radius must not turn them into dots.
+        const tiny = switch (st.width) {
+            .px => |w| w < 16,
+            else => false,
+        };
+        if (tiny) continue;
         if (look.radius) |r| if (box and st.radius == 0) {
             st.radius = r;
             if (look.continuous) st.corners = .continuous;
@@ -311,9 +344,22 @@ fn loadIcon(s: *app.State, dir: []const u8, spec: []const u8) []const u8 {
         s.gpa.free(bytes);
         return " The icon is not a PNG.";
     }
+    // Width and height from the IHDR chunk: the rail draws 22 pt and the Dock 512 px, so a huge
+    // picture would only cost memory in the picture atlas.
+    if (bytes.len < 24 or std.mem.readInt(u32, bytes[16..20], .big) > 1024 or std.mem.readInt(u32, bytes[20..24], .big) > 1024) {
+        s.gpa.free(bytes);
+        return " The icon is larger than 1024 px; use a smaller PNG.";
+    }
+    // The same picture as last time keeps its atlas entry instead of adding one per reload.
+    if (last_icon) |prev| if (std.mem.eql(u8, prev.small, bytes)) {
+        s.gpa.free(bytes);
+        logos.custom = prev;
+        return "";
+    };
     icon_serial += 1;
     const slug = std.fmt.allocPrint(s.gpa, "style-icon-{d}", .{icon_serial}) catch return " Out of memory.";
     logos.custom = .{ .slug = slug, .name = "Style file", .small = bytes, .dock = bytes };
+    last_icon = logos.custom;
     return "";
 }
 
@@ -435,8 +481,9 @@ pub fn importFile(s: *app.State, src: []const u8) []const u8 {
                 defer s.gpa.free(png);
                 var obuf: [1200]u8 = undefined;
                 if (std.fmt.bufPrint(&obuf, "{s}/icon.png", .{folder})) |op| {
-                    std.Io.Dir.cwd().writeFile(s.io, .{ .sub_path = op, .data = png }) catch {};
-                    local_icon = true;
+                    if (std.Io.Dir.cwd().writeFile(s.io, .{ .sub_path = op, .data = png })) |_| {
+                        local_icon = true;
+                    } else |_| {}
                 } else |_| {}
             } else |_| {}
         }
@@ -557,4 +604,23 @@ test "importing points the icon line at the copy beside the style" {
     const same = try withLocalIcon(a, "icon = 06-gada-prompt\n", false);
     defer a.free(same);
     try std.testing.expectEqualStrings("icon = 06-gada-prompt\n", same);
+}
+
+test "trailing comments are ignored, colors are not" {
+    const look = parse("radius = 8   # corners\nfont = \"A # B\" ; quoted\nsig = #7aa2ff # accent\n[dark] # only dark\nink0 = #0d1017\n");
+    try std.testing.expectEqual(@as(?f32, 8), look.radius);
+    try std.testing.expectEqualStrings("A # B", look.font.get());
+    try std.testing.expectEqual(@as(u24, 0x7aa2ff), look.light.sig);
+    try std.testing.expectEqual(@as(u24, 0x0d1017), look.dark.ink0);
+    try std.testing.expectEqual(th.default_light.ink0, look.light.ink0);
+    try std.testing.expectEqual(@as(u32, 0), look.ignored);
+}
+
+test "a style that forces a mode does not change the saved one" {
+    th.chosen_mode = .dark;
+    apply(parse("mode = light\n"));
+    try std.testing.expectEqual(th.Mode.light, th.mode);
+    try std.testing.expectEqual(th.Mode.dark, th.chosen_mode);
+    reset();
+    try std.testing.expectEqual(th.Mode.dark, th.mode);
 }

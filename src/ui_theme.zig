@@ -77,6 +77,9 @@ pub var mono_font: ?[]const u8 = null;
 // The colors every page draws with. They are variables so the appearance can change while the
 // app runs: `set` is the only writer, and it runs on the main thread between frames.
 pub var mode: Mode = .dark;
+/// The appearance the person chose (Settings), which is what is saved. `mode` can differ for
+/// one launch, when a style file forces one.
+pub var chosen_mode: Mode = .dark;
 pub var ink0 = ui.Color.hex(default_dark.ink0);
 pub var ink1 = ui.Color.hex(default_dark.ink1);
 pub var ink2 = ui.Color.hex(default_dark.ink2);
