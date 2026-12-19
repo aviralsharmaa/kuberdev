@@ -5,6 +5,7 @@ const aws_parser = @import("aws_parser.zig");
 
 test {
     // at-a-glance modules go here
+    _ = @import("glance.zig");
     _ = @import("quantity.zig");
     _ = @import("command.zig");
     _ = @import("process.zig");
