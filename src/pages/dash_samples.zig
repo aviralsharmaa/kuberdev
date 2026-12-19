@@ -5,7 +5,7 @@ const tf = @import("../dashboards/transform.zig");
 
 pub const Sample = struct { widget: schema.Widget, table: tf.Table, about: []const u8 };
 
-var list: [9]Sample = undefined;
+var list: [11]Sample = undefined;
 var built = false;
 
 pub fn all() []const Sample {
@@ -62,6 +62,8 @@ fn build() !void {
         .{ .widget = try W.of(a, "{\"type\":\"gauge\",\"value\":\"cpu\",\"unit\":\"%\",\"warn\":75,\"crit\":90}"), .table = try table(a, &.{"cpu"}, &.{&.{n(78)}}), .about = "a value against a max · amber above the 75% line" },
         .{ .widget = try W.of(a, "{\"type\":\"heatmap\",\"x\":\"t\",\"y\":\"bucket\",\"value\":\"n\"}"), .table = try table(a, &.{ "t", "bucket", "n" }, heat.items), .about = "time by bucket · how latency spreads" },
         .{ .widget = try W.of(a, "{\"type\":\"toplist\",\"label\":\"service\",\"value\":\"errors\",\"unit\":\"errors\"}"), .table = try table(a, &.{ "service", "errors" }, &.{ &.{ s("payments-worker"), n(188) }, &.{ s("payments-api"), n(6) }, &.{ s("checkout"), n(2) } }), .about = "the top n items and their values" },
+        .{ .widget = try W.of(a, "{\"type\":\"verdict\",\"checks\":[{\"label\":\"Replica lag\",\"col\":\"lag\",\"warn\":5,\"crit\":30,\"unit\":\"s\",\"why\":\"A replica far behind loses data if the primary fails.\",\"check\":\"Which replica, and its disk or network.\"},{\"label\":\"Deadlocks\",\"col\":\"dead\",\"warn\":1,\"crit\":5},{\"label\":\"Cache hit\",\"col\":\"cache\",\"warn\":97,\"crit\":90,\"lower_is_worse\":true,\"unit\":\"%\"}]}"), .table = try table(a, &.{ "lag", "dead", "cache" }, &.{&.{ n(41), n(0), n(98.2) }}), .about = "checks against one row of numbers · worst first, with why and what to check" },
+        .{ .widget = try W.of(a, "{\"type\":\"graph\",\"node\":\"pod\",\"parent\":\"from\",\"sub\":\"role\",\"edge_value\":\"lag\",\"edge_unit\":\"s\",\"edge_warn\":5,\"edge_crit\":30,\"health\":[{\"col\":\"cpu\",\"warn\":75,\"crit\":90}]}"), .table = try table(a, &.{ "pod", "from", "role", "lag", "cpu" }, &.{ &.{ s("pg-2"), .none, s("primary"), .none, n(40) }, &.{ s("pg-1"), s("pg-2"), s("replica"), n(0.4), n(20) }, &.{ s("pg-10"), s("pg-2"), s("replica"), n(41), n(93) } }), .about = "nodes and arrows · colored by health · hover lights the neighbours" },
         .{ .widget = try W.of(a, "{\"type\":\"text\",\"text\":\"Runbook: restart the worker first,\\nthen check the queue depth.\"}"), .table = .{}, .about = "static text: needs no query" },
     };
     built = true;

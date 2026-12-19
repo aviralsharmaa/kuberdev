@@ -101,6 +101,7 @@ fn followSelection(s: *app.State) void {
     const n = @min(cur.entry.name.len, d.taken_from.len);
     @memcpy(d.taken_from[0..n], cur.entry.name[0..n]);
     d.taken_len = n;
+    d.setZoom(0, 0);
     if (cur.entry.parsed == .ok) {
         d.range = cur.entry.parsed.ok.range;
         d.refresh = cur.entry.parsed.ok.refresh;
@@ -158,6 +159,8 @@ pub fn openItem(s: *app.State, index: usize) void {
 
 pub fn draw(s: *app.State, c: *ui.Context) void {
     const d = &s.dash;
+    // A tooltip left by an earlier build points into that build's memory: forget it.
+    widgets.dropTip();
     const pg = cm.page(c);
     if (d.page == .widgets) {
         widgetPage(s, c, pg.w);
@@ -174,7 +177,10 @@ pub fn draw(s: *app.State, c: *ui.Context) void {
         th.pageHeader(c, "05 / ", if (cur != null) "Dashboards" else "Dashboards", title, sub, pg.w - 520);
         var act = cm.actions(c);
         defer act.end();
-        if (cur != null and cur.?.entry.parsed == .ok) pickers(s, c);
+        if (cur != null and cur.?.entry.parsed == .ok) {
+            if (d.zoomed()) zoomChip(s, c);
+            pickers(s, c);
+        }
         if (th.button(c, "Reload", false)) d.reload();
         if (th.button(c, "Ask Claude…", cur == null)) d.dialog = .ask;
     }
@@ -215,6 +221,19 @@ fn subtitle(s: *app.State, c: *ui.Context, cur: ?Cur) []const u8 {
     return c.print("{s}.dashboard.json · {d} panels · {s}{s}", .{ k.entry.name, dash.panels.len, where, flow });
 }
 
+/// The zoomed span a drag on a chart picked, and the way back to the range.
+fn zoomChip(s: *app.State, c: *ui.Context) void {
+    const d = &s.dash;
+    var from: [48]u8 = undefined;
+    var to: [48]u8 = undefined;
+    const lt = @import("../dashboards/localtime.zig");
+    var box = ui.div(c).row().h(30).px(10).gap(8).itemsCenter().bg(th.sig.alpha(0.1)).border(th.sig.alpha(0.5));
+    defer box.end();
+    th.label(c, "Zoomed", th.sig);
+    th.mono(c, c.print("{s} → {s}", .{ lt.format(&from, @floatFromInt(d.zoom_from)), lt.format(&to, @floatFromInt(d.zoom_to)) }), 10.5, th.bone2);
+    if (th.toggle(c, "Reset zoom", false)) d.setZoom(0, 0);
+}
+
 fn pickers(s: *app.State, c: *ui.Context) void {
     const d = &s.dash;
     var ri: usize = @backingInt(d.range);
@@ -224,7 +243,10 @@ fn pickers(s: *app.State, c: *ui.Context) void {
         var box = ui.div(c).row().h(30).pl(10).gap(8).itemsCenter().bg(th.ink1).border(th.rule2);
         defer box.end();
         th.label(c, "Last", th.bone3);
-        if (ui.select(c, &ri, &names, &d.range_select, .{ .width = .{ .px = 84 }, .label = "Time range" }).changed) d.range = @fromBackingInt(@intCast(ri));
+        if (ui.select(c, &ri, &names, &d.range_select, .{ .width = .{ .px = 84 }, .label = "Time range" }).changed) {
+            d.range = @fromBackingInt(@intCast(ri));
+            d.setZoom(0, 0);
+        }
     }
     var fi: usize = @backingInt(d.refresh);
     var rn: [schema.Refresh.all.len][]const u8 = undefined;
@@ -324,6 +346,23 @@ fn grid(s: *app.State, c: *ui.Context, cur: Cur, dash: schema.Dashboard, page_w:
     }
 }
 
+/// Whether the panel `cell` is within a screen's height of the window, by where it was last laid
+/// out (a cell not laid out yet counts as near).
+fn nearScreen(c: *ui.Context, cell: ui.Div) bool {
+    const r = c.rects.get(c.node(cell.index).id) orelse return true;
+    return r.y + r.h > -c.size.h * 0.25 and r.y < c.size.h * 1.25;
+}
+
+/// The tooltip a widget asked for, inside the panel `cell` (its box from the last layout).
+fn drawTip(c: *ui.Context, cell: ui.Div) void {
+    const id = c.node(cell.index).id;
+    const r = c.rects.get(id) orelse {
+        widgets.tip = null;
+        return;
+    };
+    widgets.drawTip(c, r);
+}
+
 /// The width of `cols` of the 12 columns of `total` points, one hairline between cells.
 fn cellW(total: f32, cols: f32) f32 {
     return @floor(total * cols / 12) - 1;
@@ -352,6 +391,13 @@ fn panelCell(s: *app.State, c: *ui.Context, cur: Cur, idx: usize, w: f32, h: f32
         }
     }
     const body_h = h - 24 - 26;
+    // A panel far off screen draws nothing: every chart is a picture in one shared atlas of
+    // 2048 x 2048 pixels, and a page of twenty of them would overflow it (the pictures then
+    // overwrite each other). The cell keeps its size, so scrolling is unchanged.
+    if (!nearScreen(c, cell)) return;
+    widgets.cur = .{ .st = &s.dash, .idx = idx, .title = p.title };
+    defer widgets.cur = null;
+    defer drawTip(c, cell);
     if (p.problem) |why| {
         note(c, th.crit, "Panel", why, inner_w);
         return;
@@ -509,7 +555,7 @@ fn widgetPage(s: *app.State, c: *ui.Context, w: f32) void {
     {
         var hr = cm.headerRow(c);
         defer hr.end();
-        th.pageHeader(c, "05 / Dashboards / ", "Widgets", "Widgets", "9 built in · a dashboard can only combine these", w - 300);
+        th.pageHeader(c, "05 / Dashboards / ", "Widgets", "Widgets", "11 built in · a dashboard can only combine these", w - 300);
         var act = cm.actions(c);
         defer act.end();
         if (th.button(c, "Copy widget list for agents", false)) {

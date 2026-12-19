@@ -85,7 +85,8 @@ fn runExample(example: usize, fixtures: []const Fx) !void {
                 const c = try view.chart(a, p.widget, t);
                 try std.testing.expect(c.lines.len > 0 and c.lines[0].points.len > 1);
             },
-            .heatmap, .text => {},
+            // The diagnosis widgets are tested in view_ext.zig; no shipped example uses them.
+            .heatmap, .text, .verdict, .graph => {},
         }
     }
 }

@@ -19,6 +19,19 @@ pub const Ctx = struct {
     /// The namespace picked at the top: none or one.
     namespaces: []const []const u8 = &.{},
     context: []const u8 = "",
+    /// A zoomed span in Unix ms (a drag on a chart): both set, it replaces the range.
+    from_ms: i64 = 0,
+    to_ms: i64 = 0,
+
+    pub fn fromMs(cx: Ctx) i64 {
+        return if (cx.to_ms > cx.from_ms) cx.from_ms else cx.now_ms - @as(i64, cx.range.seconds()) * 1000;
+    }
+    pub fn toMs(cx: Ctx) i64 {
+        return if (cx.to_ms > cx.from_ms) cx.to_ms else cx.now_ms;
+    }
+    pub fn spanSeconds(cx: Ctx) i64 {
+        return @max(1, @divTrunc(cx.toMs() - cx.fromMs(), 1000));
+    }
 };
 
 pub const Error = error{ BadQuery, OutOfMemory };
@@ -32,14 +45,19 @@ pub fn body(a: std.mem.Allocator, query: Value, cx: Ctx, why: *[]const u8) Error
         return error.BadQuery;
     }
     // The range is the dashboard's: a file may leave these out.
-    if (out.object.get("start") == null) try out.object.put(a, "start", .{ .integer = cx.now_ms - @as(i64, cx.range.seconds()) * 1000 });
-    if (out.object.get("end") == null) try out.object.put(a, "end", .{ .integer = cx.now_ms });
+    if (out.object.get("start") == null) try out.object.put(a, "start", .{ .integer = cx.fromMs() });
+    if (out.object.get("end") == null) try out.object.put(a, "end", .{ .integer = cx.toMs() });
     if (out.object.get("schemaVersion") == null) try out.object.put(a, "schemaVersion", .{ .string = "v1" });
     return std.json.Stringify.valueAlloc(a, out, .{}) catch error.OutOfMemory;
 }
 
 pub fn stepSeconds(r: schema.Range) i64 {
-    return @max(60, @divTrunc(@as(i64, r.seconds()), 60));
+    return stepFor(r.seconds());
+}
+
+/// About 60 points over `span_s` seconds, never finer than a minute.
+pub fn stepFor(span_s: i64) i64 {
+    return @max(60, @divTrunc(span_s, 60));
 }
 
 const Subst = struct {
@@ -66,9 +84,9 @@ const Subst = struct {
     }
 
     fn string(s: *Subst, t: []const u8) Error!Value {
-        if (std.mem.eql(u8, t, "{{from}}")) return .{ .integer = s.cx.now_ms - @as(i64, s.cx.range.seconds()) * 1000 };
-        if (std.mem.eql(u8, t, "{{to}}")) return .{ .integer = s.cx.now_ms };
-        if (std.mem.eql(u8, t, "{{step}}")) return .{ .integer = stepSeconds(s.cx.range) };
+        if (std.mem.eql(u8, t, "{{from}}")) return .{ .integer = s.cx.fromMs() };
+        if (std.mem.eql(u8, t, "{{to}}")) return .{ .integer = s.cx.toMs() };
+        if (std.mem.eql(u8, t, "{{step}}")) return .{ .integer = stepFor(s.cx.spanSeconds()) };
         if (std.mem.indexOf(u8, t, "{{") == null) return .{ .string = t };
         var text = t;
         if (std.mem.indexOf(u8, text, "{{namespaces}}") != null) {

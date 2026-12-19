@@ -6,7 +6,7 @@
 const std = @import("std");
 const schema = @import("schema.zig");
 
-pub const docs_rev = 1;
+pub const docs_rev = 2;
 const rev_prefix = "<!-- kuberdev-docs-rev: ";
 
 pub const doc_files = [_]struct { name: []const u8, text: []const u8 }{

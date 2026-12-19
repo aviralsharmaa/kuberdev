@@ -22,6 +22,9 @@ test {
     _ = @import("dashboards/store.zig");
     _ = @import("dashboards/prompt.zig");
     _ = @import("dashboards/examples_test.zig");
+    _ = @import("dashboards/view_ext.zig");
+    _ = @import("dashboards/insight.zig");
+    _ = @import("dashboards/localtime.zig");
 }
 
 const expect = std.testing.expect;

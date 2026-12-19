@@ -65,7 +65,7 @@ pub const RunError = error{ StepFailed, OutOfMemory };
 pub fn run(a: std.mem.Allocator, response: Value, steps: []const schema.Step, env: Env, traces: *std.ArrayList(Trace), fail: *Failure) RunError!Table {
     var st: Stage = .{ .json = response };
     for (steps, 0..) |step, i| {
-        var r: Runner = .{ .a = a, .env = env, .fail = fail, .n = i + 1, .op = @tagName(step.op) };
+        var r: Runner = .{ .a = a, .env = env, .fail = fail, .n = i + 1, .op = @tagName(step.op), .response = response };
         st = r.apply(st, step) catch |e| switch (e) {
             error.StepFailed => return error.StepFailed,
             error.OutOfMemory => return error.OutOfMemory,
@@ -165,6 +165,8 @@ const Runner = struct {
     fail: *Failure,
     n: usize,
     op: []const u8,
+    /// The whole answer, for `join`, which reads a second list out of it.
+    response: Value = .null,
 
     fn no(r: *Runner, comptime f: []const u8, args: anytype) RunError {
         r.fail.* = .{ .step = r.n, .op = r.op, .msg = std.fmt.allocPrint(r.a, f, args) catch "out of memory" };
@@ -201,6 +203,9 @@ const Runner = struct {
             .top => try r.top(t, o),
             .unit => try r.unit(t, o),
             .state => try r.state(t, o),
+            .join => try r.join(t, o),
+            .append => try r.append(t, o),
+            .parent => try r.parent(t, o),
             .select, .map => unreachable,
         } };
     }
@@ -294,6 +299,94 @@ const Runner = struct {
             rows[k] = cells;
         }
         return .{ .cols = cols, .rows = rows };
+    }
+
+    // ---- join
+
+    /// Adds column `as` from a second list of the answer: the item whose `key` (default `[0]`)
+    /// equals this row's `on` column gives its `value` (default `[1]`). No match: an empty value.
+    fn join(r: *Runner, t: Table, o: ObjectMap) RunError!Table {
+        const on = try r.need(t, o.get("on").?.string);
+        const key_expr = if (o.get("key")) |k| k.string else "[0]";
+        const val_expr = if (o.get("value")) |k| k.string else "[1]";
+        var why: []const u8 = "";
+        const path = o.get("path").?.string;
+        const list = resolve(r.a, r.response, path, &why) catch |e| switch (e) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Missing => return r.no("path \"{s}\": {s}", .{ path, why }),
+        };
+        if (list != .array) return r.no("path \"{s}\" is not a list of rows", .{path});
+        const vals = try r.a.alloc(Cell, t.rows.len);
+        for (vals) |*v| v.* = .none;
+        for (list.array.items) |item| {
+            var w2: []const u8 = "";
+            const kc = evalField(r.a, key_expr, .{ .inner = item, .outer = item }, &w2) catch continue;
+            for (t.rows, 0..) |cells, i| {
+                if (cmpCell(cells[on], kc) != .eq) continue;
+                vals[i] = evalField(r.a, val_expr, .{ .inner = item, .outer = item }, &w2) catch .none;
+            }
+        }
+        return r.withColumn(t, .{ .name = o.get("as").?.string }, vals);
+    }
+
+    // ---- append
+
+    /// Adds rows from a second list of the answer. `fields` names columns the table already has;
+    /// each is read from the item (the others stay empty).
+    fn append(r: *Runner, t: Table, o: ObjectMap) RunError!Table {
+        const path = o.get("path").?.string;
+        const fields = o.get("fields").?.object;
+        var why: []const u8 = "";
+        const list = resolve(r.a, r.response, path, &why) catch |e| switch (e) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Missing => return r.no("path \"{s}\": {s}", .{ path, why }),
+        };
+        if (list != .array) return r.no("path \"{s}\" is not a list of rows", .{path});
+        const idx = try r.a.alloc(usize, fields.count());
+        var it = fields.iterator();
+        var k: usize = 0;
+        while (it.next()) |e| : (k += 1) idx[k] = try r.need(t, e.key_ptr.*);
+        var rows: std.ArrayList([]const Cell) = .empty;
+        try rows.appendSlice(r.a, t.rows);
+        for (list.array.items, 0..) |item, ii| {
+            const cells = try r.a.alloc(Cell, t.cols.len);
+            for (cells) |*c| c.* = .none;
+            var f = fields.iterator();
+            var j: usize = 0;
+            while (f.next()) |e| : (j += 1) {
+                var w2: []const u8 = "";
+                cells[idx[j]] = evalField(r.a, e.value_ptr.*.string, .{ .inner = item, .outer = item }, &w2) catch |er| switch (er) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    error.Bad => return r.no("column \"{s}\" = {s} (item {d}): {s}", .{ e.key_ptr.*, e.value_ptr.*.string, ii, w2 }),
+                };
+            }
+            try rows.append(r.a, cells);
+            if (rows.items.len > schema.limits.rows) return r.no("more than {d} rows: narrow the query or add a limit", .{schema.limits.rows});
+        }
+        return .{ .cols = t.cols, .rows = rows.items };
+    }
+
+    // ---- parent
+
+    /// Adds column `as`: for a row whose `where` column is not `is`, the `name` of the row of the
+    /// same `by` group whose `where` is `is` (the group's primary); empty for that row itself.
+    fn parent(r: *Runner, t: Table, o: ObjectMap) RunError!Table {
+        const by = try r.need(t, o.get("by").?.string);
+        const name = try r.need(t, o.get("name").?.string);
+        const wh = try r.need(t, o.get("where").?.string);
+        const is = o.get("is").?.string;
+        const vals = try r.a.alloc(Cell, t.rows.len);
+        for (t.rows, 0..) |cells, i| {
+            vals[i] = .none;
+            if (isCell(cells[wh], is)) continue;
+            for (t.rows) |q| {
+                if (isCell(q[wh], is) and cmpCell(q[by], cells[by]) == .eq) {
+                    vals[i] = q[name];
+                    break;
+                }
+            }
+        }
+        return r.withColumn(t, .{ .name = o.get("as").?.string }, vals);
     }
 
     // ---- filter
@@ -562,6 +655,15 @@ fn compareOrd(o: std.math.Order, is: []const u8) bool {
     return o != .gt;
 }
 
+/// A cell equals the text `is`: a string as it is, a number as the number it spells.
+fn isCell(c: Cell, is: []const u8) bool {
+    return switch (c) {
+        .str => |s| std.mem.eql(u8, s, is),
+        .num => |n| if (std.fmt.parseFloat(f64, is)) |want| n == want else |_| false,
+        .none => false,
+    };
+}
+
 pub fn cmpCell(x: Cell, y: Cell) std.math.Order {
     // None sorts after everything, numbers before text.
     const rank = struct {
@@ -652,6 +754,29 @@ pub fn resolve(a: std.mem.Allocator, v: Value, path: []const u8, why: *[]const u
                 }
                 return .{ .array = out };
             }
+            if (std.mem.indexOfScalar(u8, inner, '=')) |eq| {
+                // [queryName=cache]: the item of a list whose field `queryName` is "cache".
+                const k = inner[0..eq];
+                const want = inner[eq + 1 ..];
+                if (cur != .array) {
+                    why.* = try std.fmt.allocPrint(a, "[{s}] needs a list, found {s}", .{ inner, kindOf(cur) });
+                    return error.Missing;
+                }
+                var found: ?Value = null;
+                for (cur.array.items) |item| {
+                    if (item != .object) continue;
+                    const f = item.object.get(k) orelse continue;
+                    if (f == .string and std.mem.eql(u8, f.string, want)) {
+                        found = item;
+                        break;
+                    }
+                }
+                cur = found orelse {
+                    why.* = try std.fmt.allocPrint(a, "[{s}]: no item of the list has {s} \"{s}\"", .{ inner, k, want });
+                    return error.Missing;
+                };
+                continue;
+            }
             if (inner.len >= 2 and (inner[0] == '"' or inner[0] == '\'') and inner[inner.len - 1] == inner[0]) {
                 cur = try key(a, cur, inner[1 .. inner.len - 1], why);
                 continue;
@@ -718,7 +843,21 @@ const EvalError = error{ Bad, OutOfMemory };
 /// item the `each` list came from, or a function: `label('service.name')`, `sum(values[*].value)`,
 /// avg, min, max, first, last, count.
 pub fn evalField(a: std.mem.Allocator, expr_in: []const u8, cx: EvalCtx, why: *[]const u8) EvalError!Cell {
-    const expr = std.mem.trim(u8, expr_in, " ");
+    var expr = std.mem.trim(u8, expr_in, " ");
+    // 'text': a literal.
+    if (expr.len >= 2 and expr[0] == '\'' and expr[expr.len - 1] == '\'') return .{ .str = expr[1 .. expr.len - 1] };
+    // A trailing ? says the value may be missing (an empty answer): then it is empty, not an error.
+    if (expr.len > 1 and expr[expr.len - 1] == '?') {
+        expr = expr[0 .. expr.len - 1];
+        return evalOne(a, expr, cx, why) catch |e| switch (e) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Bad => return .none,
+        };
+    }
+    return evalOne(a, expr, cx, why);
+}
+
+fn evalOne(a: std.mem.Allocator, expr: []const u8, cx: EvalCtx, why: *[]const u8) EvalError!Cell {
     if (std.mem.indexOfScalar(u8, expr, '(')) |open| if (expr.len > open + 1 and expr[expr.len - 1] == ')') {
         var name = expr[0..open];
         var base = cx.inner;
@@ -1278,4 +1417,64 @@ test "state respects lower_is_worse" {
     try testing.expectEqualStrings("warn", stateOf(0.8, 0.9, 0.7, true));
     try testing.expectEqualStrings("ok", stateOf(0.95, 0.9, 0.7, true));
     try testing.expectEqualStrings("ok", stateOf(null, 1, 2, false));
+}
+
+const multi_answer =
+    \\{"data":{"data":{"results":[
+    \\ {"queryName":"lag","data":[["pg-1",0.5],["pg-2",31]]},
+    \\ {"queryName":"conns","data":[["pg-2",196],["pg-1",7]]},
+    \\ {"queryName":"cache","data":[[97.2]]}]}}}
+;
+
+test "a [queryName=x] path picks a result by name, whatever the order" {
+    var t = T.init();
+    defer t.deinit();
+    const tb = try t.run(multi_answer, "[{\"op\":\"select\",\"path\":\"data.data\"},{\"op\":\"map\",\"fields\":{\"cache\":\"results[queryName=cache].data[0][0]\"}}]");
+    try testing.expectEqual(@as(f64, 97.2), tb.rows[0][0].num);
+    const f = try t.failure(multi_answer, "[{\"op\":\"select\",\"path\":\"data.data.results[queryName=nope].data\"}]");
+    try testing.expect(std.mem.indexOf(u8, f.msg, "no item of the list has queryName \"nope\"") != null);
+}
+
+test "join adds a column from a second result, matched by key" {
+    var t = T.init();
+    defer t.deinit();
+    const tb = try t.run(multi_answer, "[{\"op\":\"select\",\"path\":\"data.data.results[queryName=lag].data\"},{\"op\":\"map\",\"fields\":{\"pod\":\"[0]\",\"lag\":\"[1]\"}}," ++
+        "{\"op\":\"join\",\"path\":\"data.data.results[queryName=conns].data\",\"on\":\"pod\",\"as\":\"conns\"}]");
+    try testing.expectEqual(@as(usize, 3), tb.cols.len);
+    try testing.expectEqual(@as(f64, 7), tb.rows[0][2].num);
+    try testing.expectEqual(@as(f64, 196), tb.rows[1][2].num);
+}
+
+test "literals, optional values, append and parent build a topology" {
+    var t = T.init();
+    defer t.deinit();
+    const answer =
+        \\{"data":{"data":{"results":[
+        \\ {"queryName":"pods","data":[["pg-1","ha"],["pg-2","ha"],["solo-1","solo"]]},
+        \\ {"queryName":"role","data":[["pg-1",1],["pg-2",0],["solo-1",0]]},
+        \\ {"queryName":"users","data":[["app","pg-2",40]]},
+        \\ {"queryName":"empty","data":[]}]}}}
+    ;
+    const tb = try t.run(answer, "[{\"op\":\"select\",\"path\":\"data.data.results[queryName=pods].data\"}," ++
+        "{\"op\":\"map\",\"fields\":{\"pod\":\"[0]\",\"cluster\":\"[1]\",\"kind\":\"'pod'\",\"conns\":\"[2]?\"}}," ++
+        "{\"op\":\"join\",\"path\":\"data.data.results[queryName=role].data\",\"on\":\"pod\",\"as\":\"recovery\"}," ++
+        "{\"op\":\"compute\",\"as\":\"x\",\"expr\":\"recovery\"}," ++
+        "{\"op\":\"parent\",\"by\":\"cluster\",\"name\":\"pod\",\"where\":\"kind\",\"is\":\"nothing\",\"as\":\"from\"}," ++
+        "{\"op\":\"append\",\"path\":\"data.data.results[queryName=users].data\",\"fields\":{\"pod\":\"[0]\",\"from\":\"[1]\",\"kind\":\"'client'\",\"conns\":\"[2]\"}}]");
+    try testing.expectEqual(@as(usize, 4), tb.rows.len);
+    try testing.expectEqualStrings("client", tb.rows[3][2].str);
+    try testing.expectEqualStrings("pg-2", tb.rows[3][tb.col("from").?].str);
+    try testing.expectEqual(@as(f64, 40), tb.rows[3][3].num);
+    try testing.expect(tb.rows[0][3] == .none);
+}
+
+test "parent links a replica to the primary of its group" {
+    var t = T.init();
+    defer t.deinit();
+    const answer = "{\"r\":[[\"pg-1\",\"ha\",\"replica\"],[\"pg-2\",\"ha\",\"primary\"],[\"solo\",\"s\",\"primary\"]]}";
+    const tb = try t.run(answer, "[{\"op\":\"select\",\"path\":\"r\"},{\"op\":\"map\",\"fields\":{\"pod\":\"[0]\",\"cluster\":\"[1]\",\"role\":\"[2]\"}}," ++
+        "{\"op\":\"parent\",\"by\":\"cluster\",\"name\":\"pod\",\"where\":\"role\",\"is\":\"primary\",\"as\":\"from\"}]");
+    try testing.expectEqualStrings("pg-2", tb.rows[0][3].str);
+    try testing.expect(tb.rows[1][3] == .none);
+    try testing.expect(tb.rows[2][3] == .none);
 }

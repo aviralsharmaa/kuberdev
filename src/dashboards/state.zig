@@ -20,6 +20,7 @@ const store = @import("store.zig");
 const query = @import("query.zig");
 const tf = @import("transform.zig");
 const view = @import("view.zig");
+const insight = @import("insight.zig");
 
 const heap = std.heap.smp_allocator;
 
@@ -163,10 +164,23 @@ fn onChange(ctx: ?*anyopaque) callconv(.c) void {
 
 // ---------------------------------------------------------------- State
 
-pub const Dialog = enum { none, ask, review, panel };
+pub const Dialog = enum { none, ask, review, panel, detail };
 pub const Page = enum { dashboard, widgets };
 pub const PanelTab = enum { transform, widget, json };
 pub const Pick = enum { any, stat, timeseries, bar, table, statusgrid };
+
+/// Per panel, what a person did to its widget. Plain data: nothing here runs on a timer.
+pub const PanelUi = struct {
+    legend: insight.Legend = .{},
+    /// The point a chart's keyboard cursor is on (arrow keys), or none.
+    key_point: ?usize = null,
+    /// A drag in progress on a chart: where it began, in points inside the plot.
+    drag_from: ?f32 = null,
+    /// Where the pointer was in the last frame: a new place drops the keyboard's point.
+    last_mx: f32 = -1,
+    /// A node or row the person clicked, or the one the keys are on.
+    selected: ?usize = null,
+};
 
 pub const State = struct {
     sh: ?*Shared = null,
@@ -182,6 +196,19 @@ pub const State = struct {
     page: Page = .dashboard,
     range: schema.Range = .h1,
     refresh: schema.Refresh = .off,
+    /// A span picked by dragging on a chart (Unix ms): every panel asks for it. Both 0: none.
+    zoom_from: i64 = 0,
+    zoom_to: i64 = 0,
+    /// What each panel's chart or list is showing a person right now: legend, selection.
+    pui: [schema.limits.panels]PanelUi = @splat(.{}),
+    /// The open detail (a clicked series, bar, row, node or edge): text composed when clicked.
+    detail_title: []u8 = &.{},
+    detail_body: []u8 = &.{},
+    detail_sev: u8 = 0,
+    /// The drawer's open state (a framework side sheet: drawn over the window, whatever the scroll).
+    detail_sheet: ui.OverlayState = .{},
+    /// The panel the detail came from, for its query.
+    detail_panel: usize = 0,
     /// The dashboard `range` and `refresh` were taken from; another one resets them.
     taken_from: [96]u8 = undefined,
     taken_len: usize = 0,
@@ -232,6 +259,28 @@ pub const State = struct {
 
     pub fn inFlight(d: *const State) u32 {
         return if (d.sh) |sh| sh.in_flight.load(.acquire) else 0;
+    }
+
+    pub fn zoomed(d: *const State) bool {
+        return d.zoom_to > d.zoom_from;
+    }
+
+    /// Asks every panel again for `from` to `to` (Unix ms), or for the range again (0, 0).
+    pub fn setZoom(d: *State, from: i64, to: i64) void {
+        d.zoom_from = from;
+        d.zoom_to = to;
+    }
+
+    /// Opens the detail drawer with `title` and `body` (copied).
+    pub fn openDetail(d: *State, panel: usize, sev: u8, title: []const u8, body: []const u8) void {
+        if (d.detail_title.len > 0) heap.free(d.detail_title);
+        if (d.detail_body.len > 0) heap.free(d.detail_body);
+        d.detail_title = heap.dupe(u8, title) catch &.{};
+        d.detail_body = heap.dupe(u8, body) catch &.{};
+        d.detail_sev = sev;
+        d.detail_panel = panel;
+        d.dialog = .detail;
+        d.detail_sheet.show();
     }
 
     pub fn reload(d: *State) void {
@@ -461,8 +510,14 @@ fn drain(d: *State) void {
 // ---------------------------------------------------------------- requests
 
 pub fn keyOf(range: schema.Range, env: Env) u64 {
+    return keyOfZoom(range, 0, 0, env);
+}
+
+pub fn keyOfZoom(range: schema.Range, zoom_from: i64, zoom_to: i64, env: Env) u64 {
     var h = std.hash.Wyhash.init(0);
     h.update(range.label());
+    h.update(std.mem.asBytes(&zoom_from));
+    h.update(std.mem.asBytes(&zoom_to));
     h.update("\x00");
     h.update(env.namespace);
     h.update("\x00");
@@ -483,7 +538,7 @@ pub fn schedule(d: *State, env: Env) void {
     if (e.parsed != .ok) return;
     const dash = e.parsed.ok;
     const rt = d.rtOf(e.name) orelse return;
-    const key = keyOf(d.range, env);
+    const key = keyOfZoom(d.range, d.zoom_from, d.zoom_to, env);
     const due_ms: i64 = @as(i64, d.refresh.seconds()) * 1000;
     for (dash.panels, 0..) |p, i| {
         if (i >= rt.runs.len or p.problem != null or p.widget.kind == .text) continue;
@@ -530,6 +585,8 @@ const Job = struct {
     ctx_len: usize,
     range: schema.Range,
     now_ms: i64,
+    zoom_from: i64,
+    zoom_to: i64,
 };
 
 fn launch(d: *State, sh: *Shared, held: *Held, e: *const store.Entry, idx: usize, env: Env, key: u64) void {
@@ -551,6 +608,8 @@ fn launch(d: *State, sh: *Shared, held: *Held, e: *const store.Entry, idx: usize
         .ctx_len = @min(env.context.len, 300),
         .range = d.range,
         .now_ms = env.now_ms,
+        .zoom_from = d.zoom_from,
+        .zoom_to = d.zoom_to,
     };
     @memcpy(job.namespace[0..job.ns_len], env.namespace[0..job.ns_len]);
     @memcpy(job.context[0..job.ctx_len], env.context[0..job.ctx_len]);
@@ -611,6 +670,8 @@ fn fetch(job: *Job, a: std.mem.Allocator, res: *Result, panel: schema.Panel) voi
         .range = job.range,
         .namespaces = if (job.ns_len > 0) &.{job.namespace[0..job.ns_len]} else &.{},
         .context = job.context[0..job.ctx_len],
+        .from_ms = job.zoom_from,
+        .to_ms = job.zoom_to,
     }, &why) catch |er| return say(res, a, .query, "{s}", .{if (why.len > 0) why else @errorName(er)});
     res.sent = body;
     const base = plugins.baseUrl(job.cfg.signoz_url.slice()) orelse return say(res, a, .setup, "The SigNoz address is wrong.", .{});
@@ -628,7 +689,7 @@ fn fetch(job: *Job, a: std.mem.Allocator, res: *Result, panel: schema.Panel) voi
     const parsed = std.json.parseFromSliceLeaky(std.json.Value, a, reply.body, .{}) catch return say(res, a, if (reply.status == 200) .query else .said, "SigNoz answered {d}, and the answer is not JSON.", .{reply.status});
     if (reply.status != 200 or !isSuccess(parsed)) return say(res, a, .said, "{s}", .{saidText(a, parsed, reply.status)});
     var traces: std.ArrayList(tf.Trace) = .empty;
-    const table = tf.run(a, parsed, panel.steps, .{ .range_seconds = @floatFromInt(job.range.seconds()) }, &traces, &res.fail) catch |er| {
+    const table = tf.run(a, parsed, panel.steps, .{ .range_seconds = if (job.zoom_to > job.zoom_from) @floatFromInt(@divTrunc(job.zoom_to - job.zoom_from, 1000)) else @floatFromInt(job.range.seconds()) }, &traces, &res.fail) catch |er| {
         res.traces = traces.items;
         if (er == error.OutOfMemory) return say(res, a, .query, "Out of memory.", .{});
         res.kind = .step;

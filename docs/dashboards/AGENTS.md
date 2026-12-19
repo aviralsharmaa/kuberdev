@@ -1,4 +1,4 @@
-<!-- kuberdev-docs-rev: 1 -->
+<!-- kuberdev-docs-rev: 2 -->
 # Writing a Kuberdev dashboard (for coding agents)
 
 You are a coding agent. A person asked you for a dashboard in **Kuberdev**, a desktop app for
@@ -22,7 +22,7 @@ see the SigNoz API key. Kuberdev adds the key itself when it asks SigNoz.
 * One dashboard per file, directly in the folder (no subfolders): `<name>.dashboard.json`.
 * `<name>` uses letters, digits, `-`, `_` and `.`; no spaces; it does not start with a dot.
   Example: `payments-slo.dashboard.json`.
-* UTF-8 JSON, at most 256 KB, at most 24 panels, at most 12 transform steps per panel.
+* UTF-8 JSON, at most 256 KB, at most 40 panels, at most 20 transform steps per panel.
 * Write the file in one go, or to a temporary name and then rename it. Kuberdev re-reads the
   folder when it changes. Editing an existing file updates the dashboard in place.
 * Never write other things into this folder, and do not edit or delete files you did not create.
@@ -48,7 +48,7 @@ see the SigNoz API key. Kuberdev adds the key itself when it asks SigNoz.
 | `description` | no | A line under the title. |
 | `range` | no | The time range when the dashboard opens: `15m`, `1h` (default), `6h`, `24h`, `7d`. The person can change it at the top of the page. |
 | `refresh` | no | `off` (default), `15s`, `30s`, `1m`, `5m`. Nothing faster than 15 s is allowed. It runs only while the dashboard is on screen. |
-| `panels` | yes | 1 to 24 panels. |
+| `panels` | yes | 1 to 40 panels. |
 
 ### A panel
 
@@ -91,8 +91,8 @@ The page is 12 columns wide. Each row of the grid is one band of panels.
 ## 4. Widgets
 
 All widgets read the **rows** the transform ends with. Fields named `value`, `label`, `x`... are
-**column names** of those rows. Optional fields have defaults. The nine widgets, and the rows each
-one needs:
+**column names** of those rows. Optional fields have defaults. The eleven widgets (nine
+basic ones and two for diagnosis, section 4a), and the rows each one needs:
 
 | `type` | Rows it needs | Required fields | Optional fields |
 |---|---|---|---|
@@ -105,6 +105,11 @@ one needs:
 | `heatmap` | one row per cell | `x` (time or bucket), `y` (bucket), `value` | `unit` |
 | `toplist` | one row per item | `label`, `value` | `unit`, `n` (default 10), `warn`, `crit`, `state` |
 | `text` | none: no `query` and no `transform` | `text` (static text, `\n` for a new line) | none |
+| `verdict` | one row of numbers | none | `checks` (a list, see 4a) |
+| `graph` | one row per node | `node` | `parent`, `state`, `sub`, `value`, `unit`, `health`, `edge`, `edge_state`, `edge_value`, `edge_unit`, `edge_warn`, `edge_crit`, `edge_lower_is_worse`, `n` (default 24) |
+
+Any widget except `text` may also carry `hint`: one or two sentences on what to check when it looks
+wrong. It is shown in the detail drawer (click on a bar, row, node or point).
 
 Colors come from the app's theme. You never set a color. State is how a number turns amber or red:
 
@@ -115,6 +120,22 @@ Colors come from the app's theme. You never set a color. State is how a number t
   one). It colors that row. Use it for `bar`, `table`, `statusgrid` and `toplist`.
 * `unit` is text shown after the number. If the column already has a unit (from a `unit` step) you
   do not need it.
+
+### 4a. Diagnosis widgets
+
+**`verdict`** is a banner ("HEALTHY", "DEGRADED", "CRITICAL") with the failing checks under it,
+worst first, each with its value, the rule it broke, `why` it matters and what to `check`. It reads
+the first row of the table: one column of numbers per check. `checks` is a list of
+`{ "label", "col", "warn", "crit", "lower_is_worse", "unit", "decimals", "why", "check" }`. A check
+whose column is empty is "no data" (never green). Make the row with several queries in one panel,
+a `select` of `data.data` and one `map` with a `results[queryName=NAME].data[0][0]?` per column.
+
+**`graph`** draws nodes joined by arrows, left to right. `node` names the column with the node's
+name, `parent` the column with its parent's name (empty: a root). `sub` and `value` are the
+second and third line of the node. A node's color is its `state` column (`ok`, `warn`, `crit`) or the
+worst of `health`: a list of `{ "col", "warn", "crit", "lower_is_worse" }` tested on the node's own
+row. The arrow to a node shows `edge_value` (with `edge_unit`) and turns amber or red at `edge_warn`
+and `edge_crit`. Hover a node or an arrow to light its neighbours; click for the detail.
 
 A `heatmap` row is a cell: `x` is the column of the grid, `y` the row, `value` the intensity.
 Make those rows from a time series of one metric split by a bucket label, with `map` and `each`.
@@ -149,6 +170,8 @@ Each column of a `map` is an expression, evaluated for every item (or every item
   `[{"key":{"name":"service.name"},"value":"payments-api"}, ...]`, which no path can reach.
 * `sum(path)`, `avg(path)`, `min(path)`, `max(path)`, `first(path)`, `last(path)`, `count(path)` :
   over the list at `path` (use `[*]`: `sum(values[*].value)`).
+* `'text'` in single quotes is a literal. A trailing `?` (`results[queryName=x].data[0][0]?`) says
+  the value may be missing, as it is when a query matches nothing: the cell is then empty, not an error.
 * A leading `$` means "the item the `each` list came from" instead of the inner item:
   `$label('service.name')`, `$resources_string.host`.
 
@@ -202,6 +225,19 @@ go last. Equal rows keep their order.
 Convertible units: time `ns us ms s min h`; size `B KB MB GB KiB MiB GiB`; `ratio` to `%`
 (a ratio of 0.25 becomes 25 %). Units of different kinds are an error.
 
+**`join`** adds a column from a second list of the answer: for each row, the item whose `key`
+(default `[0]`) equals the row's `on` column gives its `value` (default `[1]`). No match: empty.
+`{ "op": "join", "path": "data.data.results[queryName=lag].data", "on": "pod", "as": "lag" }`
+Use it to put several single-metric queries side by side as columns.
+
+**`append`** adds rows from a second list: `{ "op": "append", "path": "data.data.results[queryName=users].data",
+"fields": { "pod": "[0]", "from": "[1]", "kind": "'client'" } }`. The fields name columns the rows
+already have; the others stay empty.
+
+**`parent`** adds column `as` holding, for each row whose `where` column is not `is`, the `name` of
+the row of the same `by` group whose `where` is `is`: replica to primary.
+`{ "op": "parent", "by": "cluster", "name": "pod", "where": "is_primary", "is": "1", "as": "from" }`
+
 **`state`** adds a column `state` (or `as`) holding `ok`, `warn` or `crit` per row:
 `{ "op": "state", "col": "errors", "warn": 10, "crit": 100 }`.
 Higher is worse unless `"lower_is_worse": true`. Point a widget's `state` field at it.
@@ -237,8 +273,8 @@ and for a time series widget, one row per point:
 | What | Limit |
 |---|---|
 | File size | 256 KB |
-| Panels per dashboard | 24 |
-| Transform steps per panel | 12 |
+| Panels per dashboard | 40 |
+| Transform steps per panel | 20 |
 | Rows after `map` | 5000 |
 | Answer from SigNoz | 8 MB |
 | Dashboards in the folder | 64 |
@@ -322,3 +358,12 @@ Common mistakes:
 
 Three larger working dashboards are in `examples/` next to this file (service health, pod error
 logs, ingress and ALB). Copy one and change it: that is the quickest start.
+
+## 9. What a person can do on the page
+
+You do not write any of this; it is here so you design for it. Every chart answers the pointer:
+hover shows the time (in the person's zone) and every series' value; the legend toggles a series on
+a click and dims the others on hover; a click on a series, bar, row, node, arrow or problem opens
+the detail drawer (the numbers, your `hint`, the query); a drag across a time series zooms every
+panel to that span, with "Reset zoom" in the header. Arrow keys move the hover point; Esc closes
+the drawer. Only panels near the screen are drawn, so a long page stays light.

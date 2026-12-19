@@ -13,8 +13,10 @@ pub const file_suffix = ".dashboard.json";
 
 pub const limits = struct {
     pub const file_bytes = 256 * 1024;
-    pub const panels = 24;
-    pub const steps = 12;
+    pub const panels = 40;
+    pub const steps = 20;
+    /// Builder queries in one panel's request (was 4; a diagnosis panel reads many metrics).
+    pub const queries = 24;
     pub const rows = 5000;
     pub const response_bytes = 8 * 1024 * 1024;
     pub const dashboards = 64;
@@ -102,6 +104,9 @@ pub const WidgetKind = enum {
     heatmap,
     toplist,
     text,
+    // Added in the combined branch: see docs/dashboards/AGENTS.md "Diagnosis widgets".
+    verdict,
+    graph,
 
     pub const all = std.meta.tags(WidgetKind);
 
@@ -117,6 +122,8 @@ pub const WidgetKind = enum {
             .heatmap => &.{ "x", "y", "value" },
             .toplist => &.{ "label", "value" },
             .text => &.{"text"},
+            .verdict => &.{},
+            .graph => &.{"node"},
         };
     }
 
@@ -132,11 +139,13 @@ pub const WidgetKind = enum {
             .heatmap => &.{"unit"},
             .toplist => &.{ "unit", "n", "warn", "crit", "state" },
             .text => &.{},
+            .verdict => &.{ "checks", "title", "n" },
+            .graph => &.{ "parent", "state", "sub", "edge", "edge_state", "edge_value", "edge_unit", "edge_warn", "edge_crit", "edge_lower_is_worse", "health", "value", "unit", "n" },
         };
     }
 };
 
-pub const Op = enum { select, map, filter, group, sum, rate, compute, sort, top, unit, state };
+pub const Op = enum { select, map, filter, group, sum, rate, compute, sort, top, unit, state, join, append, parent };
 
 pub const Step = struct {
     op: Op,
@@ -386,25 +395,28 @@ fn isNum(v: Value) bool {
 fn widgetOf(c: *Ctx, v: Value) error{Bad}!Widget {
     if (v != .object) return c.no(".widget must be an object with a \"type\"", .{});
     const o = v.object;
-    const tname = str(o, "type") orelse return c.no(".widget.type is missing: one of stat, timeseries, bar, table, statusgrid, gauge, heatmap, toplist, text", .{});
+    const tname = str(o, "type") orelse return c.no(".widget.type is missing: one of stat, timeseries, bar, table, statusgrid, gauge, heatmap, toplist, text, verdict, graph", .{});
     const kind = std.meta.stringToEnum(WidgetKind, tname) orelse
-        return c.no(".widget.type \"{s}\" is not a widget: use stat, timeseries, bar, table, statusgrid, gauge, heatmap, toplist or text", .{tname});
+        return c.no(".widget.type \"{s}\" is not a widget: use stat, timeseries, bar, table, statusgrid, gauge, heatmap, toplist, text, verdict or graph", .{tname});
     var known: std.ArrayList([]const u8) = .empty;
     known.append(c.a, "type") catch return c.no(": out of memory", .{});
     for (kind.required()) |k| known.append(c.a, k) catch {};
     for (kind.optional()) |k| known.append(c.a, k) catch {};
+    // Any widget may say what to check when it looks wrong: shown in the detail drawer.
+    if (kind != .text) known.append(c.a, "hint") catch {};
     try unknownKeys(c, ".widget", o, known.items);
+    if (o.get("hint")) |hv| if (hv != .string) return c.no(".widget.hint has the wrong type: text", .{});
     for (kind.required()) |k| {
         const f = o.get(k) orelse return c.no(".widget.{s} is missing: a {s} widget needs it", .{ k, tname });
         if (f != .string or f.string.len == 0) return c.no(".widget.{s} must be a column name (a string)", .{k});
     }
     for (kind.optional()) |k| {
         const f = o.get(k) orelse continue;
-        const ok = if (std.mem.eql(u8, k, "warn") or std.mem.eql(u8, k, "crit") or std.mem.eql(u8, k, "threshold") or std.mem.eql(u8, k, "max") or std.mem.eql(u8, k, "n") or std.mem.eql(u8, k, "decimals"))
+        const ok = if (std.mem.eql(u8, k, "warn") or std.mem.eql(u8, k, "crit") or std.mem.eql(u8, k, "threshold") or std.mem.eql(u8, k, "max") or std.mem.eql(u8, k, "n") or std.mem.eql(u8, k, "decimals") or std.mem.eql(u8, k, "edge_warn") or std.mem.eql(u8, k, "edge_crit"))
             isNum(f)
-        else if (std.mem.eql(u8, k, "columns"))
+        else if (std.mem.eql(u8, k, "columns") or std.mem.eql(u8, k, "checks") or std.mem.eql(u8, k, "health"))
             f == .array
-        else if (std.mem.eql(u8, k, "lower_is_worse"))
+        else if (std.mem.eql(u8, k, "lower_is_worse") or std.mem.eql(u8, k, "edge_lower_is_worse"))
             f == .bool
         else
             f == .string;
@@ -423,7 +435,7 @@ fn queryShape(c: *Ctx, q: Value) error{Bad}!void {
     if (cq != .object) return c.no(".query.compositeQuery must be an object", .{});
     const qs = cq.object.get("queries") orelse return c.no(".query.compositeQuery.queries is missing", .{});
     if (qs != .array or qs.array.items.len == 0) return c.no(".query.compositeQuery.queries must be a list with one query", .{});
-    if (qs.array.items.len > 4) return c.no(".query.compositeQuery.queries has {d} queries: the most is 4", .{qs.array.items.len});
+    if (qs.array.items.len > limits.queries) return c.no(".query.compositeQuery.queries has {d} queries: the most is {d}", .{ qs.array.items.len, limits.queries });
 }
 
 fn stepsOf(c: *Ctx, t: Value) error{Bad}![]const Step {
@@ -434,7 +446,7 @@ fn stepsOf(c: *Ctx, t: Value) error{Bad}![]const Step {
         if (sv != .object) return c.no(".transform[{d}] must be an object with an \"op\"", .{i});
         const name = str(sv.object, "op") orelse return c.no(".transform[{d}].op is missing", .{i});
         const op = std.meta.stringToEnum(Op, name) orelse
-            return c.no(".transform[{d}].op \"{s}\" is not a step: use select, map, filter, group, sum, rate, compute, sort, top, unit or state", .{ i, name });
+            return c.no(".transform[{d}].op \"{s}\" is not a step: use select, map, filter, group, sum, rate, compute, sort, top, unit, state, join, append or parent", .{ i, name });
         try stepArgs(c, i, op, sv.object);
         out[i] = .{ .op = op, .args = sv };
     }
@@ -526,6 +538,24 @@ fn stepArgs(c: *Ctx, i: usize, op: Op, o: std.json.ObjectMap) error{Bad}!void {
             const cr = o.get("crit");
             if (w == null and cr == null) return c.no("{s}: give \"warn\" or \"crit\" (or both)", .{at});
             if ((w != null and !isNum(w.?)) or (cr != null and !isNum(cr.?))) return c.no("{s}: warn and crit are numbers", .{at});
+        },
+        .append => {
+            try unknownKeys(c, at, o, &.{ "op", "path", "fields" });
+            try needStr(c, i, o, "path");
+            const f = o.get("fields") orelse return c.no("{s}: \"fields\" is missing: {{\"column\": \"expression\", ...}}", .{at});
+            if (f != .object or f.object.count() == 0) return c.no("{s}.fields must be an object with at least one column", .{at});
+            var it = f.object.iterator();
+            while (it.next()) |e| if (e.value_ptr.* != .string) return c.no("{s}.fields.{s} must be an expression (a string)", .{ at, e.key_ptr.* });
+        },
+        .parent => {
+            try unknownKeys(c, at, o, &.{ "op", "by", "name", "where", "is", "as" });
+            for ([_][]const u8{ "by", "name", "where", "is", "as" }) |k| try needStr(c, i, o, k);
+        },
+        .join => {
+            try unknownKeys(c, at, o, &.{ "op", "path", "on", "key", "value", "as" });
+            try needStr(c, i, o, "path");
+            try needStr(c, i, o, "on");
+            try needStr(c, i, o, "as");
         },
     }
 }
@@ -646,7 +676,7 @@ test "steps are checked: closed list, arguments, count" {
     for (0..limits.steps + 1) |i| try many.writer.print("{s}{{\"op\":\"top\",\"n\":5}}", .{if (i > 0) "," else ""});
     try many.writer.writeAll("]}]}");
     const d = parse(a, "t", many.written()).ok;
-    try testing.expect(std.mem.indexOf(u8, d.panels[0].problem.?, "the most is 12") != null);
+    try testing.expect(std.mem.indexOf(u8, d.panels[0].problem.?, "the most is 20") != null);
 }
 
 test "the grid flows left to right and rejects overlaps" {

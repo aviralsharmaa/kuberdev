@@ -9,7 +9,7 @@ const Value = std.json.Value;
 pub const Sev = enum { none, ok, warn, crit };
 
 pub const max_series = 6;
-pub const heat_w = 24;
+pub const heat_w = 60;
 pub const heat_h = 12;
 
 // ---------------------------------------------------------------- widget fields
@@ -490,7 +490,7 @@ test "a heat map has one cell per x and y, newest columns kept" {
     defer arena.deinit();
     const a = arena.allocator();
     var rows: std.ArrayList([]const tf.Cell) = .empty;
-    for (0..30) |x| for (0..2) |y| {
+    for (0..heat_w + 6) |x| for (0..2) |y| {
         const cells = try a.alloc(tf.Cell, 3);
         cells[0] = .{ .num = @floatFromInt(x) };
         cells[1] = .{ .str = if (y == 0) "fast" else "slow" };
@@ -505,7 +505,7 @@ test "a heat map has one cell per x and y, newest columns kept" {
     try testing.expectEqualStrings("6", h.x_labels[0]);
     try testing.expectEqualStrings("fast", h.y_labels[0]);
     try testing.expectEqual(@as(f32, 1), h.cells[heat_w - 1 + heat_w]);
-    try testing.expectApproxEqAbs(@as(f32, 10.0 / 29.0), h.cells[0], 1e-6);
+    try testing.expectApproxEqAbs(@as(f32, 10.0 / @as(f32, heat_w + 5)), h.cells[0], 1e-6);
 }
 
 test "the fixture answers become widget rows end to end" {

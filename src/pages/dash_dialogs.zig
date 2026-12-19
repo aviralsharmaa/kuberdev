@@ -11,18 +11,21 @@ const store = @import("../dashboards/store.zig");
 const prompt = @import("../dashboards/prompt.zig");
 const widgets = @import("dash_widgets.zig");
 const page = @import("dashboards.zig");
+const detail = @import("dash_detail.zig");
 
 const heap = std.heap.smp_allocator;
 
 pub fn draw(s: *app.State, c: *ui.Context) void {
     const d = &s.dash;
     if (d.dialog == .none) return;
-    if (c.shortcut(.{ .key = ui.Shortcut.escape })) return close(d);
+    // The drawer is a sheet that closes itself on Escape or a press beside it.
+    if (d.dialog != .detail and c.shortcut(.{ .key = ui.Shortcut.escape })) return close(d);
     switch (d.dialog) {
         .none => {},
         .ask => ask(s, c),
         .review => review(s, c),
         .panel => panel(s, c),
+        .detail => detail.draw(s, c),
     }
 }
 

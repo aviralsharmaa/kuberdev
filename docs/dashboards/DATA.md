@@ -1,4 +1,4 @@
-<!-- kuberdev-docs-rev: 1 -->
+<!-- kuberdev-docs-rev: 2 -->
 # Getting the data for a Kuberdev dashboard (for coding agents)
 
 A panel's `query` is the body of one SigNoz **`POST /api/v5/query_range`** call. Kuberdev sends it
@@ -49,7 +49,7 @@ SigNoz's own Explorer with "View query".
 
 * `requestType` is one of **`time_series`** (numbers per time step), **`scalar`** (one number or a
   table, no time) and **`raw`** (individual rows: logs or spans). Kuberdev supports these three.
-* `compositeQuery.queries` holds one to four `builder_query` objects with unique `name`s (`A`, `B`).
+* `compositeQuery.queries` holds one to 24 `builder_query` or `builder_formula` objects with unique `name`s (`A`, `B`, or readable ones such as `lag`). Give the queries of a panel that reads many numbers readable names and pick them with `results[queryName=lag]`.
   Two queries are how you get a ratio: error count and total count, then a `compute` step.
 * `spec.signal` is `logs`, `traces` or `metrics`.
 * `spec.filter.expression` is SigNoz's filter language: `AND`, `OR`, parentheses, `=`, `!=`, `IN`,

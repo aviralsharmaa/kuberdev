@@ -12,7 +12,7 @@ pub fn ask(a: std.mem.Allocator, folder: []const u8, want: []const u8, widget: [
     try out.writeAll("# Kuberdev dashboard request\n\n");
     try out.print("Write one Kuberdev dashboard file for: {s}\n\n", .{if (want.len > 0) want else "(describe what you want to see here)"});
     try out.print("- Write it to `{s}/<name>.dashboard.json`. Kuberdev watches that folder and shows the file by itself: do not import or open anything.\n", .{folder});
-    try out.print("- Read `{s}/AGENTS.md` first (the file format, the 9 widgets, the transform steps, the limits), then `{s}/DATA.md` (how to get the data and what SigNoz answers). `{s}/examples/` has three working dashboards.\n", .{ folder, folder, folder });
+    try out.print("- Read `{s}/AGENTS.md` first (the file format, the 11 widgets, the transform steps, the limits), then `{s}/DATA.md` (how to get the data and what SigNoz answers). `{s}/examples/` has three working dashboards.\n", .{ folder, folder, folder });
     try out.writeAll("- Use the SigNoz MCP server to find service, attribute and field names, and run each panel's query once. Write the transform against the real answer.\n");
     try out.writeAll("- The schema is `kuberdev-dashboard/1`. Use the placeholders `{{from}}`, `{{to}}`, `{{step}}`, `{{namespaces}}` and `{{context}}` in queries; never write an API key or a host name.\n");
     if (widget.len > 0) try out.print("- Prefer the `{s}` widget where it fits.\n", .{widget});
@@ -20,7 +20,7 @@ pub fn ask(a: std.mem.Allocator, folder: []const u8, want: []const u8, widget: [
     return w.written();
 }
 
-/// The nine widgets and the rows each needs, for an agent that writes a panel.
+/// The widgets and the rows each needs, for an agent that writes a panel.
 pub fn widgetList(a: std.mem.Allocator) ![]u8 {
     var w: std.Io.Writer.Allocating = .init(a);
     const out = &w.writer;
@@ -36,7 +36,7 @@ pub fn widgetList(a: std.mem.Allocator) ![]u8 {
         }
         try out.writeAll("\n");
     }
-    try out.writeAll("Steps: select, map, filter, group, sum, rate, compute, sort, top, unit, state. Full rules: AGENTS.md in the dashboards folder.\n");
+    try out.writeAll("Steps: select, map, filter, group, sum, rate, compute, sort, top, unit, state, join, append, parent. Full rules: AGENTS.md in the dashboards folder.\n");
     return w.written();
 }
 
