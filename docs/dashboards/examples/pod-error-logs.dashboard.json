@@ -1,0 +1,415 @@
+{
+  "schema": "kuberdev-dashboard/1",
+  "title": "Pod error logs",
+  "description": "Error logs per pod and per service in the namespace picked at the top.",
+  "range": "1h",
+  "refresh": "1m",
+  "panels": [
+    {
+      "id": "errors",
+      "title": "Error logs",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      },
+      "query": {
+        "start": "{{from}}",
+        "end": "{{to}}",
+        "schemaVersion": "v1",
+        "requestType": "scalar",
+        "compositeQuery": {
+          "queries": [
+            {
+              "type": "builder_query",
+              "spec": {
+                "name": "A",
+                "signal": "logs",
+                "filter": {
+                  "expression": "severity_text = 'ERROR' AND k8s.namespace.name IN {{namespaces}}"
+                },
+                "aggregations": [
+                  {
+                    "expression": "count()"
+                  }
+                ],
+                "limit": 1
+              }
+            }
+          ]
+        }
+      },
+      "transform": [
+        {
+          "op": "select",
+          "path": "data.data.results[0].data"
+        },
+        {
+          "op": "map",
+          "fields": {
+            "errors": "[0]"
+          }
+        }
+      ],
+      "widget": {
+        "type": "stat",
+        "value": "errors",
+        "sub": "in the range",
+        "warn": 10,
+        "crit": 100
+      }
+    },
+    {
+      "id": "per-minute",
+      "title": "Errors per minute",
+      "grid": {
+        "x": 3,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      },
+      "query": {
+        "start": "{{from}}",
+        "end": "{{to}}",
+        "schemaVersion": "v1",
+        "requestType": "scalar",
+        "compositeQuery": {
+          "queries": [
+            {
+              "type": "builder_query",
+              "spec": {
+                "name": "A",
+                "signal": "logs",
+                "filter": {
+                  "expression": "severity_text = 'ERROR' AND k8s.namespace.name IN {{namespaces}}"
+                },
+                "aggregations": [
+                  {
+                    "expression": "count()"
+                  }
+                ],
+                "limit": 1
+              }
+            }
+          ]
+        }
+      },
+      "transform": [
+        {
+          "op": "select",
+          "path": "data.data.results[0].data"
+        },
+        {
+          "op": "map",
+          "fields": {
+            "errors": "[0]"
+          }
+        },
+        {
+          "op": "rate",
+          "col": "errors",
+          "per": "min",
+          "as": "per_min"
+        }
+      ],
+      "widget": {
+        "type": "stat",
+        "value": "per_min",
+        "unit": "/min",
+        "warn": 1,
+        "crit": 10,
+        "decimals": 2
+      }
+    },
+    {
+      "id": "over-time",
+      "title": "Errors over time by service",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 2
+      },
+      "query": {
+        "start": "{{from}}",
+        "end": "{{to}}",
+        "schemaVersion": "v1",
+        "requestType": "time_series",
+        "compositeQuery": {
+          "queries": [
+            {
+              "type": "builder_query",
+              "spec": {
+                "name": "A",
+                "signal": "logs",
+                "filter": {
+                  "expression": "severity_text = 'ERROR' AND k8s.namespace.name IN {{namespaces}}"
+                },
+                "stepInterval": "{{step}}",
+                "groupBy": [
+                  {
+                    "name": "service.name"
+                  }
+                ],
+                "aggregations": [
+                  {
+                    "expression": "count()"
+                  }
+                ],
+                "limit": 5,
+                "order": [
+                  {
+                    "key": {
+                      "name": "count()"
+                    },
+                    "direction": "desc"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "transform": [
+        {
+          "op": "select",
+          "path": "data.data.results[0].aggregations[0].series"
+        },
+        {
+          "op": "map",
+          "each": "values",
+          "fields": {
+            "service": "$label('service.name')",
+            "t": "timestamp",
+            "errors": "value"
+          }
+        }
+      ],
+      "widget": {
+        "type": "timeseries",
+        "x": "t",
+        "y": "errors",
+        "series": "service"
+      }
+    },
+    {
+      "id": "pods",
+      "title": "Errors per pod",
+      "grid": {
+        "x": 0,
+        "y": 2,
+        "w": 8,
+        "h": 4
+      },
+      "query": {
+        "start": "{{from}}",
+        "end": "{{to}}",
+        "schemaVersion": "v1",
+        "requestType": "scalar",
+        "compositeQuery": {
+          "queries": [
+            {
+              "type": "builder_query",
+              "spec": {
+                "name": "A",
+                "signal": "logs",
+                "filter": {
+                  "expression": "severity_text = 'ERROR' AND k8s.namespace.name IN {{namespaces}}"
+                },
+                "groupBy": [
+                  {
+                    "name": "k8s.pod.name"
+                  }
+                ],
+                "aggregations": [
+                  {
+                    "expression": "count()"
+                  }
+                ],
+                "limit": 24,
+                "order": [
+                  {
+                    "key": {
+                      "name": "count()"
+                    },
+                    "direction": "desc"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "transform": [
+        {
+          "op": "select",
+          "path": "data.data.results[0].data"
+        },
+        {
+          "op": "map",
+          "fields": {
+            "pod": "[0]",
+            "errors": "[1]"
+          }
+        },
+        {
+          "op": "sort",
+          "col": "errors",
+          "order": "desc"
+        },
+        {
+          "op": "state",
+          "col": "errors",
+          "warn": 5,
+          "crit": 50
+        }
+      ],
+      "widget": {
+        "type": "statusgrid",
+        "label": "pod",
+        "value": "errors",
+        "state": "state"
+      }
+    },
+    {
+      "id": "services",
+      "title": "Worst services",
+      "grid": {
+        "x": 8,
+        "y": 2,
+        "w": 4,
+        "h": 4
+      },
+      "query": {
+        "start": "{{from}}",
+        "end": "{{to}}",
+        "schemaVersion": "v1",
+        "requestType": "scalar",
+        "compositeQuery": {
+          "queries": [
+            {
+              "type": "builder_query",
+              "spec": {
+                "name": "A",
+                "signal": "logs",
+                "filter": {
+                  "expression": "severity_text = 'ERROR' AND k8s.namespace.name IN {{namespaces}}"
+                },
+                "groupBy": [
+                  {
+                    "name": "service.name"
+                  }
+                ],
+                "aggregations": [
+                  {
+                    "expression": "count()"
+                  }
+                ],
+                "limit": 8,
+                "order": [
+                  {
+                    "key": {
+                      "name": "count()"
+                    },
+                    "direction": "desc"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "transform": [
+        {
+          "op": "select",
+          "path": "data.data.results[0].data"
+        },
+        {
+          "op": "map",
+          "fields": {
+            "service": "[0]",
+            "errors": "[1]"
+          }
+        },
+        {
+          "op": "sort",
+          "col": "errors",
+          "order": "desc"
+        },
+        {
+          "op": "top",
+          "n": 8
+        }
+      ],
+      "widget": {
+        "type": "toplist",
+        "label": "service",
+        "value": "errors",
+        "unit": "errors"
+      }
+    },
+    {
+      "id": "latest",
+      "title": "Latest errors",
+      "grid": {
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 4
+      },
+      "query": {
+        "start": "{{from}}",
+        "end": "{{to}}",
+        "schemaVersion": "v1",
+        "requestType": "raw",
+        "compositeQuery": {
+          "queries": [
+            {
+              "type": "builder_query",
+              "spec": {
+                "name": "A",
+                "signal": "logs",
+                "filter": {
+                  "expression": "severity_text = 'ERROR' AND k8s.namespace.name IN {{namespaces}}"
+                },
+                "limit": 20,
+                "order": [
+                  {
+                    "key": {
+                      "name": "timestamp"
+                    },
+                    "direction": "desc"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "transform": [
+        {
+          "op": "select",
+          "path": "data.data.results[0].rows"
+        },
+        {
+          "op": "map",
+          "fields": {
+            "time": "timestamp",
+            "pod": "data.resources_string[\"k8s.pod.name\"]",
+            "message": "data.body.message"
+          }
+        }
+      ],
+      "widget": {
+        "type": "table",
+        "columns": [
+          "time",
+          "pod",
+          "message"
+        ],
+        "n": 20
+      }
+    }
+  ]
+}

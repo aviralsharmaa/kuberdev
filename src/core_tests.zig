@@ -14,6 +14,13 @@ test {
     _ = @import("aws_parser.zig");
     _ = @import("aws.zig");
     // dashboards modules go here
+    _ = @import("dashboards/schema.zig");
+    _ = @import("dashboards/fmt.zig");
+    _ = @import("dashboards/transform.zig");
+    _ = @import("dashboards/query.zig");
+    _ = @import("dashboards/view.zig");
+    _ = @import("dashboards/store.zig");
+    _ = @import("dashboards/examples_test.zig");
 }
 
 const expect = std.testing.expect;

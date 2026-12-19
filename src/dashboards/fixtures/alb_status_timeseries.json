@@ -1,0 +1,123 @@
+{
+ "status": "success",
+ "data": {
+  "type": "time_series",
+  "meta": {
+   "rowsScanned": 1000,
+   "bytesScanned": 10000,
+   "durationMs": 120,
+   "stepIntervals": {
+    "A": 600
+   }
+  },
+  "data": {
+   "results": [
+    {
+     "queryName": "A",
+     "aggregations": [
+      {
+       "index": 0,
+       "alias": "__result_0",
+       "meta": {},
+       "series": [
+        {
+         "labels": [
+          {
+           "key": {
+            "name": "elb_status_code",
+            "signal": "",
+            "fieldContext": "",
+            "fieldDataType": ""
+           },
+           "value": "200"
+          }
+         ],
+         "values": [
+          {
+           "timestamp": 1797666000000,
+           "value": 21
+          },
+          {
+           "timestamp": 1797665400000,
+           "value": 3667
+          },
+          {
+           "timestamp": 1797664800000,
+           "value": 744
+          },
+          {
+           "timestamp": 1797664200000,
+           "value": 8837
+          }
+         ]
+        },
+        {
+         "labels": [
+          {
+           "key": {
+            "name": "elb_status_code",
+            "signal": "",
+            "fieldContext": "",
+            "fieldDataType": ""
+           },
+           "value": "403"
+          }
+         ],
+         "values": [
+          {
+           "timestamp": 1797666000000,
+           "value": 24
+          },
+          {
+           "timestamp": 1797665400000,
+           "value": 3667
+          },
+          {
+           "timestamp": 1797664800000,
+           "value": 11
+          },
+          {
+           "timestamp": 1797664200000,
+           "value": 21
+          }
+         ]
+        },
+        {
+         "labels": [
+          {
+           "key": {
+            "name": "elb_status_code",
+            "signal": "",
+            "fieldContext": "",
+            "fieldDataType": ""
+           },
+           "value": "502"
+          }
+         ],
+         "values": [
+          {
+           "timestamp": 1797666000000,
+           "value": 0
+          },
+          {
+           "timestamp": 1797665400000,
+           "value": 1
+          },
+          {
+           "timestamp": 1797664800000,
+           "value": 2
+          },
+          {
+           "timestamp": 1797664200000,
+           "value": 0
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

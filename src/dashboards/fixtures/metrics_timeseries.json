@@ -1,0 +1,96 @@
+{
+ "status": "success",
+ "data": {
+  "type": "time_series",
+  "meta": {
+   "rowsScanned": 1000,
+   "bytesScanned": 10000,
+   "durationMs": 120,
+   "stepIntervals": {
+    "A": 600
+   }
+  },
+  "data": {
+   "results": [
+    {
+     "queryName": "A",
+     "aggregations": [
+      {
+       "index": 0,
+       "alias": "__result_0",
+       "meta": {},
+       "series": [
+        {
+         "labels": [
+          {
+           "key": {
+            "name": "k8s.namespace.name",
+            "signal": "",
+            "fieldContext": "",
+            "fieldDataType": ""
+           },
+           "value": "payments"
+          }
+         ],
+         "values": [
+          {
+           "timestamp": 1797664200000,
+           "value": 4.136,
+           "partial": true
+          },
+          {
+           "timestamp": 1797664800000,
+           "value": 4.222
+          },
+          {
+           "timestamp": 1797665400000,
+           "value": 5.095
+          },
+          {
+           "timestamp": 1797666000000,
+           "value": 5.352,
+           "partial": true
+          }
+         ]
+        },
+        {
+         "labels": [
+          {
+           "key": {
+            "name": "k8s.namespace.name",
+            "signal": "",
+            "fieldContext": "",
+            "fieldDataType": ""
+           },
+           "value": "shop"
+          }
+         ],
+         "values": [
+          {
+           "timestamp": 1797664200000,
+           "value": 0.322,
+           "partial": true
+          },
+          {
+           "timestamp": 1797664800000,
+           "value": 0.285
+          },
+          {
+           "timestamp": 1797665400000,
+           "value": 0.273
+          },
+          {
+           "timestamp": 1797666000000,
+           "value": 0.326,
+           "partial": true
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+}
