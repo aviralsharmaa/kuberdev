@@ -48,7 +48,7 @@ The application and repository contain no Swift, SwiftUI, Electron, React, HTML,
 - Settings as a page: General (appearance, icon, updates, setup guide), Clusters, Environment (the tools found, the AWS profile and region, what Kuberdev may change, the session log) and Plugins
 - Rail sections that fold to their heading, kept for the next launch; collapsed, the rail shows an icon per section with a red dot where something fails
 - Text in every page and in the chain inspector selects and copies (⌘C); Copy writes an object, an issue or a table row out as text to paste into a chat or a ticket
-- A style file: colors for both appearances, corner radius, border width, shadow, fonts and your own app icon from one text file (Settings · General · Style file, or `KUBERDEV_STYLE=<path>`). Start from [`resources/styles/example.conf`](resources/styles/example.conf)
+- A style file: colors for both appearances, corner radius, border width, shadow, fonts and your own app icon from one text file (import as many as you like in Settings · General · Style and switch between them or back to the default, or `KUBERDEV_STYLE=<path>`). Start from [`resources/styles/example.conf`](resources/styles/example.conf)
 - A terminal in the app's own colors, dark or light, following the appearance
 - Slack plugin: an incoming webhook, a Send to Slack button on any issue, and optional alerts when a new failing issue appears
 - SigNoz plugin: an object's logs and traces in SigNoz from the chain inspector, and its error logs over the last 15 minutes counted with an API key

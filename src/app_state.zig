@@ -1184,6 +1184,26 @@ pub const State = struct {
         r.deinit(s.gpa);
     }
 
+    /// Opens `path` (a folder) in the file manager, on a thread. The path is copied first: the
+    /// caller's buffer is gone by the time the thread runs.
+    pub fn openFolder(s: *State, path: []const u8) void {
+        const owned = s.gpa.dupe(u8, path) catch return;
+        const t = std.Thread.spawn(.{}, openFolderThread, .{ s, owned }) catch {
+            s.gpa.free(owned);
+            return;
+        };
+        t.detach();
+    }
+
+    fn openFolderThread(s: *State, path: []u8) void {
+        defer s.gpa.free(path);
+        var r = process.runWithTimeout(s.gpa, s.io, places.opener, &.{path}, 10) catch |e| {
+            log.warn("app", "could not open {s}: {s}", .{ path, @errorName(e) });
+            return;
+        };
+        r.deinit(s.gpa);
+    }
+
     pub fn loading(s: *const State) bool {
         return s.kube_loading or s.cloud_loading;
     }

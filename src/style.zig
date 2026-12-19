@@ -263,6 +263,7 @@ fn fail(msg: []const u8) void {
 /// Reads the style file in force and applies it, or restores the shipped look when there is
 /// none. Main thread only.
 pub fn reload(s: *app.State) void {
+    scan(s);
     var pbuf: [1024]u8 = undefined;
     const path = pathInForce(s, &pbuf) orelse {
         reset();
@@ -316,9 +317,142 @@ fn loadIcon(s: *app.State, dir: []const u8, spec: []const u8) []const u8 {
     return "";
 }
 
-// ---------------------------------------------------------------- Settings
+// ---------------------------------------------------------------- the library
 
-/// Opens the file panel after this frame; the file chosen becomes the style file.
+/// Imported styles live in `<settings folder>/styles/<name>/style.conf`, each beside its own
+/// icon, so a style keeps working after the file it came from is moved or deleted. The list is
+/// read when a style is imported or reloaded, never while drawing.
+pub const max_styles = 32;
+
+pub const Entry = struct { name: Str = .{}, path: Str = .{} };
+pub var library: [max_styles]Entry = undefined;
+pub var library_len: usize = 0;
+pub var select_state: ui.SelectState = .{};
+
+fn libraryDir(buf: []u8) ?[]const u8 {
+    return std.fmt.bufPrint(buf, "{s}/" ++ places.support ++ "/styles", .{homeDir()}) catch null;
+}
+
+/// Reads the list of imported styles, sorted by name.
+pub fn scan(s: *app.State) void {
+    library_len = 0;
+    var dbuf: [1024]u8 = undefined;
+    const dir_path = libraryDir(&dbuf) orelse return;
+    var dir = std.Io.Dir.cwd().openDir(s.io, dir_path, .{ .iterate = true }) catch return;
+    defer dir.close(s.io);
+    var it = dir.iterate();
+    while (it.next(s.io) catch null) |e| {
+        if (library_len >= max_styles) break;
+        if (e.kind != .directory or e.name.len == 0 or e.name[0] == '.') continue;
+        var pbuf: [1024]u8 = undefined;
+        const conf = std.fmt.bufPrint(&pbuf, "{s}/{s}/style.conf", .{ dir_path, e.name }) catch continue;
+        std.Io.Dir.cwd().access(s.io, conf, .{}) catch continue;
+        library[library_len] = .{};
+        library[library_len].name.set(e.name);
+        library[library_len].path.set(conf);
+        library_len += 1;
+    }
+    std.mem.sort(Entry, library[0..library_len], {}, struct {
+        fn lt(_: void, a: Entry, b: Entry) bool {
+            return std.ascii.lessThanIgnoreCase(a.name.get(), b.name.get());
+        }
+    }.lt);
+}
+
+/// The library entry of the style in force, or null for the default (or a file outside it).
+pub fn activeIndex(s: *const app.State) ?usize {
+    const cur = s.style_file[0..s.style_file_len];
+    for (library[0..library_len], 0..) |*e, i| if (std.mem.eql(u8, e.path.get(), cur)) return i;
+    return null;
+}
+
+/// Switches to library entry `i`, or to the default look when null. Kept for the next launch.
+pub fn choose(s: *app.State, i: ?usize) void {
+    s.setStyleFile(if (i) |n| library[n].path.get() else "");
+    reload(s);
+    log.info("style", "switched to {s}", .{if (i) |n| library[n].name.get() else "default"});
+    s.redraw();
+}
+
+/// A folder name from a file name: its stem, kept to letters, digits, '-' and '_'.
+fn slugOf(buf: []u8, file: []const u8) []const u8 {
+    var stem = std.mem.trimStart(u8, std.fs.path.basename(file), ".");
+    if (std.mem.lastIndexOfScalar(u8, stem, '.')) |dot| if (dot > 0) {
+        stem = stem[0..dot];
+    };
+    var n: usize = 0;
+    for (stem) |ch| {
+        if (n >= buf.len) break;
+        buf[n] = if (std.ascii.isAlphanumeric(ch) or ch == '-' or ch == '_') ch else '-';
+        n += 1;
+    }
+    return if (n == 0) "style" else buf[0..n];
+}
+
+/// The style text with its `icon =` line pointing at `icon.png` (the copy beside it), or as it
+/// is when there is no icon line. In `gpa` memory.
+fn withLocalIcon(gpa: std.mem.Allocator, text: []const u8, local: bool) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    var first = true;
+    while (lines.next()) |line| {
+        if (!first) try out.append(gpa, '\n');
+        first = false;
+        const t = std.mem.trim(u8, line, " \t\r");
+        const is_icon = std.mem.startsWith(u8, t, "icon") and std.mem.indexOfScalar(u8, t, '=') != null and
+            std.mem.eql(u8, std.mem.trim(u8, t[0..std.mem.indexOfScalar(u8, t, '=').?], " \t"), "icon");
+        try out.appendSlice(gpa, if (is_icon and local) "icon = icon.png" else line);
+    }
+    return out.toOwnedSlice(gpa);
+}
+
+/// Copies style file `src` (and the PNG icon it names) into the library as a new style, and
+/// switches to it. Returns the note shown in Settings.
+pub fn importFile(s: *app.State, src: []const u8) []const u8 {
+    const text = std.Io.Dir.cwd().readFileAlloc(s.io, src, s.gpa, .limited(max_file)) catch return "Could not read that file.";
+    defer s.gpa.free(text);
+    const look = parse(text);
+    var dbuf: [1024]u8 = undefined;
+    const lib = libraryDir(&dbuf) orelse return "No home folder.";
+    var nbuf: [64]u8 = undefined;
+    const base = slugOf(&nbuf, src);
+    // A new folder: name, name-2, name-3...
+    var fbuf: [1100]u8 = undefined;
+    var folder: []const u8 = "";
+    var n: u32 = 1;
+    while (n < 100) : (n += 1) {
+        folder = (if (n == 1) std.fmt.bufPrint(&fbuf, "{s}/{s}", .{ lib, base }) else std.fmt.bufPrint(&fbuf, "{s}/{s}-{d}", .{ lib, base, n })) catch return "The path is too long.";
+        std.Io.Dir.cwd().access(s.io, folder, .{}) catch break;
+    }
+    std.Io.Dir.cwd().createDirPath(s.io, folder) catch return "Could not create the styles folder.";
+    // The icon, when it is a picture file rather than a built-in icon's name.
+    var local_icon = false;
+    if (look.icon.len > 0 and logos.find(look.icon.get()) == null) {
+        var ibuf: [1024]u8 = undefined;
+        if (resolvePath(&ibuf, std.fs.path.dirname(src) orelse ".", look.icon.get())) |ip| {
+            if (std.Io.Dir.cwd().readFileAlloc(s.io, ip, s.gpa, .limited(max_icon))) |png| {
+                defer s.gpa.free(png);
+                var obuf: [1200]u8 = undefined;
+                if (std.fmt.bufPrint(&obuf, "{s}/icon.png", .{folder})) |op| {
+                    std.Io.Dir.cwd().writeFile(s.io, .{ .sub_path = op, .data = png }) catch {};
+                    local_icon = true;
+                } else |_| {}
+            } else |_| {}
+        }
+    }
+    const out = withLocalIcon(s.gpa, text, local_icon) catch return "Out of memory.";
+    defer s.gpa.free(out);
+    var cbuf: [1200]u8 = undefined;
+    const conf = std.fmt.bufPrint(&cbuf, "{s}/style.conf", .{folder}) catch return "The path is too long.";
+    std.Io.Dir.cwd().writeFile(s.io, .{ .sub_path = conf, .data = out }) catch return "Could not write the style.";
+    log.info("style", "imported {s} as {s}", .{ src, std.fs.path.basename(folder) });
+    s.setStyleFile(conf);
+    reload(s);
+    return "";
+}
+
+/// Opens the file panel after this frame; the files chosen are imported and the last is used.
 pub fn pick(s: *app.State) void {
     _ = mainthread.post(s, pickMain);
 }
@@ -326,19 +460,29 @@ pub fn pick(s: *app.State) void {
 fn pickMain(ctx: ?*anyopaque) callconv(.c) void {
     const s: *app.State = @ptrCast(@alignCast(ctx.?));
     var dbuf: [1024]u8 = undefined;
-    const dir = std.fmt.bufPrint(&dbuf, "{s}/" ++ places.support, .{homeDir()}) catch "";
+    const dir = std.fmt.bufPrint(&dbuf, "{s}/Downloads", .{homeDir()}) catch "";
     const paths = (myzig.dialog.open(s.gpa, .{
-        .title = "Choose a style file",
-        .button = "Use",
-        .message = "Colors, corners, borders, shadow, fonts and the app icon. See resources/styles/ for examples.",
+        .title = "Import style files",
+        .button = "Import",
+        .message = "Each file is copied into Kuberdev's styles, with the icon it names. Ask any coding agent for one: resources/styles/example.conf lists every setting.",
         .directory = dir,
+        .multiple = true,
         .show_hidden = true,
     }) catch null) orelse return;
     defer myzig.dialog.freePaths(s.gpa, paths);
-    if (paths.len == 0) return;
-    s.setStyleFile(paths[0]);
-    reload(s);
+    for (paths) |p| {
+        const err = importFile(s, p);
+        if (err.len > 0) fail(err);
+    }
     s.redraw();
+}
+
+/// Opens the styles folder in the file manager.
+pub fn showFolder(s: *app.State) void {
+    var dbuf: [1024]u8 = undefined;
+    const dir = libraryDir(&dbuf) orelse return;
+    std.Io.Dir.cwd().createDirPath(s.io, dir) catch {};
+    s.openFolder(dir);
 }
 
 test "a style file sets colors, shape, fonts and the icon, and counts what it skips" {
@@ -395,4 +539,22 @@ test "a relative icon path is read from the style file's folder" {
     var buf: [256]u8 = undefined;
     try std.testing.expectEqualStrings("/a/b/logo.png", resolvePath(&buf, "/a/b", "logo.png").?);
     try std.testing.expectEqualStrings("/x/logo.png", resolvePath(&buf, "/a/b", "/x/logo.png").?);
+}
+
+test "an imported style's folder name comes from its file name" {
+    var buf: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("meowterm", slugOf(&buf, "/x/y/meowterm.conf"));
+    try std.testing.expectEqualStrings("my-style-v2", slugOf(&buf, "my style v2.txt"));
+    try std.testing.expectEqualStrings("conf", slugOf(&buf, "/x/.conf"));
+    try std.testing.expectEqualStrings("style", slugOf(&buf, ""));
+}
+
+test "importing points the icon line at the copy beside the style" {
+    const a = std.testing.allocator;
+    const out = try withLocalIcon(a, "radius = 8\n  icon = ../art/logo.png\niconic = 1\n", true);
+    defer a.free(out);
+    try std.testing.expectEqualStrings("radius = 8\nicon = icon.png\niconic = 1\n", out);
+    const same = try withLocalIcon(a, "icon = 06-gada-prompt\n", false);
+    defer a.free(same);
+    try std.testing.expectEqualStrings("icon = 06-gada-prompt\n", same);
 }

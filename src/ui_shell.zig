@@ -304,7 +304,9 @@ fn section(s: *app.State, c: *ui.Context, icon: []const u8, label: []const u8, o
     var head = ui.div(c).row().grow().gap(11).pl(16).py(9).itemsCenter().control();
     const clicked = head.clicked();
     if (on) {
-        var edge = ui.div(c).absolute().offset(0, 8).size(2, 18).bg(th.sig);
+        // Absolute boxes start at the parent's content origin, inside its padding: step back out
+        // over the 16 pt left padding to reach the rail's edge, and up over nothing (centred).
+        var edge = ui.div(c).absolute().offset(-16, -1).size(2, 18).bg(th.sig);
         edge.end();
     }
     ui.icon(c, icon, .{ .size = 16, .color = if (on) th.sig else th.bone3 });
@@ -342,7 +344,8 @@ fn subItem(c: *ui.Context, label: []const u8, count: ?usize, sev: topology.Sev, 
     defer row.end();
     const clicked = row.clicked();
     if (on) {
-        var tick = ui.div(c).absolute().offset(16, 10).size(16, 1).bg(th.sig);
+        // Inside the row's 42 pt left padding: 16 pt from the rail's edge, level with the text.
+        var tick = ui.div(c).absolute().offset(-26, 8).size(16, 1).bg(th.sig);
         tick.end();
     }
     ui.text(c, label, .{ .size = 12.5, .color = if (on) th.bone else th.bone3 });
