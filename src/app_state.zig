@@ -21,12 +21,37 @@ const update = @import("update.zig");
 const kubeconfigs = @import("kubeconfigs.zig");
 const plugins = @import("plugins.zig");
 const plugin_jobs = @import("plugin_jobs.zig");
+const glance = @import("glance.zig");
 
-pub const Route = enum { overview, resources, topology, aws, settings };
-pub const SettingsTab = enum { general, clusters, environment, plugins };
+pub const Route = enum {
+    // at-a-glance pages go here
+    needs,
+    changes,
+    apps,
+    overview,
+    resources,
+    topology,
+    aws,
+    // dashboards pages go here
+    settings,
+};
+pub const SettingsTab = enum {
+    // at-a-glance settings tabs go here
+    general,
+    clusters,
+    environment,
+    plugins,
+    // dashboards settings tabs go here
+};
 pub const settings_labels = [_][]const u8{ "General", "Clusters", "Environment", "Plugins" };
 /// The rail's sections that fold: Resources, Topology, AWS.
-pub const RailSection = enum { resources, topology, aws };
+pub const RailSection = enum {
+    // at-a-glance rail sections go here
+    resources,
+    topology,
+    aws,
+    // dashboards rail sections go here
+};
 pub const ResTab = enum { pods, nodes, namespaces, network, configmaps, secrets, events, storage, autoscaling, workloads };
 pub const res_labels = [_][]const u8{ "Pods", "Nodes", "Namespaces", "Network", "ConfigMaps", "Secrets", "Events", "Storage", "Autoscaling", "Workloads" };
 pub const AwsTab = enum { lb, tg, acm, net, dns };
@@ -124,6 +149,8 @@ pub const State = struct {
     compare_table: ui.TableState = .{},
     drift_table: ui.TableState = .{},
     ns_select: ui.SelectState = .{},
+    /// At a glance (glance.zig): namespaces beyond one, first-seen times, the changes feed, pins, views.
+    glance: glance.State = .{},
     ctx_menu_open: bool = false,
     settings_tab: SettingsTab = .general,
     /// Rail sections folded to their heading, kept for the next launch.
@@ -133,6 +160,9 @@ pub const State = struct {
     plug: plugin_jobs.Ui = .{},
     /// The app icon, an index into `logos.all`.
     icon: usize = logos.default,
+    /// The style file chosen in Settings (style.zig); empty when none.
+    style_file: [1024]u8 = undefined,
+    style_file_len: usize = 0,
     /// A screenshot or scripted run: nothing it does is written to the saved settings or layout.
     ephemeral: bool = false,
 
@@ -245,6 +275,7 @@ pub const State = struct {
     }
 
     pub fn inNamespace(s: *const State, ns: []const u8) bool {
+        if (s.glance.multi()) return s.glance.scope.has(ns);
         return s.ns_len == 0 or std.mem.eql(u8, ns, s.namespace());
     }
 
@@ -834,10 +865,18 @@ pub const State = struct {
             var f = std.mem.splitScalar(u8, line, '\t');
             const name = f.next() orelse continue;
             const value = std.mem.trim(u8, f.rest(), " \r");
-            if (std.mem.eql(u8, name, "theme")) if (std.meta.stringToEnum(th.Mode, value)) |m| th.set(m);
+            if (std.mem.eql(u8, name, "theme")) if (std.meta.stringToEnum(th.Mode, value)) |m| {
+                th.chosen_mode = m;
+                th.chosen_mode = m;
+                th.set(m);
+            };
             if (std.mem.eql(u8, name, "icon")) if (logos.find(value)) |i| {
                 s.icon = i;
             };
+            if (std.mem.eql(u8, name, "style") and value.len <= s.style_file.len) {
+                @memcpy(s.style_file[0..value.len], value);
+                s.style_file_len = value.len;
+            }
             if (std.mem.eql(u8, name, "updates")) s.update_auto = !std.mem.eql(u8, value, "off");
             if (std.mem.eql(u8, name, "setup")) s.setup_done = std.mem.eql(u8, value, "done");
             if (std.mem.eql(u8, name, "rail_closed")) {
@@ -862,13 +901,23 @@ pub const State = struct {
 
     /// Switches the app icon now (the rail and the Dock) and remembers it for the next launch.
     pub fn setIcon(s: *State, i: usize) void {
-        if (s.icon == i) return;
+        if (s.icon == i and logos.custom == null) return;
         s.icon = i;
+        logos.custom = null;
         logos.showInDock(i);
         log.info("app", "app icon → {s}", .{logos.all[i].slug});
         s.saveSettings();
     }
 
+    /// Makes `path` (empty: none) the style file and remembers it for the next launch.
+    pub fn setStyleFile(s: *State, path: []const u8) void {
+        const n = @min(path.len, s.style_file.len);
+        @memcpy(s.style_file[0..n], path[0..n]);
+        s.style_file_len = n;
+        s.saveSettings();
+    }
+
+    // Features keep their own settings file; do not add keys here.
     fn saveSettings(s: *State) void {
         if (s.ephemeral) return;
         var pbuf: [1024]u8 = undefined;
@@ -887,10 +936,11 @@ pub const State = struct {
             if (closed.items.len > 0) closed.appendBounded(',') catch {};
             closed.appendSliceBounded(@tagName(r)) catch {};
         }
-        var buf: [640]u8 = undefined;
-        file.writeStreamingAll(s.io, std.fmt.bufPrint(&buf, "theme\t{s}\nicon\t{s}\nupdates\t{s}\nupdate_seen\t{s}\nsetup\t{s}\nrail_closed\t{s}\n", .{
-            @tagName(th.mode),                       logos.all[s.icon].slug,              if (s.update_auto) "on" else "off",
+        var buf: [2048]u8 = undefined;
+        file.writeStreamingAll(s.io, std.fmt.bufPrint(&buf, "theme\t{s}\nicon\t{s}\nupdates\t{s}\nupdate_seen\t{s}\nsetup\t{s}\nrail_closed\t{s}\nstyle\t{s}\n", .{
+            @tagName(th.chosen_mode),                logos.all[s.icon].slug,              if (s.update_auto) "on" else "off",
             s.update_seen_buf[0..s.update_seen_len], if (s.setup_done) "done" else "new", closed.items,
+            s.style_file[0..s.style_file_len],
         }) catch return) catch {};
     }
 
@@ -1162,6 +1212,26 @@ pub const State = struct {
         const args: []const []const u8 = if (builtin.os.tag == .macos) &.{ "-R", log.path() } else &.{log.dir()};
         var r = process.runWithTimeout(s.gpa, s.io, places.opener, args, 10) catch |e| {
             log.warn("app", "could not open the log folder: {s}", .{@errorName(e)});
+            return;
+        };
+        r.deinit(s.gpa);
+    }
+
+    /// Opens `path` (a folder) in the file manager, on a thread. The path is copied first: the
+    /// caller's buffer is gone by the time the thread runs.
+    pub fn openFolder(s: *State, path: []const u8) void {
+        const owned = s.gpa.dupe(u8, path) catch return;
+        const t = std.Thread.spawn(.{}, openFolderThread, .{ s, owned }) catch {
+            s.gpa.free(owned);
+            return;
+        };
+        t.detach();
+    }
+
+    fn openFolderThread(s: *State, path: []u8) void {
+        defer s.gpa.free(path);
+        var r = process.runWithTimeout(s.gpa, s.io, places.opener, &.{path}, 10) catch |e| {
+            log.warn("app", "could not open {s}: {s}", .{ path, @errorName(e) });
             return;
         };
         r.deinit(s.gpa);
