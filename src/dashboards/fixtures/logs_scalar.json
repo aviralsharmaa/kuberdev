@@ -1,0 +1,57 @@
+{
+ "status": "success",
+ "data": {
+  "type": "scalar",
+  "meta": {
+   "rowsScanned": 1000,
+   "bytesScanned": 10000,
+   "durationMs": 120,
+   "stepIntervals": {
+    "A": 10
+   }
+  },
+  "data": {
+   "results": [
+    {
+     "queryName": "A",
+     "columns": [
+      {
+       "name": "service.name",
+       "signal": "",
+       "fieldContext": "",
+       "fieldDataType": "",
+       "queryName": "A",
+       "aggregationIndex": 0,
+       "meta": {},
+       "columnType": "group"
+      },
+      {
+       "name": "__result_0",
+       "signal": "",
+       "fieldContext": "",
+       "fieldDataType": "",
+       "queryName": "A",
+       "aggregationIndex": 0,
+       "meta": {},
+       "columnType": "aggregation"
+      }
+     ],
+     "data": [
+      [
+       "payments-api",
+       68
+      ],
+      [
+       "storefront",
+       41
+      ],
+      [
+       "checkout",
+       2
+      ]
+     ]
+    }
+   ]
+  }
+ }
+}

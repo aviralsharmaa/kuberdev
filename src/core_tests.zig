@@ -4,6 +4,7 @@ const kube_model = @import("kube_model.zig");
 const aws_parser = @import("aws_parser.zig");
 
 test {
+    // at-a-glance modules go here
     _ = @import("quantity.zig");
     _ = @import("command.zig");
     _ = @import("process.zig");
@@ -12,6 +13,18 @@ test {
     _ = @import("teleport.zig");
     _ = @import("aws_parser.zig");
     _ = @import("aws.zig");
+    // dashboards modules go here
+    _ = @import("dashboards/schema.zig");
+    _ = @import("dashboards/fmt.zig");
+    _ = @import("dashboards/transform.zig");
+    _ = @import("dashboards/query.zig");
+    _ = @import("dashboards/view.zig");
+    _ = @import("dashboards/store.zig");
+    _ = @import("dashboards/prompt.zig");
+    _ = @import("dashboards/examples_test.zig");
+    _ = @import("dashboards/view_ext.zig");
+    _ = @import("dashboards/insight.zig");
+    _ = @import("dashboards/localtime.zig");
 }
 
 const expect = std.testing.expect;

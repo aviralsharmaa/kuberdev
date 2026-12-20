@@ -48,6 +48,7 @@ The application and repository contain no Swift, SwiftUI, Electron, React, HTML,
 - Settings as a page: General (appearance, icon, updates, setup guide), Clusters, Environment (the tools found, the AWS profile and region, what Kuberdev may change, the session log) and Plugins
 - Rail sections that fold to their heading, kept for the next launch; collapsed, the rail shows an icon per section with a red dot where something fails
 - Text in every page and in the chain inspector selects and copies (⌘C); Copy writes an object, an issue or a table row out as text to paste into a chat or a ticket
+- A style file: colors for both appearances, corner radius, border width, shadow, fonts and your own app icon from one text file (import as many as you like in Settings · General · Style and switch between them or back to the default, or `KUBERDEV_STYLE=<path>`). Start from [`resources/styles/example.conf`](resources/styles/example.conf)
 - A terminal in the app's own colors, dark or light, following the appearance
 - Slack plugin: an incoming webhook, a Send to Slack button on any issue, and optional alerts when a new failing issue appears
 - SigNoz plugin: an object's logs and traces in SigNoz from the chain inspector, and its error logs over the last 15 minutes counted with an API key
@@ -107,6 +108,21 @@ Settings · Plugins turns them on. Both are off until you add an address.
 - **SigNoz** takes your SigNoz address. Pods, workloads, namespaces and nodes open their logs in the Logs Explorer, matched on `k8s.namespace.name`, `k8s.pod.name`, `k8s.deployment.name` and `k8s.node.name`; workloads and Services open their traces by `service.name`. With an API key (a Viewer key is enough), the inspector counts the object's error logs over the last 15 minutes.
 
 The webhook, address and key stay in `~/Library/Application Support/Kuberdev/plugins.tsv`, readable by you alone, and never reach the log. Requests go through `curl`, which reads them from a private file it deletes afterwards, never from its command line.
+
+## Dashboards
+
+Dashboards are files. A coding agent (Claude Code or any other) writes `<name>.dashboard.json` into a folder on your computer, and Kuberdev draws it from SigNoz data as soon as the file is saved. There is nothing to import and nothing to set up inside Kuberdev beyond the SigNoz address and key in Settings · Plugins.
+
+| | |
+|---|---|
+| macOS | `~/Library/Application Support/Kuberdev/dashboards/` |
+| Linux | `~/.config/kuberdev/dashboards/` |
+
+- **Ask for one.** Dashboards, Ask Claude… copies a prompt that names the folder and tells the agent to read `AGENTS.md` and `DATA.md` there and to use the SigNoz MCP server to find the data. Both documents (and three working examples) are kept in the folder by Kuberdev; their source is in [`docs/dashboards/`](docs/dashboards/).
+- **Nine widgets:** stat, time series, bar, table, status grid, gauge, heatmap, top list and text. A panel's query is a SigNoz v5 `query_range` body with `{{from}}`, `{{to}}`, `{{step}}`, `{{namespaces}}` and `{{context}}` filled in by Kuberdev. A declarative transform (`select`, `map`, `filter`, `group`, `sum`, `rate`, `compute`, `sort`, `top`, `unit`, `state`) turns the answer into rows. No code runs.
+- **Header:** time range 15m to 7d, refresh off to 5m (never faster than 15 s, and only while the page is open), at most 4 requests at once and one per panel.
+- **Errors are shown on the panel**, naming the step and what was found. A new or changed file shows a review (the live answer and the output of every step) with Keep and Disable.
+- **Read only.** A dashboard cannot change a cluster or SigNoz, cannot run code and never sees the API key. SigNoz is reached over https (plain http only for localhost).
 
 ## Requirements
 

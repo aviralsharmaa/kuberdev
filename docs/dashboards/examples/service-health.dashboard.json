@@ -1,0 +1,548 @@
+{
+  "schema": "kuberdev-dashboard/1",
+  "title": "Service health",
+  "description": "Requests, errors and latency of the services in the namespace picked at the top. From the entry spans of each trace.",
+  "range": "1h",
+  "refresh": "1m",
+  "panels": [
+    {
+      "id": "requests",
+      "title": "Requests",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      },
+      "query": {
+        "start": "{{from}}",
+        "end": "{{to}}",
+        "schemaVersion": "v1",
+        "requestType": "scalar",
+        "compositeQuery": {
+          "queries": [
+            {
+              "type": "builder_query",
+              "spec": {
+                "name": "A",
+                "signal": "traces",
+                "filter": {
+                  "expression": "(isEntryPoint = true OR isRoot = true) AND k8s.namespace.name IN {{namespaces}}"
+                },
+                "aggregations": [
+                  {
+                    "expression": "count()"
+                  }
+                ],
+                "limit": 1
+              }
+            }
+          ]
+        }
+      },
+      "transform": [
+        {
+          "op": "select",
+          "path": "data.data.results[0].data"
+        },
+        {
+          "op": "map",
+          "fields": {
+            "requests": "[0]"
+          }
+        }
+      ],
+      "widget": {
+        "type": "stat",
+        "value": "requests",
+        "sub": "entry spans in the range"
+      }
+    },
+    {
+      "id": "error-rate",
+      "title": "Error rate",
+      "grid": {
+        "x": 3,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      },
+      "query": {
+        "start": "{{from}}",
+        "end": "{{to}}",
+        "schemaVersion": "v1",
+        "requestType": "scalar",
+        "compositeQuery": {
+          "queries": [
+            {
+              "type": "builder_query",
+              "spec": {
+                "name": "A",
+                "signal": "traces",
+                "filter": {
+                  "expression": "(isEntryPoint = true OR isRoot = true) AND k8s.namespace.name IN {{namespaces}}"
+                },
+                "aggregations": [
+                  {
+                    "expression": "count()"
+                  }
+                ],
+                "limit": 1
+              }
+            },
+            {
+              "type": "builder_query",
+              "spec": {
+                "name": "B",
+                "signal": "traces",
+                "filter": {
+                  "expression": "(isEntryPoint = true OR isRoot = true) AND hasError = true AND k8s.namespace.name IN {{namespaces}}"
+                },
+                "aggregations": [
+                  {
+                    "expression": "count()"
+                  }
+                ],
+                "limit": 1
+              }
+            }
+          ]
+        }
+      },
+      "transform": [
+        {
+          "op": "select",
+          "path": "data.data"
+        },
+        {
+          "op": "map",
+          "fields": {
+            "total": "results[0].data[0][0]",
+            "errors": "results[1].data[0][0]"
+          }
+        },
+        {
+          "op": "compute",
+          "as": "rate",
+          "expr": "errors / total * 100"
+        },
+        {
+          "op": "unit",
+          "col": "rate",
+          "to": "%"
+        }
+      ],
+      "widget": {
+        "type": "stat",
+        "value": "rate",
+        "sub": "requests with an error",
+        "warn": 1,
+        "crit": 5,
+        "decimals": 2
+      }
+    },
+    {
+      "id": "p99",
+      "title": "P99 latency",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      },
+      "query": {
+        "start": "{{from}}",
+        "end": "{{to}}",
+        "schemaVersion": "v1",
+        "requestType": "scalar",
+        "compositeQuery": {
+          "queries": [
+            {
+              "type": "builder_query",
+              "spec": {
+                "name": "A",
+                "signal": "traces",
+                "filter": {
+                  "expression": "(isEntryPoint = true OR isRoot = true) AND k8s.namespace.name IN {{namespaces}}"
+                },
+                "aggregations": [
+                  {
+                    "expression": "p99(duration_nano)"
+                  }
+                ],
+                "limit": 1
+              }
+            }
+          ]
+        }
+      },
+      "transform": [
+        {
+          "op": "select",
+          "path": "data.data.results[0].data"
+        },
+        {
+          "op": "map",
+          "fields": {
+            "p99": "[0]"
+          }
+        },
+        {
+          "op": "unit",
+          "col": "p99",
+          "from": "ns",
+          "to": "ms"
+        }
+      ],
+      "widget": {
+        "type": "stat",
+        "value": "p99",
+        "sub": "99 in 100 requests are faster",
+        "warn": 300,
+        "crit": 1000
+      }
+    },
+    {
+      "id": "fast",
+      "title": "Requests under 300 ms",
+      "grid": {
+        "x": 9,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      },
+      "query": {
+        "start": "{{from}}",
+        "end": "{{to}}",
+        "schemaVersion": "v1",
+        "requestType": "scalar",
+        "compositeQuery": {
+          "queries": [
+            {
+              "type": "builder_query",
+              "spec": {
+                "name": "A",
+                "signal": "traces",
+                "filter": {
+                  "expression": "(isEntryPoint = true OR isRoot = true) AND k8s.namespace.name IN {{namespaces}}"
+                },
+                "aggregations": [
+                  {
+                    "expression": "count()"
+                  }
+                ],
+                "limit": 1
+              }
+            },
+            {
+              "type": "builder_query",
+              "spec": {
+                "name": "B",
+                "signal": "traces",
+                "filter": {
+                  "expression": "(isEntryPoint = true OR isRoot = true) AND duration_nano < 300000000 AND k8s.namespace.name IN {{namespaces}}"
+                },
+                "aggregations": [
+                  {
+                    "expression": "count()"
+                  }
+                ],
+                "limit": 1
+              }
+            }
+          ]
+        }
+      },
+      "transform": [
+        {
+          "op": "select",
+          "path": "data.data"
+        },
+        {
+          "op": "map",
+          "fields": {
+            "total": "results[0].data[0][0]",
+            "fast": "results[1].data[0][0]"
+          }
+        },
+        {
+          "op": "compute",
+          "as": "share",
+          "expr": "fast / total * 100"
+        },
+        {
+          "op": "unit",
+          "col": "share",
+          "to": "%"
+        }
+      ],
+      "widget": {
+        "type": "gauge",
+        "value": "share",
+        "max": 100
+      }
+    },
+    {
+      "id": "latency",
+      "title": "P99 latency by service",
+      "grid": {
+        "x": 0,
+        "y": 2,
+        "w": 8,
+        "h": 4
+      },
+      "query": {
+        "start": "{{from}}",
+        "end": "{{to}}",
+        "schemaVersion": "v1",
+        "requestType": "time_series",
+        "compositeQuery": {
+          "queries": [
+            {
+              "type": "builder_query",
+              "spec": {
+                "name": "A",
+                "signal": "traces",
+                "filter": {
+                  "expression": "(isEntryPoint = true OR isRoot = true) AND k8s.namespace.name IN {{namespaces}}"
+                },
+                "stepInterval": "{{step}}",
+                "groupBy": [
+                  {
+                    "name": "service.name"
+                  }
+                ],
+                "aggregations": [
+                  {
+                    "expression": "p99(duration_nano)"
+                  }
+                ],
+                "limit": 6,
+                "order": [
+                  {
+                    "key": {
+                      "name": "p99(duration_nano)"
+                    },
+                    "direction": "desc"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "transform": [
+        {
+          "op": "select",
+          "path": "data.data.results[0].aggregations[0].series"
+        },
+        {
+          "op": "map",
+          "each": "values",
+          "fields": {
+            "service": "$label('service.name')",
+            "t": "timestamp",
+            "p99": "value"
+          }
+        },
+        {
+          "op": "unit",
+          "col": "p99",
+          "from": "ns",
+          "to": "ms"
+        }
+      ],
+      "widget": {
+        "type": "timeseries",
+        "x": "t",
+        "y": "p99",
+        "series": "service",
+        "threshold": 300
+      }
+    },
+    {
+      "id": "errors-by-service",
+      "title": "Errors by service",
+      "grid": {
+        "x": 8,
+        "y": 2,
+        "w": 4,
+        "h": 4
+      },
+      "query": {
+        "start": "{{from}}",
+        "end": "{{to}}",
+        "schemaVersion": "v1",
+        "requestType": "scalar",
+        "compositeQuery": {
+          "queries": [
+            {
+              "type": "builder_query",
+              "spec": {
+                "name": "A",
+                "signal": "traces",
+                "filter": {
+                  "expression": "(isEntryPoint = true OR isRoot = true) AND hasError = true AND k8s.namespace.name IN {{namespaces}}"
+                },
+                "groupBy": [
+                  {
+                    "name": "service.name"
+                  }
+                ],
+                "aggregations": [
+                  {
+                    "expression": "count()"
+                  }
+                ],
+                "limit": 10,
+                "order": [
+                  {
+                    "key": {
+                      "name": "count()"
+                    },
+                    "direction": "desc"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "transform": [
+        {
+          "op": "select",
+          "path": "data.data.results[0].data"
+        },
+        {
+          "op": "map",
+          "fields": {
+            "service": "[0]",
+            "errors": "[1]"
+          }
+        },
+        {
+          "op": "sort",
+          "col": "errors",
+          "order": "desc"
+        },
+        {
+          "op": "top",
+          "n": 8
+        },
+        {
+          "op": "state",
+          "col": "errors",
+          "warn": 10,
+          "crit": 100
+        }
+      ],
+      "widget": {
+        "type": "bar",
+        "label": "service",
+        "value": "errors",
+        "state": "state"
+      }
+    },
+    {
+      "id": "slowest",
+      "title": "Slowest operations",
+      "grid": {
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 4
+      },
+      "query": {
+        "start": "{{from}}",
+        "end": "{{to}}",
+        "schemaVersion": "v1",
+        "requestType": "scalar",
+        "compositeQuery": {
+          "queries": [
+            {
+              "type": "builder_query",
+              "spec": {
+                "name": "A",
+                "signal": "traces",
+                "filter": {
+                  "expression": "(isEntryPoint = true OR isRoot = true) AND k8s.namespace.name IN {{namespaces}}"
+                },
+                "groupBy": [
+                  {
+                    "name": "service.name"
+                  },
+                  {
+                    "name": "name"
+                  }
+                ],
+                "aggregations": [
+                  {
+                    "expression": "p99(duration_nano)"
+                  },
+                  {
+                    "expression": "count()"
+                  }
+                ],
+                "limit": 10,
+                "order": [
+                  {
+                    "key": {
+                      "name": "p99(duration_nano)"
+                    },
+                    "direction": "desc"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "transform": [
+        {
+          "op": "select",
+          "path": "data.data.results[0].data"
+        },
+        {
+          "op": "map",
+          "fields": {
+            "service": "[0]",
+            "operation": "[1]",
+            "p99": "[2]",
+            "requests": "[3]"
+          }
+        },
+        {
+          "op": "unit",
+          "col": "p99",
+          "from": "ns",
+          "to": "ms"
+        },
+        {
+          "op": "sort",
+          "col": "p99",
+          "order": "desc"
+        },
+        {
+          "op": "top",
+          "n": 8
+        },
+        {
+          "op": "state",
+          "col": "p99",
+          "warn": 300,
+          "crit": 1000
+        }
+      ],
+      "widget": {
+        "type": "table",
+        "columns": [
+          "service",
+          "operation",
+          "p99",
+          "requests"
+        ],
+        "state": "state"
+      }
+    }
+  ]
+}
