@@ -4,6 +4,7 @@ const kube_model = @import("kube_model.zig");
 const aws_parser = @import("aws_parser.zig");
 
 test {
+    // at-a-glance modules go here
     _ = @import("quantity.zig");
     _ = @import("command.zig");
     _ = @import("process.zig");
@@ -12,6 +13,7 @@ test {
     _ = @import("teleport.zig");
     _ = @import("aws_parser.zig");
     _ = @import("aws.zig");
+    // dashboards modules go here
 }
 
 const expect = std.testing.expect;
