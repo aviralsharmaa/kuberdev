@@ -2,8 +2,9 @@
 [build]
   publish = "."
 
-# The pictures and icons change only with a release, so browsers may keep them for a day.
+# Every file is checked with the server on each visit (an unchanged file is not downloaded
+# again), so a release's new links, pictures and scripts show at once, never a day-old copy.
 [[headers]]
-  for = "/assets/*"
+  for = "/*"
   [headers.values]
-    Cache-Control = "public, max-age=86400"
+    Cache-Control = "public, max-age=0, must-revalidate"
